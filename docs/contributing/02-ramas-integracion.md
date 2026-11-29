@@ -53,6 +53,11 @@ integra en local y se publica tras auditoría de identidad y secretos). El méto
   GitHub la API no es alcanzable (timeout de TCP), así que la integración de
   cada cambio se verifica con `pnpm verify` en local; si Dbus cae, se dice,
   no se silencia.
+- Integración diaria (fuera de GitHub): un timer del servidor de desarrollo
+  ejecuta cada mañana la sonda y estos mismos tests contra `origin/main`,
+  saliendo por un proxy ES. Si falla, abre o comenta el issue
+  «Integración Dbus diaria en rojo» (distingue Dbus caído de regresión) y lo
+  cierra al volver a verde.
 - `android.yml`: `./gradlew check assembleDebug` con filtro de rutas.
 - La PWA congelada (ADR 009) no se compila ni se despliega desde CI.
 - Sin commitlint ni hooks de mensaje por ahora: la revisión es manual. Si
