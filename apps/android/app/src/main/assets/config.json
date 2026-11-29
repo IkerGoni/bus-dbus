@@ -11,7 +11,7 @@
   "headers": {},
   "pollIntervalSec": 30,
   "connectTimeoutSec": 10,
-  "callTimeoutSec": 15,
+  "callTimeoutSec": 8,
   "remoteConfigCacheHours": 12,
   "remoteConfigTimeoutSec": 5,
   "polling": {
