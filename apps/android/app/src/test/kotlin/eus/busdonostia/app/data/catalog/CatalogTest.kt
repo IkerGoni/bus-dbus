@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** `assets/catalog.json` generado por `mergeDebugCatalog` desde `apps/bot/data/`. */
+/** `assets/catalog.json` generado por `mergeDebugCatalog` desde `packages/contracts/data/`. */
 class CatalogTest {
     private val catalog = TestData.catalog
 
