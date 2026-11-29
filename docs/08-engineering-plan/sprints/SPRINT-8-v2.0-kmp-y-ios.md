@@ -1,5 +1,11 @@
 # Sprint 8 — Arquitectura KMP Compartida y App iOS Nativa (`v2.0.0`)
 
+> **Estado: EN ESPERA DE DATOS DE USO DE GOOGLE PLAY (decisión 2026-11-29).** No se inicia trabajo de KMP ni iOS hasta validar adopción y uso real de `Badator!` en producción de Google Play (hito M1). Ver [`../ROADMAP.md`](../ROADMAP.md).
+>
+> **Notas de vigencia si se retoma en el futuro:** el bot de Telegram (`apps/bot`) está archivado ([ADR 010](../../03-architecture/adrs/010-archivo-bot-telegram.md)) y `scheduled_alerts` (Sprint 7) fue descartado, por lo que tanto el esquema compartido como cualquier backend APNs en la Fase 3 deberán diseñarse desde cero cuando exista decisión explícita.
+
+---
+
 **Objetivo:** Lanzar **Bus Donostia para iOS** con UI 100% nativa en **SwiftUI**, reutilizando el núcleo Kotlin (`domain/`, parsers, Room KMP y tokens de diseño) sin penalizar el rendimiento ni el tamaño de la app Android.
 
 **Esfuerzo estimado:** 4–6 semanas · **Riesgo:** Alto · **Pre-requisito:** `domain/` libre de `java.*` (Sprint 5.0) y `packages/contracts/design-tokens.json` activo (Sprint 6).

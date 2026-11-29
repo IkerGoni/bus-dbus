@@ -9,16 +9,15 @@
   <a href="README.es.md"><img src="https://img.shields.io/badge/Espa%C3%B1ol-147e79?style=for-the-badge" alt="Español" /></a>
 </p>
 
-**Llegadas GPS en vivo · Descubrimiento offline de paradas · Avisos puntuales adaptativos**  
-App nativa de Android (**Badator!**, Kotlin + Jetpack Compose) para Donostia / San Sebastián. Un bot de Telegram acompañó al proyecto hasta noviembre de 2026 y está archivado ([ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md)).
+**Llegadas GPS en vivo · Descubrimiento offline de paradas · Avisos puntuales adaptativos (con modo Alarma)**  
+App nativa de Android (**Badator!**, Kotlin + Jetpack Compose) para Donostia / San Sebastián — actualmente en **prueba cerrada de Google Play (`alpha`, `v1.2.0`)**. El anterior bot de Telegram ([ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md)) y la PWA ([ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md)) están archivados en tags de Git.
 
-[![GitHub Release](https://img.shields.io/github/v/release/IkerGoni/bus-dbus?label=MVP%20Base&color=147e79)](https://github.com/IkerGoni/bus-dbus/releases/latest)
+[![GitHub Release](https://img.shields.io/github/v/release/IkerGoni/bus-dbus?label=GitHub%20Release&color=147e79)](https://github.com/IkerGoni/bus-dbus/releases/latest)
 [![Node CI](https://github.com/IkerGoni/bus-dbus/actions/workflows/ci.yml/badge.svg)](https://github.com/IkerGoni/bus-dbus/actions/workflows/ci.yml)
 [![Android CI](https://github.com/IkerGoni/bus-dbus/actions/workflows/android.yml/badge.svg)](https://github.com/IkerGoni/bus-dbus/actions/workflows/android.yml)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=android&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Node%2022%2B-3178C6?logo=typescript&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Persistencia-4169E1?logo=postgresql&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/Licencia-MIT-147e79.svg)
 
 <p align="center">
@@ -37,18 +36,18 @@ App nativa de Android (**Badator!**, Kotlin + Jetpack Compose) para Donostia / S
 
 ## Por qué importa este proyecto a equipos de ingeniería
 
-**Bus Donostia** nació de una fricción cotidiana —abrir y refrescar una app de transporte una y otra vez solo para saber *cuándo salir de casa*— y se convirtió en un caso práctico de **entrega de producto real multicliente con disciplina de producción y velocidad asistida por IA**.
+**Bus Donostia** nació de una fricción cotidiana —abrir y refrescar una app de transporte una y otra vez solo para saber *cuándo salir de casa*— y se convirtió en un caso práctico de **entrega de un producto nativo Android real con disciplina de producción y velocidad asistida por IA**.
 
 | Señal | Evidencia verificable en este repositorio |
 |---|---|
-| **Producto desplegable, no prototipo** | APK release firmado de `2,39 MB` (**[MVP Base `v1.1.0`](https://github.com/IkerGoni/bus-dbus/releases/latest)**, `minSdk 26`, `targetSdk 36`, R8 + Baseline Profiles) y bot de Telegram operativo contra datos reales de transporte municipal (cero mocks). |
-| **Velocidad con rigor de ingeniería** | Desde el commit raíz (`2eabe0f`) hasta el merge del motor de avisos Android del Sprint 4 (`0fbdd74`) en **12 h 42 min** de tiempo real verificable en Git mediante worktrees paralelos — seguido de auditorías adversariales, paridad ES/EU/EN, migración a PostgreSQL y endurecimiento de release. |
-| **Puertas de calidad automatizadas** | **334 tests automatizados** (`143` TypeScript + `191` Android JVM/Robolectric), paridad TS/Kotlin sobre fixtures reales de la API, Android Lint estricto (`HardcodedText` y `MissingTranslation = error`), `DesignTokens` generados en compilación, CI en GitHub Actions y guard de identidad pública (`tools/repo/check-identity.mjs`). |
-| **Arquitectura pragmática** | Pivote deliberado a Android nativo ([ADR 009](docs/03-architecture/adrs/009-android-nativo-mvp.md)) con **cero backend de pago**, cero rastreadores/anuncios, capa `domain/` en Kotlin puro lista para KMP (sin imports de Android ni `java.time.*`) y descubrimiento offline (`548` paradas, `39` líneas, `127` itinerarios). |
+| **Producto desplegable, no prototipo** | **Badator! `v1.2.0`** (`versionCode 3`, modo Alarma y rediseño visual v4) en prueba cerrada (`alpha`) de Google Play, más APK release firmado **`v1.1.0`** (`2,39 MB`, `minSdk 26`, `targetSdk 36`, R8) en [GitHub Releases](https://github.com/IkerGoni/bus-dbus/releases/latest) — consumiendo datos reales de transporte municipal (cero mocks). |
+| **Velocidad con rigor de ingeniería** | Desde el commit raíz (`2eabe0f`) hasta el merge del motor de avisos Android del Sprint 4 (`0fbdd74`) en **12 h 42 min** de tiempo real verificable en Git mediante worktrees paralelos — seguido de auditorías adversariales, paridad ES/EU/EN, endurecimiento de release y consolidación deliberada de producto (archivo del bot y la PWA en ADR 010/011). |
+| **Puertas de calidad automatizadas** | **245 tests automatizados** (`54` TypeScript en `packages/**` + `191` Android debug / `179` release JVM y Robolectric), paridad TS/Kotlin sobre fixtures reales de la API, Android Lint estricto (`HardcodedText` y `MissingTranslation = error`), `DesignTokens` generados en compilación, CI en GitHub Actions y guard de identidad pública (`tools/repo/check-identity.mjs`). |
+| **Arquitectura pragmática** | Foco deliberado en Android nativo ([ADR 009](docs/03-architecture/adrs/009-android-nativo-mvp.md), [ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md), [ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md)) con **cero backend propio**, cero rastreadores/anuncios, capa `domain/` en Kotlin puro lista para KMP (sin imports de Android ni `java.time.*`) y descubrimiento offline (`548` paradas, `39` líneas, `127` itinerarios). |
 
 ---
 
-## Producto en acción y MVP Base (`v1.1.0`)
+## Producto en acción y estado actual (`v1.2.0` en `alpha` de Play)
 
 | Paradas cercanas (OSM offline) | Llegadas en vivo | Configurar aviso puntual | Mis avisos activos |
 |:---:|:---:|:---:|:---:|
@@ -56,22 +55,20 @@ App nativa de Android (**Badator!**, Kotlin + Jetpack Compose) para Donostia / S
 
 ### Prueba Badator! (Android)
 
-El hito actual es **MVP Base (`v1.1.0`, `versionCode 2`)**, disponible como APK firmado en GitHub mientras se completa la publicación en Google Play:
-
-- **Descargar APK y checksums SHA-256:** [GitHub Releases — `v1.1.0 — MVP Base`](https://github.com/IkerGoni/bus-dbus/releases/latest) (`minSdk 26` / Android 8.0+)
+- **Prueba cerrada en Google Play (`alpha`):** **`v1.2.0` (`versionCode 3`)** con modo Alarma en avisos y rediseño visual v4.
+- **APK público en GitHub Releases (`v1.1.0 — MVP Base`):** [Descargar APK y checksums SHA-256](https://github.com/IkerGoni/bus-dbus/releases/latest) (`minSdk 26` / Android 8.0+).
 - **Nota de actualización a Google Play:** el APK de GitHub está firmado con la clave de release del proyecto. Al pasar más adelante a Google Play (Play App Signing), conviene desinstalar antes el APK de GitHub.
 
-### Dos clientes, un mismo contrato de producto
+### Producto activo y módulos compartidos
 
-| | Bot de Telegram (`apps/bot`) | App nativa Android — **Badator!** (`apps/android`) |
+| | App nativa Android — **Badator!** (`apps/android`) | Dominio, contratos y herramientas (`packages/`, `tools/`) |
 |---|---|---|
-| **Uso principal** | Consultar llegadas y programar avisos directamente desde Telegram | Acceso diario rápido con notificaciones locales mediante Foreground Service adaptativo |
-| **Funcionalidades** | Llegadas en vivo, búsqueda, líneas, favoritos, paradas cercanas (OSM), scheduler de avisos | Inicio, búsqueda/cercanas offline, líneas, favoritos, avisos puntuales, localización **ES / EU / EN** |
-| **Stack** | Node 22+, TypeScript, Telegraf, PostgreSQL (`pg`) + driver en memoria para tests, Zod, Vitest, Biome | Kotlin, Jetpack Compose, Material 3, Room, OkHttp, `kotlinx.serialization`, R8, Baseline Profiles |
-| **Verificación** | 93 tests del bot + 50 compartidos (`packages/`) + Biome + `tsc -b` | 191 tests JVM/Robolectric (debug) / 179 (release) + Android Lint + AAB y APK release firmados |
-| **Estado** | Listo para producción (API real Dbus, lock de instancia única por PID, retry 409) | **MVP Base (`v1.1.0`)** — APK firmado en [GitHub Releases](https://github.com/IkerGoni/bus-dbus/releases/latest); despliegue en Google Play en curso |
+| **Rol** | Producto principal: llegadas en vivo, descubrimiento offline, favoritos, avisos puntuales adaptativos con modo Alarma, **ES / EU / EN** | Fuente única de verdad para fixtures reales de la API, catálogo de paradas (`548` paradas, `514` geolocalizadas, `39` líneas, `127` itinerarios), design tokens y paridad TS/Kotlin |
+| **Stack** | Kotlin, Jetpack Compose, Material 3, Room, OkHttp, `kotlinx.serialization`, R8 | Node 22+, pnpm, TypeScript, Vitest, Biome, generadores de catálogo Dbus + Overpass |
+| **Verificación** | `191` tests JVM/Robolectric debug / `179` release + Android Lint + AAB y APK release firmados | `54` tests unitarios/paridad + prueba de contrato viva (`vitest.live.config.ts`) + Biome + `tsc -b` + guard de identidad |
+| **Estado** | **`v1.2.0` en Google Play `alpha`**; APK `v1.1.0` en [GitHub Releases](https://github.com/IkerGoni/bus-dbus/releases/latest) | Activo; refresco semanal del catálogo (`tools/catalog/`) y sonda diaria contra la API real |
 
-Ambos clientes consumen tiempos en vivo desde la API JSON de Dbus. El catálogo empaquetado (`548` paradas, `39` líneas, `127` itinerarios) acelera la búsqueda offline y el cálculo de cercanía — **nunca inventa ni extrapola horarios**.
+Badator! consume tiempos en vivo directamente desde la API JSON de Dbus. El catálogo empaquetado (`548` paradas, `39` líneas, `127` itinerarios) acelera la búsqueda offline y el cálculo de cercanía — **nunca inventa ni extrapola horarios**. El anterior bot de Telegram (`archive/bot-2026-11-29`, [ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md)) y la PWA (`archive/pwa-2026-11-29`, [ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md)) están archivados para concentrar todo el foco en Android.
 
 ---
 
@@ -112,9 +109,9 @@ flowchart LR
 
 Producir rápido solo suma si la base de código sigue siendo coherente, mantenible y publicable. Este repositorio refleja cómo coordino **múltiples agentes de IA en paralelo** manteniendo **arquitectura, alcance, integración y criterios de calidad bajo control humano**:
 
-- **Lanes paralelos sin colisiones:** mientras un agente implementa una funcionalidad o refactor dentro de un **Git worktree aislado** en su *lane* (`apps/android/**` o `apps/bot/**`), otro flujo avanza en paralelo en ADRs, especificaciones UX, paridad de contratos o auditorías de seguridad y publicación.
+- **Lanes paralelos sin colisiones:** mientras un agente implementa una funcionalidad o refactor dentro de un **Git worktree aislado** en su *lane* (`apps/android/**` o cambios aditivos en `packages/**`), otro flujo avanza en paralelo en ADRs, especificaciones UX, paridad de contratos o auditorías de seguridad y publicación.
 - **Guardrails explícitos en el repo:** todo trabajo sigue [`AGENTS.md`](AGENTS.md) (reglas de dominio no negociables, propiedad de lanes, modelo de configuración/tokens en 3 niveles, cero IDs internos opacos en UI) y [`docs/contributing/`](docs/contributing/README.md) (Conventional Commits, aislamiento en worktrees y aprobación humana antes de operaciones Git remotas o destructivas).
-- **Verificación automática frente a confianza ciega:** las reglas compartidas se bloquean con fixtures reales de la API en `packages/contracts/` y tests de paridad TypeScript/Kotlin, respaldados por **299 tests automatizados**, Biome, Android Lint, GitHub Actions CI y scripts de verificación de publicación (`tools/play-store/`).
+- **Verificación automática frente a confianza ciega:** las reglas compartidas se bloquean con fixtures reales de la API en `packages/contracts/` y tests de paridad TypeScript/Kotlin, respaldados por **245 tests automatizados**, Biome, Android Lint, GitHub Actions CI y scripts de verificación de publicación (`tools/play-store/`).
 
 ```mermaid
 flowchart LR
@@ -131,7 +128,7 @@ flowchart LR
     DEV --> W2
     DEV --> W3
 
-    W1 --> REV["Revisión humana + Puertas automáticas<br/>AGENTS.md · Lint · 299 tests · paridad TS/Kotlin"]
+    W1 --> REV["Revisión humana + Puertas automáticas<br/>AGENTS.md · Lint · 245 tests · paridad TS/Kotlin"]
     W2 --> REV
     W3 --> REV
 
@@ -144,18 +141,18 @@ flowchart LR
 
 ## Arquitectura de un vistazo
 
-Un monorepo, dos experiencias nativas, **cero backend propio** para Android.
+Un monorepo enfocado, un producto nativo en Android, **cero backend propio**.
 
 ```mermaid
 flowchart TB
     EXT["API JSON de llegadas en vivo (Dbus)"]
 
-    subgraph TS["Lane Telegram — Node.js / TypeScript"]
-        BOT["Bot de Telegram<br/>Telegraf + scheduler de avisos"]
-        CORE["@dbus/core<br/>dominio TS compartido"]
-        PG["PostgreSQL (pg)<br/>+ driver en memoria en tests"]
-        BOT --> CORE
-        BOT --> PG
+    subgraph SHARED["Contratos y herramientas — Node.js / TypeScript"]
+        CORE["@dbus/core<br/>dominio TS de referencia y test de contrato vivo"]
+        CONTRACTS["@dbus/contracts<br/>Fixtures reales, design tokens y catálogo de paradas"]
+        TOOLS["tools/catalog y tools/play-store<br/>Refresco de catálogo y guards de release"]
+        TOOLS --> CONTRACTS
+        CONTRACTS --> CORE
     end
 
     subgraph KT["Lane Android — Kotlin / Compose"]
@@ -166,14 +163,12 @@ flowchart TB
         DOMAIN --> ROOM
     end
 
-    FIX["@dbus/contracts<br/>Fixtures reales, catálogo y design tokens"]
-    EXT --> BOT
     EXT --> DOMAIN
-    FIX -.-> CORE
-    FIX -.-> DOMAIN
+    EXT -. "test de contrato" .-> CORE
+    CONTRACTS -. "fusión en build y paridad" .-> DOMAIN
 ```
 
-El bot de TypeScript consume `@dbus/core` y `@dbus/contracts`. Android mantiene una capa de **dominio Kotlin puro preparada para KMP** (`domain/` sin dependencias de Android ni `java.time.*`) verificada contra los mismos fixtures reales de la API.
+Android mantiene una capa de **dominio Kotlin puro preparada para KMP** (`domain/` sin dependencias de Android ni `java.time.*`) verificada contra los mismos fixtures reales de la API que `@dbus/core` y empaquetada desde el catálogo único en `packages/contracts/data/`.
 
 ### Mapa del repositorio
 
@@ -203,11 +198,11 @@ AGENTS.md              Guardrails de ingeniería y propiedad de lanes
 
 ## Decisiones técnicas y trade-offs
 
-- **Android nativo frente a PWA ([ADR 009](docs/03-architecture/adrs/009-android-nativo-mvp.md)):** se construyó primero un prototipo web y se congeló conscientemente para evitar el sesgo de coste hundido; pasar a Kotlin + Compose permitió ciclo de vida fiable para avisos en segundo plano, persistencia offline y UX nativa sin operar un backend de pago ni Firebase.
-- **Comportamiento real de la API frente a specs ideales:** los feeds públicos GTFS-RT `.pb` devolvían `403 AccessDenied`, por lo que ambos clientes se integran de forma defensiva con el endpoint JSON vivo de Dbus — gestionando frescura de datos, origen (`tipo=1` GPS frente a horario) e identidad pública frente a IDs internos de línea (p. ej. línea pública `28` vs ID interno `32`).
-- **Avisos puntuales adaptativos frente a sondeo agresivo:** eliges parada, línea y antelación → el Foreground Service adapta los intervalos (`30 s` / `60 s` / `120 s` y escalones ampliados desde `config.json`) → prioriza GPS sobre horario → avisa una vez y se limpia automáticamente (caducidad a 7 días).
-- **Configuración en 3 niveles y design tokens en compilación:** los parámetros operativos viven en `assets/config.json` (preparado para override HTTPS opcional), mientras espaciados y animaciones se compilan desde `packages/contracts/design-tokens.json` a constantes Kotlin (`DesignTokens` / `MotionTokens`, blindados con `DesignTokensGuardTest`) — cero parseo JSON en runtime, `@Preview` intacto y respeto estricto a `ANIMATOR_DURATION_SCALE`.
-- **Privacidad y operabilidad desde el diseño:** cero analítica, cero anuncios, cero trackers, `android:allowBackup="false"`, ubicación efímera en memoria solo bajo demanda, y lock por PID + reintento de `409` de Telegram en `@dbus/bot`.
+- **Android nativo frente a PWA y bot ([ADR 009](docs/03-architecture/adrs/009-android-nativo-mvp.md), [ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md), [ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md)):** se construyeron primero una PWA y un bot de Telegram y se archivaron conscientemente para no dividir foco; concentrarse en Kotlin + Compose permitió ciclo de vida fiable para avisos en segundo plano, persistencia offline y UX nativa sin operar un backend de pago ni Firebase.
+- **Comportamiento real de la API frente a specs ideales:** los feeds públicos GTFS-RT `.pb` devolvían `403 AccessDenied`, por lo que Badator! y `@dbus/core` se integran de forma defensiva con el endpoint JSON vivo de Dbus — gestionando frescura de datos, origen (`tipo=1` GPS frente a horario) e identidad pública frente a IDs internos de línea (p. ej. línea pública `28` vs ID interno `32`).
+- **Avisos puntuales adaptativos frente a sondeo agresivo:** eliges parada, línea y antelación → el Foreground Service adapta los intervalos (`30 s` / `60 s` / `120 s` y escalones ampliados desde `config.json`) → prioriza GPS sobre horario → avisa una vez (notificación o modo Alarma) y se limpia automáticamente (caducidad a 7 días). Los avisos recurrentes se descartaron explícitamente (2026-11-29).
+- **Configuración en 3 niveles y design tokens en compilación:** los parámetros operativos viven en `assets/config.json` (preparado para override HTTPS opcional con lista blanca de hosts y cabeceras), mientras espaciados y animaciones se compilan desde `packages/contracts/design-tokens.json` a constantes Kotlin (`DesignTokens` / `MotionTokens`, blindados con `DesignTokensGuardTest`) — cero parseo JSON en runtime, `@Preview` intacto y respeto estricto a `ANIMATOR_DURATION_SCALE`.
+- **Privacidad y operabilidad desde el diseño:** cero analítica, cero anuncios, cero trackers, `android:allowBackup="false"`, ubicación efímera en memoria solo bajo demanda y guard de identidad pública en CI.
 
 ---
 
@@ -239,7 +234,7 @@ cd apps/android
 
 ## Feedback y Roadmap
 
-Estamos en **MVP Base (`v1.1.0`)** recogiendo feedback de uso real en el día a día de Donostia para priorizar las siguientes iteraciones.
+Estamos en **prueba cerrada de Google Play (`alpha`, `v1.2.0`)** recogiendo feedback de uso real en el día a día de Donostia para guiar los siguientes hitos. Hoja de ruta completa en [`docs/08-engineering-plan/ROADMAP.md`](docs/08-engineering-plan/ROADMAP.md).
 
 ### Comparte tu feedback (ES / EU / EN bienvenidos)
 
@@ -249,23 +244,22 @@ Estamos en **MVP Base (`v1.1.0`)** recogiendo feedback de uso real en el día a 
 
 ### Roadmap
 
-- **Ahora — `v1.1.0` (MVP Base)**
-  - Llegadas GPS en vivo, descubrimiento offline (`548` paradas, `39` líneas, `127` itinerarios), paradas cercanas (OSM offline), favoritos, avisos puntuales adaptativos, localización ES / EU / EN y bot de Telegram `@dbus/bot`.
-- **Soon (Próximamente)**
-  - **Publicación en Google Play Store** (prueba cerrada y despliegue público).
-  - **Ajustes guiados por feedback** priorizados a partir del uso real de MVP Base.
-  - **Pulido UX e interacciones (`v1.2`)** — deslizar para borrar avisos con *deshacer*, asistente animado de configuración de avisos, mascota ligera en Canvas para estados vacíos/onboarding y revisión nativa de euskera.
-- **Later / Explorando**
-  - **App nativa para iOS (`v2.0`)** — dominio compartido con Kotlin Multiplatform (KMP) + interfaz nativa en SwiftUI.
-  - **Configuración remota estática opcional** (`REMOTE_CONFIG_URL`) para ajustar parámetros operativos de sondeo sin requerir actualización de la app.
+- **M1 — `Badator!` en producción (Google Play)**
+  - Completar la prueba cerrada (`alpha`: 12 testers × 14 días), revisión nativa de euskera de la ficha y verificación en dispositivo real de políticas de privacidad y modo Alarma.
+- **M2 — `v1.3` «Fiable»**
+  - Robustez y mantenibilidad Android (limpieza P7/P8 de `AppContainer`, recomposición y lógica en UI, partir composables de más de 500 líneas, Baseline Profile y medición de arranque en frío y tamaño del APK).
+- **M3 — `v1.4` (guiada por uso)**
+  - Widget de parada favorita en pantalla de inicio, app shortcuts y mejoras priorizadas a partir del uso real en Google Play.
+- **Fuera de alcance / en espera**
+  - Avisos recurrentes (`SPRINT-7`) descartados (solo avisos de un solo uso). KMP + iOS nativo (`SPRINT-8`) en espera de datos de uso real en producción de Google Play.
 
 ---
 
 ## Estado, limitaciones y dependencias externas
 
-- **Fuente de datos externa:** ambos clientes dependen del endpoint JSON público no oficial de Dbus (`app.dbus.eus`, HTTP cleartext acotado únicamente a ese host en `network_security_config.xml`). La disponibilidad y el esquema dependen del operador.
+- **Fuente de datos externa:** Badator! depende del endpoint JSON público no oficial de Dbus (`app.dbus.eus`, HTTP cleartext acotado únicamente a ese host en `network_security_config.xml`). La disponibilidad y el esquema dependen del operador.
 - **Notificaciones en Android:** la puntualidad de los avisos está sujeta a las optimizaciones de batería del fabricante, permisos de notificación y conectividad.
-- **PWA archivada (`apps/mobile`):** acompañó al proyecto hasta noviembre de 2026 y está archivada ([ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md), tag `archive/pwa-2026-11-29`).
+- **Productos archivados:** el bot de Telegram ([ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md), tag `archive/bot-2026-11-29`) y la PWA ([ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md), tag `archive/pwa-2026-11-29`) se conservan archivados en el historial de Git.
 
 ---
 

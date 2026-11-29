@@ -50,15 +50,17 @@ integra en local y se publica tras auditoría de identidad y secretos). El méto
   Dbus, con una sonda previa. Si falla la sonda, Dbus no responde desde el
   runner; si falla el paso de tests, es una regresión. Desde los runners de
   GitHub la API no es alcanzable (timeout de TCP), así que la integración de
-  cada cambio se verifica con `pnpm verify` en local; si Dbus cae, se dice,
-  no se silencia.
+  cada cambio se verifica en local por proxy ES (`dbus-integration-daily.sh
+  --no-issue`) o con `pnpm --filter @dbus/core exec vitest run --config
+  vitest.live.config.ts`; si Dbus cae, se dice, no se silencia.
 - Integración diaria (fuera de GitHub): un timer del servidor de desarrollo
   ejecuta cada mañana la sonda y estos mismos tests contra `origin/main`,
   saliendo por un proxy ES. Si falla, abre o comenta el issue
   «Integración Dbus diaria en rojo» (distingue Dbus caído de regresión) y lo
   cierra al volver a verde.
 - `android.yml`: `./gradlew check assembleDebug` con filtro de rutas.
-- La PWA congelada (ADR 009) no se compila ni se despliega desde CI.
+- El bot de Telegram (ADR 010) y la PWA (ADR 011) están archivados y fuera
+  del workspace y de la CI.
 - Sin commitlint ni hooks de mensaje por ahora: la revisión es manual. Si
   aparecen errores recurrentes, evaluar un chequeo opcional y probado; no
   instalar hooks ni cambiar `core.hooksPath` sin acuerdo.
