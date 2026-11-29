@@ -180,12 +180,11 @@ El bot de TypeScript consume `@dbus/core` y `@dbus/contracts`. Android mantiene 
 ```text
 apps/
   android/             Badator! — app nativa Kotlin + Jetpack Compose (Gradle)
-  bot/                 @dbus/bot — bot de Telegram (Node 22+, TypeScript, PostgreSQL)
-  mobile/              @dbus/mobile — prototipo PWA previo, congelado deliberadamente (ADR 009)
 packages/
   core/                @dbus/core — lógica de dominio compartida en TypeScript
-  contracts/           @dbus/contracts — fixtures reales de API, esquemas y design tokens
+  contracts/           @dbus/contracts — fixtures reales de API, esquemas, design tokens y catálogo de paradas (data/)
 tools/
+  catalog/             Generadores del catálogo de paradas (API Dbus + OSM) y refresco semanal
   play-store/          Scripts de verificación de privacidad, Data Safety, euskera y release
   repo/                Guard de identidad pública y rutas locales (activo en CI)
 docs/
@@ -266,7 +265,7 @@ Estamos en **MVP Base (`v1.1.0`)** recogiendo feedback de uso real en el día a 
 
 - **Fuente de datos externa:** ambos clientes dependen del endpoint JSON público no oficial de Dbus (`app.dbus.eus`, HTTP cleartext acotado únicamente a ese host en `network_security_config.xml`). La disponibilidad y el esquema dependen del operador.
 - **Notificaciones en Android:** la puntualidad de los avisos está sujeta a las optimizaciones de batería del fabricante, permisos de notificación y conectividad.
-- **PWA congelada (`apps/mobile`):** conservada por trazabilidad arquitectónica (ADR 009); excluida de CI y sin mantenimiento.
+- **PWA archivada (`apps/mobile`):** acompañó al proyecto hasta noviembre de 2026 y está archivada ([ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md), tag `archive/pwa-2026-11-29`).
 
 ---
 

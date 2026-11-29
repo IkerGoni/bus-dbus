@@ -60,8 +60,8 @@ como completada sin cumplir estas reglas.
 ## 6. Stack y verificación (ADR 009)
 - Kotlin + Jetpack Compose + Material 3 en `apps/android/` (lane `android`).
   Room, OkHttp + kotlinx.serialization, Navigation Compose. Sin DI framework.
-- No tocar `apps/mobile/**` (congelada). `packages/**` solo de forma aditiva
-  (fixtures de paridad en `packages/contracts/fixtures/`). El bot de Telegram
-  está archivado (ADR 010): no recrearlo.
+- `packages/**` solo de forma aditiva (fixtures de paridad en
+  `packages/contracts/fixtures/`). El bot de Telegram (ADR 010) y la PWA
+  (ADR 011) están archivados: no recrearlos.
 - Nada está hecho sin `cd apps/android && ./gradlew check` en verde (build +
   lint + tests JVM). Los tests de red real se marcan y, si Dbus cae, se dice.

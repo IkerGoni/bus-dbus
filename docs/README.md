@@ -7,7 +7,7 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 
 | Necesito… | Mira |
 |---|---|
-| Reglas del repo, verificación y despliegue | [`AGENTS.md`](../AGENTS.md) · [`apps/android/AGENTS.md`](../apps/android/AGENTS.md) · [`apps/mobile/AGENTS.md`](../apps/mobile/AGENTS.md) |
+| Reglas del repo, verificación y despliegue | [`AGENTS.md`](../AGENTS.md) · [`apps/android/AGENTS.md`](../apps/android/AGENTS.md) |
 | Convenciones Git | [`contributing/README.md`](contributing/README.md) |
 | Importar y continuar el desarrollo en servidor RS (Linux) | [`contributing/04-migracion-servidor-rs.md`](contributing/04-migracion-servidor-rs.md) |
 | Superficie congelada de `@dbus/core` y semántica de avisos | [`packages/core/API.md`](../packages/core/API.md) · [`packages/contracts/alert-semantics.md`](../packages/contracts/alert-semantics.md) |
@@ -17,6 +17,7 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | Visión, arquitectura, descarga MVP Base y feedback (EN / ES) | [`README.md`](../README.md) · [`README.es.md`](../README.es.md) |
 | Por qué Android nativo y sin backend | [ADR 009](03-architecture/adrs/009-android-nativo-mvp.md) |
 | Por qué se archivó el bot de Telegram y cómo resucitarlo | [ADR 010](03-architecture/adrs/010-archivo-bot-telegram.md) |
+| Por qué se archivó la PWA y cómo resucitarla | [ADR 011](03-architecture/adrs/011-archivo-pwa.md) |
 | Plan y resultado de los sprints Android | [`07-android-mvp/SPRINTS.md`](07-android-mvp/SPRINTS.md) |
 | Prompt del próximo sprint (5, publicación) | [`07-android-mvp/prompts/SPRINT-5.md`](07-android-mvp/prompts/SPRINT-5.md) |
 | Prompt de auditoría adversarial del Sprint 5 / MVP | [`07-android-mvp/prompts/AUDIT-SPRINT-5.md`](07-android-mvp/prompts/AUDIT-SPRINT-5.md) |
@@ -38,7 +39,6 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | Toolchain, versiones y datos de la app | [`apps/android/README.md`](../apps/android/README.md) |
 | Endpoints de Dbus y riesgo de corte | [`06-api-externa/01-endpoints-y-riesgo.md`](06-api-externa/01-endpoints-y-riesgo.md) |
 | Fixtures reales de la API | [`packages/contracts/fixtures/README.md`](../packages/contracts/fixtures/README.md) |
-| Por qué la PWA está congelada | [`apps/mobile/KNOWN_ISSUES.md`](../apps/mobile/KNOWN_ISSUES.md) y ADR 009 |
 
 ## Vigentes
 
@@ -48,7 +48,7 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | [`07-android-mvp/README.md`](07-android-mvp/README.md) | Paquete de spec Android y orden de lectura |
 | [`07-android-mvp/docs/01-inventario-pantallas-mvp.md`](07-android-mvp/docs/01-inventario-pantallas-mvp.md) | Mapa de pantallas y flujos Android |
 | [`07-android-mvp/docs/05-migration-from-brechas.md`](07-android-mvp/docs/05-migration-from-brechas.md) | Brechas B1–B16 y en qué sprint se cerraron |
-| ADR 009, ADR 010 y los docs de la tabla anterior | — |
+| ADR 009, ADR 010, ADR 011 y los docs de la tabla anterior | — |
 
 ## Históricos (no se actualizan)
 
@@ -60,7 +60,7 @@ prompts ejecutados, que se conservan tal cual.
 | ADR [001](03-architecture/adrs/001-frontend-stack.md)–[008](03-architecture/adrs/008-risk-mitigations.md) | ADR 009 y `06-api-externa/` |
 | [`04-planning/`](04-planning/milestones.md) (hitos, alcance, métricas, stack de la PWA) | `07-android-mvp/SPRINTS.md` y ADR 009 |
 | [`plan/repo-split.md`](plan/repo-split.md), [`plan/ui-audit.md`](plan/ui-audit.md) | `AGENTS.md`, `07-android-mvp/` |
-| [`05-ui/`](05-ui/README.md) (índice, [`01-inventario-pantallas.md`](05-ui/01-inventario-pantallas.md), [`02-bot-telegram.md`](05-ui/02-bot-telegram.md), [`03-pwa.md`](05-ui/03-pwa.md), [`04-brechas.md`](05-ui/04-brechas.md), `wireframes/`) | Bot archivado (ADR 010, tag `archive/bot-2026-11-29`); PWA y brechas → `07-android-mvp/docs/` |
+| [`05-ui/`](05-ui/README.md) (índice, [`01-inventario-pantallas.md`](05-ui/01-inventario-pantallas.md), [`02-bot-telegram.md`](05-ui/02-bot-telegram.md), [`03-pwa.md`](05-ui/03-pwa.md), [`04-brechas.md`](05-ui/04-brechas.md), `wireframes/`) | Bot archivado (ADR 010, tag `archive/bot-2026-11-29`); PWA archivada (ADR 011, tag `archive/pwa-2026-11-29`); brechas → `07-android-mvp/docs/05-migration-from-brechas.md` |
 | `07-android-mvp/prompts/SPRINT-1.md` … `SPRINT-4.md` | Prompts ejecutados; resultado en `SPRINTS.md` |
 | [`07-android-mvp/prompts/WIREFRAMES.md`](07-android-mvp/prompts/WIREFRAMES.md) | Prompt ejecutado; resultado en `07-android-mvp/wireframes/` |
 | [`07-android-mvp/prompts/PROMPT-IMPLEMENTACION.md`](07-android-mvp/prompts/PROMPT-IMPLEMENTACION.md), [`STITCH-REMAINING-SCREENS-PROMPTS.md`](07-android-mvp/prompts/STITCH-REMAINING-SCREENS-PROMPTS.md) | `SPRINTS.md`, `03-android-screens.md` |

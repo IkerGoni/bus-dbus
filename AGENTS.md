@@ -5,9 +5,8 @@ manda aquí. `README.md` = visión y uso; `ESTADO.md` = estado de sesión;
 `docs/README.md` = índice de docs (qué mirar para cada cosa);
 `docs/07-android-mvp/` = spec del MVP Android (ADR 009);
 `docs/03-architecture/` = ADRs (001–008 históricos; 009 vigente; 010 archiva
-el bot de Telegram); `docs/04-planning/` y `docs/plan/` = planning histórico
-de la PWA y del split; `docs/05-ui/` = histórico (`02-bot-telegram.md` quedó
-obsoleto con el ADR 010; el resto es la PWA).
+el bot de Telegram; 011 archiva la PWA); `docs/04-planning/`, `docs/05-ui/`
+y `docs/plan/` = histórico de la PWA y del split.
 
 ## Qué hay hoy
 
@@ -24,11 +23,14 @@ obsoleto con el ADR 010; el resto es la PWA).
   (aditiva) y la semántica de avisos en
   `packages/contracts/alert-semantics.md`. Herramientas del catálogo en
   `tools/catalog/`.
-- **PWA** (`apps/mobile/`): **congelada** por ADR 009 (build roto, ver
-  `KNOWN_ISSUES.md`). No arreglar ni borrar sin acuerdo. Paquete `@dbus/mobile`.
-- **Bot de Telegram** (`apps/bot/`): **archivado** por ADR 010 (2026-11-29).
-  Su código vive en el tag `archive/bot-2026-11-29`; no revivir sin acuerdo.
-- Monorepo pnpm (`pnpm-workspace.yaml`), Node >= 22.
+- **Productos archivados** (no revivir sin acuerdo explícito de Iker):
+  - **PWA** (`apps/mobile/`, `@dbus/mobile`): archivada por ADR 011. Código
+    en el tag `archive/pwa-2026-11-29`.
+  - **Bot de Telegram** (`apps/bot/`, `@dbus/bot`): archivado por ADR 010.
+    Código en el tag `archive/bot-2026-11-29`.
+- Monorepo pnpm (`pnpm-workspace.yaml`), Node >= 22. Hoy los únicos paquetes
+  TypeScript son `packages/contracts` y `packages/core`; `apps/android` usa
+  Gradle y vive fuera de pnpm.
 
 **Convención de lanes:** `apps/android/**` es propiedad del lane android;
 `packages/**` es compartido y solo se modifica de forma aditiva. No tocar el
@@ -92,9 +94,27 @@ Android (toolchain en `apps/android/README.md`):
 cd apps/android && ./gradlew check assembleDebug   # lint + 191 (debug) / 179 (release) JVM por variante + APK debug
 ```
 
-No cubre Android (se verifica con `gradlew`) ni la PWA congelada (`@dbus/mobile`, excluida de `pnpm verify` y de la CI requerida). Los
+No cubre Android (se verifica con `gradlew`). Los
 tests de integración (`packages/core/tests/integration.test.ts`) usan la API real y no entran en `pnpm test`: se lanzan aparte con `pnpm --filter @dbus/core exec vitest run --config vitest.live.config.ts` (local, vía proxy ES, o `integration.yml` a mano). Si Dbus está caído, decirlo, no
 silenciarlo. No dar nada por bueno sin ejecutar la verificación.
+
+En RS, `/tmp` está montado `noexec`: Room (sqlite-jdbc) y Robolectric extraen
+sus `.so` ahí y `./gradlew check` falla con `failed to map segment`. Exportar
+`TMPDIR` **no basta** (los workers de test lo ignoran). Hace falta un init
+script de Gradle fuera del repo que fije `java.io.tmpdir` en las tareas `Test`,
+pasado con `-I <ruta>/tmpdir.init.gradle`:
+
+```groovy
+// <ruta-fuera-del-repo>/tmpdir.init.gradle
+allprojects {
+  tasks.withType(Test).configureEach {
+    jvmArgs "-Djava.io.tmpdir=$TMPDIR_EJECUTABLE" // p. ej. un dir del disco real, no /tmp
+  }
+}
+```
+
+Junto con `ANDROID_HOME=/opt/android-sdk` y
+`JAVA_HOME=/usr/lib/jvm/java-17-temurin` (el `java` por defecto es 21).
 
 ## Catálogo y `tools/catalog/`
 

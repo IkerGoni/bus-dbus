@@ -1,8 +1,9 @@
 # Paquete de UI — bus-dbus
 
 > **Histórico:** el bot de Telegram fue archivado (ADR 010, tag
-> `archive/bot-2026-11-29`) y la PWA congelada (ADR 009). Nada de este
-> directorio describe una superficie viva: la UI de Android está en
+> `archive/bot-2026-11-29`) y la PWA también (ADR 011, tag
+> `archive/pwa-2026-11-29`). Nada de este directorio describe una superficie
+> viva: la UI de Android está en
 > [`docs/07-android-mvp/`](../07-android-mvp/README.md).
 
 Documentación de las dos superficies de usuario y sus wireframes. Este

@@ -1,6 +1,8 @@
 # Superficie B — PWA / móvil (`@dbus/mobile`)
 
-> **Histórico:** ver [`03-android-screens.md`](../07-android-mvp/docs/03-android-screens.md) (PWA congelada por ADR 009).
+> **Histórico:** la PWA fue archivada el 2026-11-29 (ADR 011, tag
+> `archive/pwa-2026-11-29`); su código ya no está en `main`. Para las
+> pantallas vigentes ver [`03-android-screens.md`](../07-android-mvp/docs/03-android-screens.md).
 
 Inventario de las pantallas de la PWA implementadas en `apps/mobile/src/` y de
 las que existen solo como wireframe. Estado: Sprint 3 bloqueado por errores de

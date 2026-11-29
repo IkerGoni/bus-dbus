@@ -35,7 +35,6 @@
       "node_modules",
       ".vite",
       "*.excalidraw",
-      "apps/mobile/public/proto",
       "packages/contracts/data",
       "packages/contracts/fixtures"
     ]
@@ -59,7 +58,7 @@
                   "react": "packages/** debe mantenerse isomorfo y sin dependencias de UI.",
                   "react-dom": "packages/** debe mantenerse isomorfo y sin dependencias de UI.",
                   "idb": "packages/** debe mantenerse isomorfo y sin dependencias de navegador.",
-                  "@dbus/mobile": "packages/** no puede importar desde apps/mobile."
+                  "@dbus/mobile": "packages/** no puede importar desde apps/mobile (archivada por ADR 011)."
                 }
               }
             }

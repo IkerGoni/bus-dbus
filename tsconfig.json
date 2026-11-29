@@ -2,7 +2,6 @@
   "files": [],
   "references": [
     { "path": "./packages/contracts" },
-    { "path": "./packages/core" },
-    { "path": "./apps/mobile" }
+    { "path": "./packages/core" }
   ]
 }
