@@ -1,6 +1,12 @@
 # Sprint 7 — Avisos Recurrentes Diarios y Delight de Marca (`v1.2.0`)
 
-**Objetivo:** Lanzar los avisos recurrentes diarios ("Lunes a Viernes a las 08:00") con consumo < 0,5% de batería/día mediante el patrón híbrido `AlarmManager` + vigilia corta, y añadir personalidad visual (mascota Canvas, partículas *in-app* y mejoras táctiles en `AlertsScreen`/`AlertEditScreen`).
+> **Estado: DESCARTADO (decisión 2026-11-29).** Los avisos recurrentes **no se reabren**; los avisos de `Badator!` siguen siendo exclusivamente de un solo uso. La versión `v1.2.0` (`versionCode 3`) publicada en `alpha` de Google Play entregó el **modo alarma** en avisos y el **rediseño visual v4**.
+>
+> El plan vigente está en [`../ROADMAP.md`](../ROADMAP.md). Este documento se conserva únicamente como registro histórico del diseño descartado.
+
+---
+
+**Objetivo original (descartado):** Lanzar los avisos recurrentes diarios ("Lunes a Viernes a las 08:00") con consumo < 0,5% de batería/día mediante el patrón híbrido `AlarmManager` + vigilia corta, y añadir personalidad visual (mascota Canvas, partículas *in-app* y mejoras táctiles en `AlertsScreen`/`AlertEditScreen`).
 
 **Esfuerzo estimado:** ~25 horas · **Riesgo:** Medio · **Pre-requisito:** `v1.1.0` estable.
 

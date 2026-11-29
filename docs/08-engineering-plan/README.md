@@ -1,34 +1,35 @@
-# Plan Maestro de Ingeniería: Bus Donostia (Android → KMP + iOS)
+# Plan Maestro de Ingeniería: Bus Donostia (Android)
 
-> **Estado de partida:** Post-Sprint 4 (merge `b8e08f8`), MVP Android v1 funcional con 94 tests JVM/Robolectric, Kotlin 2.2.21, Jetpack Compose BOM `2025.12.01`, `minSdk 26`, `targetSdk 36`, Room `2.8.4`, OkHttp `4.12.0` y ADR 009 vigente.
+> **Actualización 2026-11-29 — ver [`ROADMAP.md`](ROADMAP.md) para el plan vigente:**
+> Sprints 5.0, 5.1 y 6 están completados; `Badator!` `v1.2.0` (`versionCode 3`, modo alarma + rediseño visual v4) está en prueba cerrada (`alpha`) de Google Play. El bot de Telegram ([ADR 010](../03-architecture/adrs/010-archivo-bot-telegram.md)) y la PWA ([ADR 011](../03-architecture/adrs/011-archivo-pwa.md)) están archivados. **Sprint 7 (avisos recurrentes) está descartado** (decisión 2026-11-29) y **Sprint 8 (KMP/iOS) queda en espera de datos de uso de Play**.
+>
+> *Nota histórica:* el texto técnico inferior conserva el análisis original post-Sprint 4 (`b8e08f8`); las secciones sobre `apps/bot` o avisos recurrentes se mantienen solo como contexto histórico.
 
-Este paquete consolida, audita y reconcilia todas las decisiones técnicas discutidas sobre **microanimaciones en Jetpack Compose, externalización de configuración, rendimiento extremo en Android, batería/background en Android 15, avisos recurrentes y preparación para una futura versión iOS**.
+Este paquete consolida, audita y reconcilia las decisiones técnicas sobre **microanimaciones en Jetpack Compose, externalización de configuración, rendimiento en Android, batería/background en Android 15 y preparación KMP**.
 
 ---
 
 ## 1. Índice del Paquete
 
 ```text
-bus-donostia-engineering-plan/
-├── README.md                                    # Este documento (valoración integral y razonamiento)
+docs/08-engineering-plan/
+├── ROADMAP.md                                   # Hoja de ruta vigente (M1–M3, decisiones 2026-11-29)
+├── README.md                                    # Este documento (valoración técnica y matriz histórica)
 ├── docs/
 │   ├── 01-arquitectura-config-y-tokens.md       # Estrategia en 3 niveles (config.json + build-time tokens + inline)
 │   ├── 02-guia-animaciones-y-graficos.md        # Política 0-Lottie, 6 refinamientos críticos, háptica y Robolectric
 │   ├── 03-rendimiento-android.md                # R8 Full Mode, Baseline Profiles, Ticker aislado, 120 fps GPU
-│   ├── 04-background-bateria-y-recurrentes.md   # Tail energy 4G/5G, cuota Android 15 (6h) y patrón AlarmManager
-│   └── 05-roadmap-ios-y-kmp.md                  # KMP (commonMain) + SwiftUI nativo + APNs + Live Activities
+│   ├── 04-background-bateria-y-recurrentes.md   # Tail energy 4G/5G y cuota Android 15 (recurrentes descartados)
+│   └── 05-roadmap-ios-y-kmp.md                  # KMP (commonMain) + SwiftUI nativo (en espera de datos de Play)
 ├── sprints/
-│   ├── SPRINT-5.0-release-rendimiento-config.md # Release Play Store + R8 + Baseline Profiles + config operativo
-│   ├── SPRINT-5.1-quick-wins-animaciones.md     # 5 Quick Wins visuales pre-release (~4h) sin riesgos
-│   ├── SPRINT-6-v1.1-motion-avanzado-y-tokens.md# v1.1 (~12h): generador build-time de tokens + sharedElement + pulse
-│   ├── SPRINT-7-v1.2-recurrentes-y-marca.md     # v1.2 (~25h): ScheduledAlertEntity + AlarmManager + Mascota Canvas
-│   └── SPRINT-8-v2.0-kmp-y-ios.md               # v2.0: Extracción KMP, Room KMP, SwiftUI nativo y backend APNs
-├── agent-rules/
-│   ├── AGENTS-addendum-config-y-rendimiento.md  # Reglas listas para anexar a AGENTS.md
-│   └── compose-motion-SKILL.md                  # Skill lista para .claude/skills/compose-motion/SKILL.md
+│   ├── SPRINT-5.0-release-rendimiento-config.md # Completado (release, R8, config v2, blindaje KMP)
+│   ├── Sprint_5.1___Quick_Wins_UX__Limpieza_de_Códigos_y_Animaciones_Pre-Release.md # Completado
+│   ├── Sprint_6___Motion_Avanzado_y_Generación_Build-Time_de_Tokens.md # Completado (v1.1.0)
+│   ├── SPRINT-7-v1.2-recurrentes-y-marca.md     # DESCARTADO (decisión 2026-11-29)
+│   └── SPRINT-8-v2.0-kmp-y-ios.md               # EN ESPERA de datos de uso de Google Play
 └── contracts-templates/
     ├── config.v2.template.json                  # Plantilla operativa (polling, freshness, alerts, timeouts)
-    └── design-tokens.v1.template.json           # Fuente única en monorepo para generar .kt y .swift en build-time
+    └── design-tokens.v1.template.json           # Fuente única en monorepo para generar .kt en build-time
 ```
 
 ---
@@ -89,15 +90,18 @@ Al cruzar esa propuesta con los objetivos de **máximo rendimiento**, **estabili
 
 ---
 
-## 3. Matriz Consolidada de Sprints y Esfuerzo
+## 3. Matriz Consolidada de Sprints (estado al 2026-11-29)
 
-| Sprint | Versión | Foco Principal | Esfuerzo Est. | Riesgo | Bloqueante para Play Store |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Sprint 5.0** | `v1.0.0` | Release Play Store (`REMOTE_CONFIG_URL`, firma, assets) + R8 Full Mode + Baseline Profiles + `config.json` v2 (escalones 4/10 min) + blindaje KMP en `domain/`. | 1–2 días | Bajo | **Sí** |
-| **Sprint 5.1** | `v1.0.0` | 5 Quick Wins de animaciones + `MotionTokens.kt` / `DesignTokens.kt` + `ANIMATOR_DURATION_SCALE`. | ~4 h | Bajo | Recomendado pre-release |
-| **Sprint 6** | `v1.1.0` | Generador build-time `packages/contracts/design-tokens.json` → `.kt` + `sharedElement()` seguro + punto GPS pulsante + `tnum` + stagger acotado + pull-to-refresh. | ~12 h | Medio | No (Post-launch) |
-| **Sprint 7** | `v1.2.0` | Avisos recurrentes (`ScheduledAlertEntity` + `AlarmManager`) + Mascota Canvas (empty/onboarding) + partículas *in-app* + wizard direccional `AlertEditScreen`. | ~25 h | Medio | No (Retención & Marca) |
-| **Sprint 8** | `v2.0.0` | Módulo KMP compartido (`XCFramework`), Room KMP, Ktor (OkHttp/Darwin), app iOS SwiftUI (`DesignTokens.swift`) + avisos vía `apps/bot` + APNs + Live Activities. | 4–6 semanas | Alto | No (Expansión iOS) |
+Para los hitos activos (`M1` producción, `M2` `v1.3` «Fiable», `M3` `v1.4`), ver [`ROADMAP.md`](ROADMAP.md).
+
+| Sprint | Versión | Foco Principal | Estado (2026-11-29) |
+| :--- | :--- | :--- | :--- |
+| **Sprint 5.0** | `v1.0.0` | Release Play Store, R8 Full Mode, `config.json` v2 (escalones 4/10 min) y blindaje KMP en `domain/`. | **Completado** (Baseline Profile movido a M2 `v1.3`) |
+| **Sprint 5.1** | `v1.0.0` | 5 Quick Wins de animaciones + `MotionTokens.kt` / `DesignTokens.kt` + `ANIMATOR_DURATION_SCALE`. | **Completado** |
+| **Sprint 6** | `v1.1.0` | Generador build-time `packages/contracts/design-tokens.json` → `.kt` + `sharedElement()` seguro + punto GPS pulsante + `tnum` + stagger acotado + pull-to-refresh. | **Completado** (`v1.1.0` en GitHub Releases) |
+| **v1.2.0** | `v1.2.0` | Modo alarma en avisos puntuales, rediseño visual v4 y automatización de releases con `gplay`. | **En prueba cerrada (`alpha`)** en Google Play (`versionCode 3`) |
+| **Sprint 7** | — | Avisos recurrentes diarios (`ScheduledAlertEntity` + `AlarmManager`). | **Descartado (decisión 2026-11-29)** — los avisos siguen siendo de un solo uso |
+| **Sprint 8** | `v2.0.0` | Módulo KMP compartido y app iOS nativa en SwiftUI. | **En espera de datos de uso de Google Play** |
 
 ---
 
