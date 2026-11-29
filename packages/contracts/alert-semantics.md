@@ -1,6 +1,6 @@
 # Semántica canónica de avisos — `@dbus/contracts`
 
-> **Estado:** Contrato vigente para **Badator!** (`apps/android`) y `@dbus/core`. El bot de Telegram (`@dbus/bot`) fue **archivado** el 2026-11-29 ([ADR 010](../../docs/03-architecture/adrs/010-archivo-bot-telegram.md), tag `archive/bot-2026-11-29`); las referencias a él describen la implementación de referencia original y siguen siendo la especificación de paridad. La PWA (`apps/mobile`) está **congelada** por [ADR 009](../../docs/03-architecture/adrs/009-android-nativo-mvp.md).
+> **Estado:** Contrato vigente para **Badator!** (`apps/android`) y `@dbus/core`. El bot de Telegram (`@dbus/bot`) fue **archivado** el 2026-11-29 ([ADR 010](../../docs/03-architecture/adrs/010-archivo-bot-telegram.md), tag `archive/bot-2026-11-29`); las referencias a él describen la implementación de referencia original y siguen siendo la especificación de paridad. La PWA (`apps/mobile`) fue **archivada** el 2026-11-29 ([ADR 011](../../docs/03-architecture/adrs/011-archivo-pwa.md), tag `archive/pwa-2026-11-29`).
 
 Este documento fija las invariantes funcionales de los avisos puntuales de llegada. Cualquier cambio debe ser respaldado por casos en [`fixtures/domain-cases.json`](fixtures/domain-cases.json) y tests de paridad en `packages/core` y Android.
 

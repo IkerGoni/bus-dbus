@@ -5,7 +5,7 @@
 ## Frontera del lane
 
 - No editar archivos fuera de `apps/android/**` salvo cambios **aditivos** en `packages/contracts/**` (`design-tokens.json`, `fixtures/**`).
-- Gradle vive **fuera** del workspace pnpm. No tocar `apps/mobile/**` (congelado por ADR 009). El bot de Telegram fue archivado (ADR 010).
+- Gradle vive **fuera** del workspace pnpm. El bot de Telegram (ADR 010) y la PWA (ADR 011) están archivados: no recrearlos.
 
 ## Reglas operativas
 
