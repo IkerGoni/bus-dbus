@@ -249,4 +249,3 @@ if ((${#PENDING_ARTIFACTS[@]} > 0)); then
     echo "  - $item"
   done
 fi
-echo "Recordatorio: no arranques @dbus/bot mientras otra instancia use el mismo BOT_TOKEN (regla 4 de AGENTS.md)."

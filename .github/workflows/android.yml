@@ -3,10 +3,10 @@ name: Android
 on:
   push:
     branches: [main]
-    paths: ['apps/android/**', 'apps/bot/data/**', 'packages/contracts/fixtures/**', 'packages/contracts/design-tokens.json', '.github/workflows/android.yml']
+    paths: ['apps/android/**', 'packages/contracts/data/**', 'packages/contracts/fixtures/**', 'packages/contracts/design-tokens.json', '.github/workflows/android.yml']
   pull_request:
     branches: [main]
-    paths: ['apps/android/**', 'apps/bot/data/**', 'packages/contracts/fixtures/**', 'packages/contracts/design-tokens.json', '.github/workflows/android.yml']
+    paths: ['apps/android/**', 'packages/contracts/data/**', 'packages/contracts/fixtures/**', 'packages/contracts/design-tokens.json', '.github/workflows/android.yml']
 
 permissions:
   contents: read
