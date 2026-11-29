@@ -128,10 +128,18 @@ Operan de forma pura sobre un `Catalog` (`@dbus/contracts`):
 
 ---
 
+## 7. Geometría (`geo.ts`)
+
+Añadido en el archivo del bot (ADR 010): movido de `apps/bot/src/nearby.ts`.
+
+- `haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number` — distancia haversine en metros, sin dependencias ni redondeo (Android redondea al metro en su lado).
+
+---
+
 ## Verificación offline
 
 ```bash
 pnpm --filter @dbus/core test
 ```
 
-Ejecuta `tests/core.test.ts`, `tests/idle.test.ts`, `tests/parity.test.ts` y `tests/tipo0.test.ts` (43 tests) contra fixtures locales y `fetch` inyectado, sin acceso a red.
+Ejecuta `tests/core.test.ts`, `tests/idle.test.ts`, `tests/parity.test.ts`, `tests/tipo0.test.ts` y `tests/geo-parity.test.ts` (47 tests) contra fixtures locales y `fetch` inyectado, sin acceso a red. Además existe `tests/integration.test.ts`, que SÍ requiere red contra la API real de Dbus (ver ADR 010 y workflow `integration.yml`); se lanza con `pnpm --filter @dbus/core exec vitest run --config vitest.live.config.ts` y no forma parte de la verificación offline ni de CI automático.

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Genera data/dbus-stop-coordinates.json desde OpenStreetMap (Overpass).
+ * Genera `packages/contracts/data/dbus-stop-coordinates.json` desde OpenStreetMap (Overpass).
  *
  * Índice LOCAL de coordenadas: se ejecuta UNA VEZ (o cuando haga falta
  * refrescar) y el bot lo consume sin depender de Overpass en caliente.
@@ -21,16 +21,22 @@ import { fileURLToPath } from 'node:url';
  * way. Se descartan refs etiquetados exclusivamente a otro operador y los
  * números pegados a letras (p. ej. "BU12" no es el código 12).
  *
- * Uso: node scripts/build-stop-coordinates.mjs
- *      OVERPASS_BBOX=... node scripts/build-stop-coordinates.mjs
+ * Uso: node tools/catalog/build-stop-coordinates.mjs
+ *      OVERPASS_BBOX=... node tools/catalog/build-stop-coordinates.mjs
  */
 
 // overpass-api.de resolvía primero IPv6 y colgaba en nuestro entorno.
 dns.setDefaultResultOrder('ipv4first');
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
-const catalogFile = path.resolve(dir, '../data/dbus-catalog.json');
-const outFile = path.resolve(dir, '../data/dbus-stop-coordinates.json');
+const catalogFile = path.resolve(
+  dir,
+  '../../packages/contracts/data/dbus-catalog.json'
+);
+const outFile = path.resolve(
+  dir,
+  '../../packages/contracts/data/dbus-stop-coordinates.json'
+);
 
 // sur, oeste, norte, este — Donostia y su área metropolitana.
 const BBOX = process.env.OVERPASS_BBOX ?? '43.24,-2.08,43.39,-1.88';
