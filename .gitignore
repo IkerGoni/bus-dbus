@@ -55,3 +55,7 @@ npm-debug.log*
 
 # Legacy artifacts
 bot-code.zip
+
+# Skills de agentes de terceros (locales): solo se versionan las propias del proyecto
+.agents/skills/*
+!.agents/skills/compose-motion/
