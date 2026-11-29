@@ -7,7 +7,7 @@ como completada sin cumplir estas reglas.
 - **PROHIBIDO** añadir SDKs de mapas embebidos (MapLibre, Google Maps SDK,
   OSMDroid) en la v1. El mapa interactivo se difiere explícitamente a v2.
 - **Cercanía offline:** empaquetar en `assets/` el catálogo generado desde
-  `apps/bot/data/dbus-catalog.json` + `dbus-stop-coordinates.json`: 548 paradas
+  `packages/contracts/data/dbus-catalog.json` + `dbus-stop-coordinates.json`: 548 paradas
   (514 con `lat/lon` de OpenStreetMap, ODbL), 39 líneas (color `linea.color` de
   Dbus cuando el catálogo lo incluya; si no, color neutro) y 127 itinerarios.
   Nunca editarlo a mano. Las distancias se calculan en local con Haversine
@@ -23,7 +23,7 @@ como completada sin cumplir estas reglas.
   timestamps literales (`hace 15s`, `hace 2 min`), versiones falsas (`GTFS v2026.11`),
   velocidad media, paradas de distancia o listas parciales de 5 líneas.
 - **Llegadas en vivo:** consultar siempre la API JSON real de Dbus (misma fuente
-  que `@dbus/bot`). Si un campo opcional no llega, ocultar su bloque.
+  y mismo contrato que `@dbus/core`). Si un campo opcional no llega, ocultar su bloque.
 
 ## 3. Reglas de comportamiento (Sin acciones "teatro")
 - Ningún botón puede limitarse a mostrar un Toast/Snackbar sin mutar persistencia
@@ -60,7 +60,8 @@ como completada sin cumplir estas reglas.
 ## 6. Stack y verificación (ADR 009)
 - Kotlin + Jetpack Compose + Material 3 en `apps/android/` (lane `android`).
   Room, OkHttp + kotlinx.serialization, Navigation Compose. Sin DI framework.
-- No tocar `apps/bot/**` ni `apps/mobile/**`. `packages/**` solo de forma aditiva
-  (fixtures de paridad en `packages/contracts/fixtures/`).
+- No tocar `apps/mobile/**` (congelada). `packages/**` solo de forma aditiva
+  (fixtures de paridad en `packages/contracts/fixtures/`). El bot de Telegram
+  está archivado (ADR 010): no recrearlo.
 - Nada está hecho sin `cd apps/android && ./gradlew check` en verde (build +
   lint + tests JVM). Los tests de red real se marcan y, si Dbus cae, se dice.

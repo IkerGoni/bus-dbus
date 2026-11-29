@@ -8,8 +8,8 @@ en vivo, 39 líneas y avisos «X min antes»).
 
 | Superficie | Paquete | Estado | Tipo de UI |
 |---|---|---|---|
-| Bot de Telegram | `@dbus/bot` (`apps/bot/`) | Activo, datos reales | Mensajes Markdown + inline keyboards (sin cambios) |
-| App Android (MVP v1) | `apps/android/` (Gradle, Kotlin + Compose, ADR 009) | Sprints 0–4 hechos; Sprint 5 (publicación) pendiente | Material 3 · 4 pestañas fijas + notificaciones locales |
+| Bot de Telegram | `@dbus/bot` (`apps/bot/`) | **Archivado** (ADR 010, 2026-11-29; código en el tag `archive/bot-2026-11-29`) | — |
+| App Android (MVP v1) | `apps/android/` (Gradle, Kotlin + Compose, ADR 009) | Sprints 0–6 hechos; `v1.2.0` en prueba cerrada (`alpha`) en Google Play | Material 3 · 4 pestañas fijas + notificaciones locales |
 | PWA | `@dbus/mobile` (`apps/mobile/`) | Congelada (ADR 009) | — |
 
 ## 2. Mapa de pantallas Android MVP v1

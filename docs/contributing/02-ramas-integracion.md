@@ -40,13 +40,12 @@ integra en local y se publica tras auditoría de identidad y secretos). El méto
 - Si algún día se usan PRs: título con formato de `01-commits.md`; cuerpo
   con Objetivo, Cambios, Validación (comandos ejecutados), Riesgos y método
   de integración.
-- **`push` no despliega el bot**: sigue la regla 9 de `AGENTS.md`.
 
 ## CI y automatización
 
 - `ci.yml`: `pnpm install --frozen-lockfile`, lint, typecheck, guard de
   identidad pública (`tools/repo/check-identity.mjs`), tests unitarios de
-  `apps/bot` y `packages/**` y `build:ci`.
+  `packages/**` y `build:ci`.
 - `integration.yml` (manual): tests de integración contra la API real de
   Dbus, con una sonda previa. Si falla la sonda, Dbus no responde desde el
   runner; si falla el paso de tests, es una regresión. Desde los runners de

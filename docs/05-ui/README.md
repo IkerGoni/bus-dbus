@@ -1,8 +1,9 @@
 # Paquete de UI — bus-dbus
 
-> **Vigente:** [`02-bot-telegram.md`](02-bot-telegram.md) (bot). **Histórico:**
-> PWA (`03-pwa.md`, `04-brechas.md`, `wireframes/02-mobile-web/`), congelada por
-> ADR 009. La UI de Android está en [`docs/07-android-mvp/`](../07-android-mvp/README.md).
+> **Histórico:** el bot de Telegram fue archivado (ADR 010, tag
+> `archive/bot-2026-11-29`) y la PWA congelada (ADR 009). Nada de este
+> directorio describe una superficie viva: la UI de Android está en
+> [`docs/07-android-mvp/`](../07-android-mvp/README.md).
 
 Documentación de las dos superficies de usuario y sus wireframes. Este
 directorio es la unidad de exportación para diseñar la interfaz por encargo:

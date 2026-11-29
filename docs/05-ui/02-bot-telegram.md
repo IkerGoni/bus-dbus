@@ -1,5 +1,10 @@
 # Superficie A — Bot de Telegram (`@dbus/bot`)
 
+> **Histórico:** el bot fue archivado el 2026-11-29 (ADR 010, tag
+> `archive/bot-2026-11-29`). Este doc describe `apps/bot/`, que ya no existe
+> en `main`; el producto vivo es Android
+> ([`docs/07-android-mvp/`](../07-android-mvp/README.md)).
+
 Inventario de la UI del bot. Cada «pantalla» es un **estado de conversación**:
 un mensaje de Telegram (texto Markdown) más su teclado inline opcional. Los
 flujos usan `safeEdit()` para editar el mensaje anterior en lugar de enviar uno
