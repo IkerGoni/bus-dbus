@@ -10,15 +10,16 @@ PWA, histórico); `docs/07-android-mvp/` = spec del MVP Android (ADR 009);
 
 ## Qué hay hoy
 
-- **Bot de Telegram** (`apps/bot/`): activo, datos reales de la API JSON de
+- **Bot de Telegram** (`apps/bot/`): funcional y verificado, sin despliegue
+  público (el producto publicado es la app Android). Datos reales de la API JSON de
   Dbus. Paquete `@dbus/bot`. Persistencia en PostgreSQL (`pg`, con driver en
   memoria en tests).
-- **App Android** (`apps/android/`): Sprints 0–4 hechos; publicación en prueba cerrada
+- **App Android** (`apps/android/`): Sprints 0–6 hechos; publicación en prueba cerrada
   (`alpha`) en Google Play (`v1.2.0`, `versionCode 3`, avisos con modo alarma) y
   automatización de releases con `gplay`. MVP v1 nativo (`Badator!`), Kotlin +
   Compose, Gradle fuera de pnpm. Spec en `docs/07-android-mvp/`, plan en
-  `docs/07-android-mvp/SPRINTS.md`, prompt en
-  `docs/07-android-mvp/prompts/SPRINT-5.md`, decisión en ADR 009.
+  `docs/07-android-mvp/SPRINTS.md` (prompts ya ejecutados en
+  `docs/07-android-mvp/prompts/`), decisión en ADR 009.
 - **PWA** (`apps/mobile/`): **congelada** por ADR 009 (build roto, ver
   `KNOWN_ISSUES.md`). No arreglar ni borrar sin acuerdo. Paquete `@dbus/mobile`.
 - **Shared** (`packages/core/`, `packages/contracts/`): dominio y contratos

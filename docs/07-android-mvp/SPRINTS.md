@@ -16,8 +16,9 @@ tests JVM + APK debug). Estado de sesión: [`ESTADO.md`](../../ESTADO.md).
 | 2 | Consulta: Paradas, Detalle, Líneas | B1, B2, B9, B11 | hecho 2026-11-22 |
 | 3 | Inicio, Avisos, Ajustes, Onboarding | B5, B10, B13 | hecho 2026-11-22 |
 | 4 | Motor de avisos y notificaciones | B6 | hecho 2026-11-22 |
-| 5 | Publicación: release firmado, ficha de Play, auditoría de secretos | — | **parcial** (auditoría adversarial 2026-11-23: NO SHIP, ver abajo) |
+| 5 | Publicación: release firmado, ficha de Play, auditoría de secretos | — | **parcial** el 2026-11-23 (auditoría adversarial: NO SHIP, ver abajo); después se publicó la v1.2.0 en la prueba cerrada (`alpha`) de Google Play |
 | 6 | v1.1.0: tokens generados en build-time y motion avanzado | — | hecho 2026-11-23 (`03884b6`…`11b7b19`) |
+| — | v1.2.0: modo alarma en avisos, rediseño visual v4 y releases con `gplay` | — | hecho 2026-11-29; en prueba cerrada (`alpha`) de Google Play (`versionCode 3`) |
 
 ## Sprint 0 · Esqueleto verde
 - Toolchain: JDK 17 + Android SDK (platform 36, build-tools, platform-tools).
