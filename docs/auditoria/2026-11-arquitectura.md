@@ -1,5 +1,18 @@
 # Auditoría de arquitectura · bus-dbus · 2026-11-22
 
+> **Re-verificación 2026-11-29** (tras archivar bot y PWA, ADR 010/011): los
+> hallazgos Android de esta auditoría ya están remediados y cubiertos por
+> tests en `v1.2.0`: H5/P3 (`Log.w` en motor/DbusClient/ConfigRepository y
+> `failedTick` cuenta como problema; tests en `AlertEngineTest`),
+> H15/P11 (`resumeAfterStop` re-lee la BD tras soltar `running`; tests en
+> `AlertEngineTest`), H20 (se notifica antes de borrar, y solo si
+> `canNotifyAlert`; `firingsToDelete` en `AlertEngineTest`) y H21/P10
+> (`ALLOWED_API_HOSTS` + `ALLOWED_HEADERS` + guard CRLF; tests en
+> `ConfigTest`). P5 aplicada el 2026-11-29: `callTimeoutSec` 15→8
+> (`config.json` + aserciones en `ConfigTest`). P10 queda para Iker los
+> puntos ajenos a la app (rotar token del bot, chmod del `.env`; el bot está
+> archivado, así que solo aplica la rotación del token en BotFather).
+
 Rama `audit/arquitectura` (worktree `../bus-dbus-audit`), empezada sobre `main` @ `b8e08f8` y rebasada sobre `0988113` (docs de la otra sesión; sin cambios de código).
 Alcance: `apps/bot/**`, `apps/android/**`, `packages/**`. Fuera: `apps/mobile/**`
 (congelada, ADR 009). Mandan `AGENTS.md` y las decisiones «no reabrir» de `ESTADO.md`.
