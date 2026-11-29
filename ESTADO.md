@@ -1,54 +1,43 @@
 # Estado — bus-dbus
 
-Actualizado: 2026-11-29 · Última sesión: consolidación del entorno, integración diaria y truncado de nombres en la PWA
+Actualizado: 2026-11-29 · Última sesión: consolidación del monorepo (archivo de bot y PWA, robustez Android y roadmap M1–M3)
 
 ## Objetivo actual
 
-`Badator!` **`1.2.0` (`versionCode 3`)** está en la prueba cerrada (`alpha`) de
-Google Play, con el modo de aviso **Alarma** y el rediseño visual v4. Las pistas
-`beta` y `production` están vacías. GitHub Releases sigue en `v1.1.0`. El bot de
-Telegram funciona y está verificado, pero no tiene despliegue público.
+**`Badator!`** (**Android**, Kotlin + Jetpack Compose) es el único producto activo del repositorio. La versión **`v1.2.0` (`versionCode 3`)** está en la prueba cerrada (`alpha`) de Google Play con el modo de aviso **Alarma** y el rediseño visual v4. Las pistas `beta` y `production` están vacías; GitHub Releases sigue en `v1.1.0`.
+
+El monorepo queda consolidado en `apps/android/` + `packages/` (`@dbus/core`, `@dbus/contracts`) + `tools/`. Hoja de ruta vigente en [`docs/08-engineering-plan/ROADMAP.md`](docs/08-engineering-plan/ROADMAP.md).
 
 Histórico de sesiones anteriores: `git log` y
 [`docs/auditoria/2026-11-estado-publicacion.md`](docs/auditoria/2026-11-estado-publicacion.md).
 
 ## Hecho en esta sesión
 
-- **Entorno local consolidado.** El checkout de trabajo llevaba el historial previo a la
-  purga (sin ancestro común con `origin/main`); se guardó en un bundle privado fuera del
-  repo y se igualó a `origin/main`. Restos sin versionar (bot SQLite, fetcher `.pb`,
-  `src/`, `public/`) archivados fuera del repo y borrados. Parado un `tsx watch`
-  huérfano del fetcher de feeds `.pb` (vivo desde el 22-11). `BOT_TOKEN` local movido
-  al almacén de secretos con `600`.
-- **Dbus no responde desde la IP directa del servidor** (timeout de TCP, igual que desde
-  los runners de GitHub); sí por un proxy ES. Por eso `pnpm verify` en local da 14
-  fallos de integración por timeout aunque el código esté bien.
-- **Integración diaria**: timer del servidor (07:30 Europe/Madrid) que ejecuta la sonda y
-  `tests/integration.test.ts` + `tests/handlers.test.ts` contra `origin/main` por el
-  proxy ES. Primera ejecución: sonda 200 y 36/36. Si falla abre o comenta el issue
-  «Integración Dbus diaria en rojo». `integration.yml` sigue manual.
-- **PWA, nombres de parada truncados** (`StopSelector`, `StopDetail`): el nombre envuelve
-  (`line-clamp-2`), el metadato trunca, los botones de icono miden 48 px de verdad (en px)
-  y el CTA «Crear alerta» sale de la cabecera. Medido en Chromium con los 546 nombres a
-  320/390/430 px: 0 cortados, como máximo 2 líneas. `tsc -b` 28 → 28 y biome 202 → 202
-  errores, todos preexistentes; el build de la PWA sigue rojo (B8). `ListRow` queda
-  documentado en `apps/mobile/KNOWN_ISSUES.md`.
+- **Fase 1 — Bot de Telegram archivado ([ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md)):**
+  - Tag `archive/bot-2026-11-29` creado sobre el último commit con bot (`10f5924`).
+  - Catálogo único consolidado en `packages/contracts/data/` (`dbus-catalog.json` + `dbus-stop-coordinates.json`, cierra H17/P12) con generadores y refresco semanal en `tools/catalog/`; Gradle de Android apunta a esa ruta y mantiene los conteos `548 / 514 / 39 / 127`.
+  - Prueba de contrato contra la API real de Dbus movida a `packages/core/tests/integration.test.ts` (`vitest.live.config.ts`), `integration.yml` y el script diario del servidor (`dbus-integration-daily.sh`) actualizados y verificados por proxy ES.
+  - Retirados `apps/bot/`, `Procfile`, `pg`/`telegraf` y pasos de CI del bot.
+- **Fase 2 — PWA archivada ([ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md)):**
+  - Tag `archive/pwa-2026-11-29` creado (`531432f`, incluye el fix `1902509` de nombres de parada).
+  - Retirada `apps/mobile/` del workspace pnpm, scripts raíz y CI; `docs/04-planning/`, `docs/05-ui/` y `docs/plan/` marcados como históricos en `docs/README.md`.
+- **Fase 3 — Robustez de Android (`android/robustez` integrada en `main`):**
+  - Re-verificados los hallazgos Android de `docs/auditoria/2026-11-arquitectura.md`: H5/P3, H15, H20 y H21 ya estaban remediados y cubiertos por tests en `v1.2.0` (`AlertEngineTest`, `ConfigTest`).
+  - Aplicada **P5**: `callTimeoutSec` ajustado de `15` a `8` s en `apps/android/app/src/main/assets/config.json` con aserciones en `ConfigTest`, alineado con `04-android-platform.md §0`. Verificado con `./gradlew check assembleDebug`.
+- **Fase 4 — Docs y roadmap al día:**
+  - Creado [`docs/08-engineering-plan/ROADMAP.md`](docs/08-engineering-plan/ROADMAP.md) con los hitos **M1** (`Badator!` en producción), **M2** (`v1.3` «Fiable») y **M3** (`v1.4` según uso).
+  - `SPRINT-7` (avisos recurrentes) marcado como **descartado (decisión 2026-11-29)** y `SPRINT-8` (KMP/iOS) **en espera de datos de uso de Google Play**.
+  - Alineados `AGENTS.md`, `README.md`, `README.es.md`, `docs/README.md`, `docs/contributing/02-ramas-integracion.md` y `ESTADO.md` con el monorepo resultante.
 
-## Pendiente
+## Pendiente (para Iker)
 
-1. Prueba cerrada: 12 testers durante 14 días en `alpha`, la revisión del euskera de la ficha
-   y la comprobación en un dispositivo real de las políticas de privacidad y del modo alarma.
-2. Decisiones de Iker: el draft vacío en `internal` (Play) y si se publica `v1.2.0` en GitHub Releases.
-3. Decisiones de Iker del 2026-11-29, pendientes de ejecutar: **archivar el bot** y
-   **archivar la PWA**; los avisos recurrentes **no se reabren**.
-4. Rotar o revocar `BOT_TOKEN` en BotFather (el bot se archiva).
+1. **Revocar `BOT_TOKEN` en `@BotFather`:** el bot está archivado; el secreto sigue guardado con `600` fuera del repo hasta confirmar la revocación para borrarlo.
+2. **M1 — Prueba cerrada en Google Play (`alpha`):** completar 12 testers × 14 días, revisar el euskera de la ficha y comprobar en dispositivo real las políticas de privacidad y el modo alarma.
+3. **Decisiones de publicación:** resolver el draft vacío en `internal` (Google Play) y decidir si se publica `v1.2.0` en GitHub Releases.
 
 ## Decisiones tomadas
 
-- El repositorio público solo contiene el historial purgado; el anterior se
-  conserva como `bus-dbus-archive-privado` (privado, nunca público).
-- Las subidas a Play se hacen con `tools/play-store/10-release-gplay.mjs` y
-  necesitan autorización explícita para cada versión.
-- Bundle pre-purga borrado (2026-11-29): su contenido ya estaba en `bus-dbus-archive-privado`
-  y su único commit propio está reescrito en `main` (`eb39b85`).
+- **2026-11-29 — Consolidación de producto:** el bot de Telegram ([ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md)) y la PWA ([ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md)) se archivan en tags; los avisos recurrentes **no se reabren** (avisos exclusivamente de un solo uso); KMP/iOS queda en espera de datos de uso reales de Google Play.
+- El repositorio público solo contiene el historial purgado; el anterior se conserva como `bus-dbus-archive-privado` (privado, nunca público).
+- Las subidas a Play se hacen con `tools/play-store/10-release-gplay.mjs` y necesitan autorización explícita para cada versión.
 - Las skills genéricas de terceros no se versionan en el repo público.

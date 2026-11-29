@@ -113,8 +113,9 @@ allprojects {
 }
 ```
 
-Junto con `ANDROID_HOME=/opt/android-sdk` y
-`JAVA_HOME=/usr/lib/jvm/java-17-temurin` (el `java` por defecto es 21).
+Junto con `GRADLE_OPTS="-Djava.io.tmpdir=<dir-ejecutable>"` (KSP corre en el
+daemon JVM) y `ANDROID_HOME=/opt/android-sdk`, `JAVA_HOME=/usr/lib/jvm/java-17-temurin`
+(el `java` por defecto es 21).
 
 ## Catálogo y `tools/catalog/`
 
@@ -207,7 +208,7 @@ ANEXO HASTA FIN DE SPRINT 8:
 Queda **prohibido** escribir inline en código Kotlin valores operativos de red, tiempos o negocio:
 - Intervalos de sondeo (`pollDelayMs`, escalones adaptativos), periodo de `Ticker`, polling visible.
 - Umbrales de frescura (`FRESH`, `STALE`, `EXPIRED`) y tamaño de historial de `LiveFeeds`.
-- Reglas de avisos (`triggerBufferSec`, `expirationDays`, rangos de `minutesAhead`, ventanas de avisos recurrentes, tope de badge `9+`).
+- Reglas de avisos (`triggerBufferSec`, `expirationDays`, rangos de `minutesAhead`, tope de badge `9+`). Los avisos son exclusivamente de un solo uso (decisión 2026-11-29).
 - Timeouts HTTP, caché remota, velocidad de caminata (`walkingSpeedKmh`) y límites de ítems en `HomeScreen`.
 
 **Regla de inyección:** `domain/` nunca accede a `assets/` ni `Context`. Las funciones puras reciben sub-objetos tipados (`PollingConfig`, `FreshnessConfig`, `AlertsConfig`) con validación defensiva en `ConfigRepository`.
@@ -251,7 +252,7 @@ La interfaz está diseñada para personas en la calle, nunca para exponer claves
 ## 4. Checklist Obligatorio Antes de Entregar PR / Commit
 - [ ] Ningún `tween(número)`, `delay(número)` ni constante operativa inline introducida en el diff.
 - [ ] Ningún `stopId`, `StopCodePill`, ID interno de línea ni código técnico visible en la UI o notificaciones.
-- [ ] Ningún texto o `contentDescription` hardcodeado (`HardcodedText = ERROR` + paridad `values/` y `values-eu/`).
+- [ ] Ningún texto o `contentDescription` hardcodeado (`HardcodedText = ERROR` + paridad `values/`, `values-eu/` y `values-en/`).
 - [ ] Ningún import `java.time.*` o Android en `domain/`.
 - [ ] `./gradlew check assembleDebug` ejecutado y en verde (incluyendo lint y todos los tests JVM/Robolectric).
 - [ ] Antes de `git push` (repo público): `node tools/repo/check-identity.mjs` en verde y `0` secretos, credenciales, rutas locales ni correos no aprobados en el diff.

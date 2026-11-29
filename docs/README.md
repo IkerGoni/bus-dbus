@@ -13,7 +13,8 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | Superficie congelada de `@dbus/core` y semántica de avisos | [`packages/core/API.md`](../packages/core/API.md) · [`packages/contracts/alert-semantics.md`](../packages/contracts/alert-semantics.md) |
 | Catálogo único de paradas (regenerar, refresco semanal) | [`AGENTS.md`](../AGENTS.md) § «Catálogo y `tools/catalog/`» · [`tools/catalog/`](../tools/catalog/) |
 | Qué se hizo, qué falta y decisiones tomadas | [`ESTADO.md`](../ESTADO.md) |
-| Plan de ingeniería post-MVP (Sprints 5.0–8, tokens, KMP/iOS) | [`08-engineering-plan/README.md`](08-engineering-plan/README.md) |
+| Roadmap vigente (M1 producción, M2 `v1.3` «Fiable», M3 `v1.4`) | [`08-engineering-plan/ROADMAP.md`](08-engineering-plan/ROADMAP.md) |
+| Plan técnico post-MVP (tokens, motion, KMP/iOS en espera, Sprint 7 descartado) | [`08-engineering-plan/README.md`](08-engineering-plan/README.md) |
 | Visión, arquitectura, descarga MVP Base y feedback (EN / ES) | [`README.md`](../README.md) · [`README.es.md`](../README.es.md) |
 | Por qué Android nativo y sin backend | [ADR 009](03-architecture/adrs/009-android-nativo-mvp.md) |
 | Por qué se archivó el bot de Telegram y cómo resucitarlo | [ADR 010](03-architecture/adrs/010-archivo-bot-telegram.md) |
@@ -48,6 +49,7 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | [`07-android-mvp/README.md`](07-android-mvp/README.md) | Paquete de spec Android y orden de lectura |
 | [`07-android-mvp/docs/01-inventario-pantallas-mvp.md`](07-android-mvp/docs/01-inventario-pantallas-mvp.md) | Mapa de pantallas y flujos Android |
 | [`07-android-mvp/docs/05-migration-from-brechas.md`](07-android-mvp/docs/05-migration-from-brechas.md) | Brechas B1–B16 y en qué sprint se cerraron |
+| [`08-engineering-plan/ROADMAP.md`](08-engineering-plan/ROADMAP.md) | Hoja de ruta vigente (M1–M3) y decisiones 2026-11-29 |
 | ADR 009, ADR 010, ADR 011 y los docs de la tabla anterior | — |
 
 ## Históricos (no se actualizan)
