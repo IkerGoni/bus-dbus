@@ -1,27 +1,26 @@
 #!/bin/sh
 # Regeneración semanal del índice de descubrimiento.
-# No toca BOT_TOKEN ni reinicia el bot: los cambios del catálogo los lee el
-# proceso en su próximo arranque (regla 9 de AGENTS.md).
+# El catálogo es solo un índice: las llegadas siempre se consultan en vivo.
 #
-# Instalación en RS (Linux, cron del usuario; NO instalado en este Mac):
-#   0 3 * * 0 /bin/sh /ruta/a/bus-dbus/apps/bot/scripts/refresh-catalog-weekly.sh
+# Instalación en RS (Linux, cron del usuario):
+#   0 3 * * 0 /bin/sh /ruta/a/bus-dbus/tools/catalog/refresh-catalog-weekly.sh
 # En macOS hay además una plantilla launchd (com.dbus.catalog-weekly.plist).
 set -eu
 
-# cron no hereda el PATH interactivo: pnpm/node suelen estar fuera de
-# /usr/bin:/bin. Añadir rutas habituales en macOS y Linux (RS).
-PATH="${PATH:-}:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# cron no hereda el PATH interactivo: node suele estar fuera de /usr/bin:/bin.
+# Añadir rutas habituales en macOS y Linux (RS).
+PATH="${PATH:-}:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.nvm/versions/node/v24.19.0/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export PATH
-command -v pnpm >/dev/null 2>&1 || { echo "pnpm no encontrado en PATH" >&2; exit 1; }
+command -v node >/dev/null 2>&1 || { echo "node no encontrado en PATH" >&2; exit 1; }
 
-ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-CATALOG=apps/bot/data/dbus-catalog.json
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+CATALOG=packages/contracts/data/dbus-catalog.json
 LOG=${TMPDIR:-/tmp}/dbus-catalog-refresh.log
 
 cd "$ROOT"
 echo "=== $(date -u +%FT%TZ) refresh catálogo ===" >>"$LOG"
 
-pnpm --filter @dbus/bot build:catalog >>"$LOG" 2>&1
+node tools/catalog/build-catalog.mjs >>"$LOG" 2>&1
 
 if git diff --quiet -- "$CATALOG"; then
   echo "sin cambios" >>"$LOG"
@@ -43,6 +42,6 @@ if node --input-type=module -e '
 fi
 
 git add "$CATALOG"
-git commit -m "chore(bot): catálogo semanal regenerado desde la API de Dbus" >>"$LOG" 2>&1
+git commit -m "chore(catalogo): catálogo semanal regenerado desde la API de Dbus" >>"$LOG" 2>&1
 git push origin main >>"$LOG" 2>&1
 echo "publicado" >>"$LOG"

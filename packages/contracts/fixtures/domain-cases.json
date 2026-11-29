@@ -10,7 +10,7 @@
       "android"
     ],
     "haversineMeters": [
-      "@dbus/bot",
+      "@dbus/core",
       "android"
     ],
     "remainingMinutes": [
@@ -22,8 +22,7 @@
   },
   "notApplicable": {
     "remainingMinutes": "@dbus/core y el bot usan los 'minutos' de la respuesta tal cual (la caché del cliente dura 30 s); no recalculan contra un reloj.",
-    "freshness": "El bot no pinta datos viejos: si la caché caduca vuelve a pedir. No hay computeFreshness en @dbus/core.",
-    "haversineMeters": "No está en @dbus/core: la paridad se prueba contra apps/bot/src/nearby.ts (el bot no redondea; Android redondea al metro)."
+    "freshness": "El bot no pinta datos viejos: si la caché caduca vuelve a pedir. No hay computeFreshness en @dbus/core."
   },
   "tiemposParada": [
     {

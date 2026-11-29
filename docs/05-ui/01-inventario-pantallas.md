@@ -1,7 +1,7 @@
 # Inventario de UI y pantallas — bus-dbus
 
-> **Vigente solo para el bot.** Las secciones de la PWA son históricas (congelada
-> por ADR 009). Android: ver
+> **Histórico:** el bot de Telegram fue archivado (ADR 010, tag
+> `archive/bot-2026-11-29`) y la PWA congelada (ADR 009). La UI de Android:
 > [`01-inventario-pantallas-mvp.md`](../07-android-mvp/docs/01-inventario-pantallas-mvp.md).
 
 Índice y alcance del inventario de superficies de usuario del proyecto. Documento

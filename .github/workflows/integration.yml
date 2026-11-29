@@ -1,11 +1,12 @@
 name: Integración Dbus
 
-# Tests de integración contra la API real de Dbus. No corre en cada push: desde los
-# runners de GitHub la API no es alcanzable (run 45301360230: 3/3 «Connection timed
-# out» a 20 s, mientras desde la máquina de desarrollo responde en <1 s). La verificación de
-# integración de cada cambio es `pnpm verify` en local (AGENTS.md). Este workflow se
-# lanza a mano y separa «Dbus no disponible» (falla la sonda) de una regresión
-# (falla el paso de tests).
+# Test de integración contra la API real de Dbus con `@dbus/core` (antes lo
+# ejecutaba el bot de Telegram, archivado en ADR 010). No corre en cada push:
+# desde los runners de GitHub la API no es alcanzable (run 45301360230: 3/3
+# «Connection timed out» a 20 s, mientras desde la máquina de desarrollo
+# responde en <1 s). La verificación de integración de cada cambio es local
+# (AGENTS.md). Este workflow se lanza a mano y separa «Dbus no disponible»
+# (falla la sonda) de una regresión (falla el paso de tests).
 
 on:
   workflow_dispatch:
@@ -45,10 +46,7 @@ jobs:
       - name: Tests de integración contra Dbus real
         run: |
           set -o pipefail
-          pnpm --filter @dbus/bot exec vitest run tests/integration.test.ts tests/handlers.test.ts --testTimeout=30000 --reporter=verbose 2>&1 | tee integration.log
-        env:
-          BOT_TOKEN: vitest_test_token
-          DB_DRIVER: memory
+          pnpm --filter @dbus/core exec vitest run --config vitest.live.config.ts --testTimeout=30000 --reporter=verbose 2>&1 | tee integration.log
       - name: Recuento de integración
         if: always()
         run: |

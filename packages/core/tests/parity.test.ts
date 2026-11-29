@@ -72,13 +72,12 @@ describe('findMatchingArrival (casos compartidos)', () => {
 
 describe('secciones que @dbus/core no implementa', () => {
   it('están declaradas como no aplicables, no fingidas', () => {
-    for (const section of [
-      'remainingMinutes',
-      'freshness',
-      'haversineMeters',
-    ] as const) {
+    // `haversineMeters` ya no está aquí: se movió a core en el archivo del
+    // bot (ADR 010) y su paridad la ejecuta tests/geo-parity.test.ts.
+    for (const section of ['remainingMinutes', 'freshness'] as const) {
       expect(cases.runs[section]).not.toContain('@dbus/core');
       expect(cases.notApplicable[section]).toBeTruthy();
     }
+    expect(cases.runs.haversineMeters).toContain('@dbus/core');
   });
 });

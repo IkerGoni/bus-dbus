@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Genera bot/data/dbus-catalog.json desde la API JSON real de Dbus.
+ * Genera `packages/contracts/data/dbus-catalog.json` desde la API JSON real de Dbus.
  *
  * El catálogo es solo un ÍNDICE DE DESCUBRIMIENTO (buscar paradas por nombre,
  * líneas por código, destinos). Las llegadas SIEMPRE se consultan en vivo.
@@ -17,8 +17,8 @@
  * escaneo las encontrará sin tocar el código. HARD_CAP es configurable con
  * DBUS_MAX_LINE_ID; el rango real se guarda en `coverage`.
  *
- * Uso: node scripts/build-catalog.mjs
- *      DBUS_BASE_URL=... node scripts/build-catalog.mjs
+ * Uso: node tools/catalog/build-catalog.mjs
+ *      DBUS_BASE_URL=... node tools/catalog/build-catalog.mjs
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -36,7 +36,10 @@ if (!Number.isInteger(HARD_CAP) || HARD_CAP < 120 || HARD_CAP > 5000) {
 }
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
-const outFile = path.resolve(dir, '../data/dbus-catalog.json');
+const outFile = path.resolve(
+  dir,
+  '../../packages/contracts/data/dbus-catalog.json'
+);
 
 async function getJson(pathname) {
   const url = `${BASE}${pathname}`;

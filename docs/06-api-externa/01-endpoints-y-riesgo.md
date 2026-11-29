@@ -1,7 +1,7 @@
 # Investigación: endpoints de Dbus y riesgo de corte de acceso
 
 Fecha: 2026-11-22. Método: peticiones HTTP reales con `curl`, lectura del
-código del repo (`packages/core`, `apps/bot/scripts`) y consulta a Play Store,
+código del repo (`packages/core`, `tools/catalog`) y consulta a Play Store,
 APKPure y `dbus.eus`. Nada de esto es suposición salvo la sección 10.
 
 ## 1. Resumen ejecutivo
@@ -26,10 +26,10 @@ Base: `http://app.dbus.eus/SSIIMovilWSv2/ws/cons`
 | `GET /avisos` | `idioma` (obligatorio) | Avisos globales; hoy `NO DATOS` |
 
 Fuente auxiliar, no Dbus: Overpass API (OpenStreetMap), usada por
-`apps/bot/scripts/build-stop-coordinates.mjs` para el índice local de
+`tools/catalog/build-stop-coordinates.mjs` para el índice local de
 coordenadas de paradas.
 
-`apps/bot/data/dbus-catalog.json` no es un endpoint: es un índice generado en
+`packages/contracts/data/dbus-catalog.json` no es un endpoint: es un índice generado en
 build time con `itinerariosLinea` + `paradasItinerario`. Nunca contiene horarios.
 
 ### 2.1 Respuesta real de `/tiemposParada` (parada `50`, Tolosa 138)

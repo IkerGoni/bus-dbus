@@ -41,7 +41,7 @@ class DomainTest {
         assertEquals(FreshnessLevel.FRESH, computeFreshness(10_000, 0)) // futuro → edad 0
     }
 
-    // ── haversineMeters: misma fórmula que apps/bot/src/nearby.ts ──
+    // ── haversineMeters: misma fórmula que @dbus/core (packages/core/src/geo.ts) ──
 
     @Test
     fun haversineEntreParadasReales() {

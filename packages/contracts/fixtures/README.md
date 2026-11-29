@@ -32,7 +32,7 @@ H6 de la auditoría 2026-11). `runs` dice qué lados ejecutan cada sección y
 |---|---|---|
 | `tiemposParada` (los 7 fixtures: `estado` y llegadas) | `packages/core/tests/parity.test.ts` | `DomainParityTest` |
 | `matching` (destino, GPS preferido, antelación) | `packages/core/tests/parity.test.ts` | `DomainParityTest` |
-| `haversineMeters` | `apps/bot/tests/haversine-parity.test.ts` (no está en `@dbus/core`) | `DomainParityTest` |
+| `haversineMeters` | `packages/core/tests/geo-parity.test.ts` (`haversineMeters` movida a `@dbus/core` en ADR 010) | `DomainParityTest` |
 | `remainingMinutes`, `freshness` | no aplica: el bot no recalcula contra un reloj | `DomainParityTest` |
 
 Las expectativas de `tiemposParada` salieron de `@dbus/core` y Android las

@@ -3,98 +3,87 @@
 Fuente de verdad del proyecto. Si este archivo contradice a un doc antiguo,
 manda aquí. `README.md` = visión y uso; `ESTADO.md` = estado de sesión;
 `docs/README.md` = índice de docs (qué mirar para cada cosa);
-`docs/05-ui/02-bot-telegram.md` = UI del bot (el resto de `docs/05-ui/` es la
-PWA, histórico); `docs/07-android-mvp/` = spec del MVP Android (ADR 009);
-`docs/03-architecture/` = ADRs (001–008 históricos, 009 vigente);
-`docs/04-planning/` y `docs/plan/` = planning histórico de la PWA y del split.
+`docs/07-android-mvp/` = spec del MVP Android (ADR 009);
+`docs/03-architecture/` = ADRs (001–008 históricos; 009 vigente; 010 archiva
+el bot de Telegram); `docs/04-planning/` y `docs/plan/` = planning histórico
+de la PWA y del split; `docs/05-ui/` = histórico (`02-bot-telegram.md` quedó
+obsoleto con el ADR 010; el resto es la PWA).
 
 ## Qué hay hoy
 
-- **Bot de Telegram** (`apps/bot/`): funcional y verificado, sin despliegue
-  público (el producto publicado es la app Android). Datos reales de la API JSON de
-  Dbus. Paquete `@dbus/bot`. Persistencia en PostgreSQL (`pg`, con driver en
-  memoria en tests).
-- **App Android** (`apps/android/`): Sprints 0–6 hechos; publicación en prueba cerrada
-  (`alpha`) en Google Play (`v1.2.0`, `versionCode 3`, avisos con modo alarma) y
-  automatización de releases con `gplay`. MVP v1 nativo (`Badator!`), Kotlin +
-  Compose, Gradle fuera de pnpm. Spec en `docs/07-android-mvp/`, plan en
-  `docs/07-android-mvp/SPRINTS.md` (prompts ya ejecutados en
-  `docs/07-android-mvp/prompts/`), decisión en ADR 009.
+- **App Android** (`apps/android/`): el producto publicado. Sprints 0–6 hechos;
+  publicación en prueba cerrada (`alpha`) en Google Play (`v1.2.0`,
+  `versionCode 3`, avisos con modo alarma) y automatización de releases con
+  `gplay`. MVP v1 nativo (`Badator!`), Kotlin + Compose, Gradle fuera de pnpm.
+  Spec en `docs/07-android-mvp/`, plan en `docs/07-android-mvp/SPRINTS.md`
+  (prompts ya ejecutados en `docs/07-android-mvp/prompts/`), decisión en ADR 009.
+- **Shared** (`packages/core/`, `packages/contracts/`): dominio, contratos y
+  **datos** (`@dbus/core`, `@dbus/contracts`). El catálogo único de
+  descubrimiento vive en `packages/contracts/data/` (cierra H17/P12). La
+  superficie de `@dbus/core` está congelada en `packages/core/API.md`
+  (aditiva) y la semántica de avisos en
+  `packages/contracts/alert-semantics.md`. Herramientas del catálogo en
+  `tools/catalog/`.
 - **PWA** (`apps/mobile/`): **congelada** por ADR 009 (build roto, ver
   `KNOWN_ISSUES.md`). No arreglar ni borrar sin acuerdo. Paquete `@dbus/mobile`.
-- **Shared** (`packages/core/`, `packages/contracts/`): dominio y contratos
-  extraídos en el split (`@dbus/core`, `@dbus/contracts`), congelados en
-  `packages/core/API.md` y `packages/contracts/alert-semantics.md`.
+- **Bot de Telegram** (`apps/bot/`): **archivado** por ADR 010 (2026-11-29).
+  Su código vive en el tag `archive/bot-2026-11-29`; no revivir sin acuerdo.
 - Monorepo pnpm (`pnpm-workspace.yaml`), Node >= 22.
 
-**Convención de lanes:** `apps/bot/**` es propiedad del lane bot;
-`apps/android/**` del lane android; `apps/mobile/**` del lane mobile (congelado); `packages/**` es compartido y solo se
-modifica de forma aditiva. No tocar el lane ajeno salvo acuerdo explícito.
+**Convención de lanes:** `apps/android/**` es propiedad del lane android;
+`packages/**` es compartido y solo se modifica de forma aditiva. No tocar el
+lane ajeno salvo acuerdo explícito.
 
-## Reglas del bot (no negociables)
+## Reglas de datos y dominio (no negociables; aplican a Android y a `packages/**`)
+
+Son las reglas 1, 2, 5, 6 y 7 del antiguo bloque «Reglas del bot», que
+sobreviven al archivo del bot (ADR 010). Las reglas 3 (`BOT_TOKEN`), 4
+(instancia única), 8 (UX de descubrimiento de Telegram) y 9 (reinicio del
+bot) desaparecieron con él; están en el tag `archive/bot-2026-11-29`.
 
 1. **Datos reales únicamente.** Fuente:
    `http://app.dbus.eus/SSIIMovilWSv2/ws/cons` (JSON, HTTP, sin auth).
    Prohibido mock/fallback en producción. Si no hay datos, se dice. Los feeds
-   `.pb` de `opendata.euskadi.eus` dan 403: no revivirlos para el bot.
-2. **Llegadas siempre en vivo.** `apps/bot/data/dbus-catalog.json` es solo
-   índice de descubrimiento (nombre/código/destino), nunca fuente de horarios.
-   Regenerar con `pnpm --filter @dbus/bot run build:catalog`; no editar a mano;
-   commitear el JSON resultante.
-3. **Secretos.** `BOT_TOKEN` solo por entorno. Nunca escribirlo en
-   `apps/bot/.env`, imprimirlo, loguearlo ni commitearlo. Si se compartió en
-   texto plano, rotarlo. `.env.example` es plantilla, no credencial.
-   Los tests inyectan `BOT_TOKEN=vitest_test_token` en el script `test`.
-4. **Instancia única.** Lock por PID y retry de 409 de Telegram. Producción
-   con `pnpm run start` desde `apps/bot` (nunca `tsx watch`). No llamar
-   `getUpdates` a mano ni levantar un segundo proceso mientras hay polling.
-5. **Identidad de línea.** Manda el código público (`28`); el id interno
+   `.pb` de `opendata.euskadi.eus` dan 403: no revivirlos.
+2. **Llegadas siempre en vivo.** `packages/contracts/data/dbus-catalog.json` es
+   solo índice de descubrimiento (nombre/código/destino), nunca fuente de
+   horarios. Regenerar con `node tools/catalog/build-catalog.mjs`; no editar a
+   mano; commitear el JSON resultante. Lo mismo para
+   `dbus-stop-coordinates.json` (`build-stop-coordinates.mjs`, Overpass).
+3. **Identidad de línea.** Manda el código público (`28`); el id interno
    (`32`) es alias de entrada. `32` también es línea pública: en búsquedas
    gana la pública. Aceptar líneas alfanuméricas (`B4`, `B9`).
-6. **Favoritos.** Parada completa (`line_id=''`), parada+línea y línea
-   favorita (`user_favorite_lines`). Dedup por `(chat, parada, línea)`.
-7. **Avisos.** Dedup por `(chat, parada, línea)`, caducidad a 7 días,
-   preferencia GPS (`tipo=1`), filtro de destino, aislamiento de envíos y
-   guard de reentrada del scheduler. No quitar estas garantías. GPS es solo
-   `tipo=1`; cualquier otro valor (`2`, y `0` visto el 2026-11-22) es horario.
-   Ningún test asume un conjunto cerrado de valores de `tipo`.
-8. **UX de descubrimiento.** Sin "paradas populares": usar `/buscar`,
-   `/linea`, `/lineas` (listado completo de líneas y de sus paradas) y
-   `/ubicacion` (paradas cercanas con el índice local de OSM; la ubicación
-   se usa una vez y nunca se guarda).
-   Callbacks stateless: el dato va en `data` (`srch_s_1`, `ld_1281`,
-   `ls_1_28`, `aline_<parada>_<línea>`, `minutes_<parada>_<línea>_<min>`),
-   no en sesiones. La única sesión efímera permitida es el texto libre de los
-   flujos multi-paso (`session.ts`); nunca se persiste en disco.
-9. **Reinicio obligatorio en cada versión nueva del bot.** Todo cambio en
-   `apps/bot/**` (o en `packages/**` que el bot consuma) solo existe en
-   producción tras reiniciar: commit + push → SIGTERM al PID anterior →
-   recompilar → arrancar con `BOT_TOKEN` por entorno y `pnpm run start` →
-   comprobar log y lock con el PID nuevo. `git push` **no** despliega: el
-   proceso vivo sigue ejecutando el `dist` anterior. No dar una versión por
-   terminada sin este paso; pedir autorización si el reinicio requiere
-   intervención en producción.
+4. **Favoritos.** Parada completa (`line_id=''`), parada+línea y línea
+   favorita. Dedup por `(parada, línea)`.
+5. **Avisos.** Dedup por `(parada, línea)`, caducidad a 7 días, preferencia
+   GPS (`tipo=1`), filtro de destino y guard de reentrada del scheduler. No
+   quitar estas garantías. GPS es solo `tipo=1`; cualquier otro valor (`2`, y
+   `0` visto el 2026-11-22) es horario. Ningún test asume un conjunto cerrado
+   de valores de `tipo`. Semántica congelada en
+   `packages/contracts/alert-semantics.md`.
+6. **`packages/**` solo aditivo.** La superficie de `@dbus/core` está
+   congelada en `packages/core/API.md`; cualquier añadido se documenta ahí y
+   lleva test de paridad con Android (`packages/contracts/fixtures/`).
 
 ## Reglas de la app Android
 
-Las reglas 1 (datos reales), 2 (llegadas en vivo), 5 (identidad de línea),
-6 (favoritos) y 7 (dedup, caducidad 7 días, preferencia GPS, filtro de
-destino) del bot aplican igual. Además:
+Además de las reglas de datos y dominio anteriores:
 
 - Sin SDK de mapas, sin Firebase/FCM y sin servidor propio. Único elemento
   remoto nuestro permitido: un `config.json` estático opcional con copia
   empaquetada (ADR 009); la app nunca depende de él para arrancar.
 - Cleartext HTTP solo para `app.dbus.eus` (network security config).
 - Nunca mostrar segundos: la API da `minutos` enteros.
-- El catálogo empaquetado se genera desde `apps/bot/data/*.json`; no se edita.
+- El catálogo empaquetado se genera en build desde
+  `packages/contracts/data/*.json`; no se edita.
 - Textos en `res/values*/strings*.xml`: `es` (`values/`), `eu`
   (`values-eu/`) y `en` (`values-en/`) con las mismas claves (`StringsParityTest`).
 
 ## Verificación
 
 ```bash
-pnpm --filter @dbus/bot verify     # tsc -b + biome + 93 tests (BOT_TOKEN + DB en memoria)
-pnpm --filter @dbus/bot build      # tsc -b -> apps/bot/dist
+pnpm run verify            # lint + typecheck + guard de identidad + 54 tests de packages/**
+pnpm run verify:offline    # idéntico hoy: ninguno de los 54 tests usa red
 ```
 
 Android (toolchain en `apps/android/README.md`):
@@ -103,17 +92,27 @@ Android (toolchain en `apps/android/README.md`):
 cd apps/android && ./gradlew check assembleDebug   # lint + 191 (debug) / 179 (release) JVM por variante + APK debug
 ```
 
-Root: `pnpm verify` (lint + typecheck + guard de identidad + 143 tests de `packages/**` y `apps/bot`) y `pnpm run verify:offline` (mismo chequeo con los 107 tests sin red).
 No cubre Android (se verifica con `gradlew`) ni la PWA congelada (`@dbus/mobile`, excluida de `pnpm verify` y de la CI requerida). Los
-tests E2E/integración usan la API real: si Dbus está caído, decirlo, no
+tests de integración (`packages/core/tests/integration.test.ts`) usan la API real y no entran en `pnpm test`: se lanzan aparte con `pnpm --filter @dbus/core exec vitest run --config vitest.live.config.ts` (local, vía proxy ES, o `integration.yml` a mano). Si Dbus está caído, decirlo, no
 silenciarlo. No dar nada por bueno sin ejecutar la verificación.
 
-## Despliegue (instrucción permanente del usuario)
+## Catálogo y `tools/catalog/`
 
-Aplica a **toda versión nueva del bot**, sin excepción (regla 9): commit +
-push, parar el proceso anterior con SIGTERM, recompilar, arrancar desde
-`apps/bot` con `BOT_TOKEN` por entorno y `pnpm run start`, comprobar log, lock y
-PID nuevo. Un cambio solo de docs no requiere reiniciar el bot.
+- `packages/contracts/data/dbus-catalog.json` (548 paradas, 39 líneas, 127
+  itinerarios) y `dbus-stop-coordinates.json` (514 con coordenadas) son la
+  única fuente de descubrimiento del repo. Se regeneran, no se editan:
+  `node tools/catalog/build-catalog.mjs` y `node tools/catalog/build-stop-coordinates.mjs`.
+- Refresco semanal: `tools/catalog/refresh-catalog-weekly.sh` (cron en RS,
+  plantilla launchd en `tools/catalog/com.dbus.catalog-weekly.plist`). Hace
+  commit con prefijo `chore(catalogo):` y no requiere reiniciar nada.
+- Android los fusiona en `assets/catalog.json` en cada build (`merge<Variant>Catalog`).
+
+## Despliegue
+
+No hay despliegue de servidor: el bot de Telegram está archivado (ADR 010) y
+la app Android se distribuye por Google Play. Lo único que se «despliega» es
+el catálogo semanal (`tools/catalog/refresh-catalog-weekly.sh`, commit
+automático) y los AAB de Android, que solo suben con orden explícita (abajo).
 
 ### Publicación Android en Google Play (`gplay`)
 
@@ -134,12 +133,14 @@ PID nuevo. Un cambio solo de docs no requiere reiniciar el bot.
 
 ## Convenciones
 
-- Mensajes al usuario en español; `escapeMd` antes de interpolar texto externo
-  en Markdown de Telegram.
-- Preferir funciones puras testeables antes que lógica dentro de handlers.
-- No persistir ubicación del usuario: efímera en sesión.
-- Tests nuevos: bot en `apps/bot/tests/`, Android en
-  `apps/android/app/src/test/`; dominio compartido en `packages/core/`.
+- Textos de la app en español, euskera e inglés (`values/`, `values-eu/`,
+  `values-en/`), siempre desde recursos; nada hardcodeado en Compose.
+- Preferir funciones puras testeables antes que lógica dentro de handlers,
+  ViewModels o composables.
+- No persistir ubicación del usuario: solo efímera en memoria.
+- Tests nuevos: Android en `apps/android/app/src/test/`; dominio compartido
+  en `packages/core/tests/`; fixtures de paridad en
+  `packages/contracts/fixtures/`.
 
 ## Git
 
@@ -158,7 +159,8 @@ Este repositorio es **público**. Queda **terminantemente prohibido** ejecutar
 1. `node tools/repo/check-identity.mjs` en verde (`0` correos no aprobados y
    `0` rutas locales en el árbol versionado y en `HEAD`).
 2. Revisión de `git diff --stat origin/main..HEAD` y comprobación de que no hay
-   secretos ni datos sensibles en los cambios: cero tokens (`BOT_TOKEN`), claves
+   secretos ni datos sensibles en los cambios: cero tokens de terceros
+   (`BOT_TOKEN`, APIs), claves
    JSON de Service Account (`private_key`, `gserviceaccount.com`), keystores
    (`*.jks`, `*.keystore`), contraseñas, IDs privados de cuenta/proyecto de
    Google Cloud o Play, archivos `.env` reales ni binarios firmados

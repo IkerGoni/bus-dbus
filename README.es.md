@@ -1,6 +1,6 @@
 <div align="center">
 
-# Bus Donostia — Badator! (Android) + Bot de Telegram
+# Bus Donostia — Badator! (Android)
 
 ### Sabe cuándo viene tu autobús. Recibe un aviso en vez de volver a mirar.
 
@@ -10,7 +10,7 @@
 </p>
 
 **Llegadas GPS en vivo · Descubrimiento offline de paradas · Avisos puntuales adaptativos**  
-App nativa de Android (**Badator!**, Kotlin + Jetpack Compose) y **bot de Telegram** en producción (`@dbus/bot`) para Donostia / San Sebastián.
+App nativa de Android (**Badator!**, Kotlin + Jetpack Compose) para Donostia / San Sebastián. Un bot de Telegram acompañó al proyecto hasta noviembre de 2026 y está archivado ([ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md)).
 
 [![GitHub Release](https://img.shields.io/github/v/release/IkerGoni/bus-dbus?label=MVP%20Base&color=147e79)](https://github.com/IkerGoni/bus-dbus/releases/latest)
 [![Node CI](https://github.com/IkerGoni/bus-dbus/actions/workflows/ci.yml/badge.svg)](https://github.com/IkerGoni/bus-dbus/actions/workflows/ci.yml)
@@ -216,15 +216,14 @@ AGENTS.md              Guardrails de ingeniería y propiedad de lanes
 
 ### Requisitos
 
-- **Node.js 22+** y **pnpm** (bot y paquetes compartidos)
+- **Node.js 22+** y **pnpm** (paquetes compartidos y herramientas del catálogo)
 - **JDK 17** y **Android SDK** (app Android; ver [`apps/android/README.md`](apps/android/README.md))
-- Un **`BOT_TOKEN` de Telegram propio** por variable de entorno si levantas tu instancia (nunca commitear tokens ni reutilizar credenciales de producción)
 
-### Verificar workspaces TypeScript (lint + typecheck + guard de identidad + 143 tests + build)
+### Verificar workspaces TypeScript (lint + typecheck + guard de identidad + 54 tests)
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm verify
+pnpm run verify:offline
 pnpm run build:ci
 ```
 
@@ -235,15 +234,7 @@ cd apps/android
 ./gradlew check assembleDebug
 ```
 
-### Ejecutar el bot de Telegram en local
-
-```bash
-cd apps/bot
-export BOT_TOKEN='tu_token_de_desarrollo'
-pnpm run build && pnpm run start
-```
-
-> **Nota operativa:** no levantar una segunda instancia con polling sobre el mismo `BOT_TOKEN` (provoca conflictos `409` en Telegram). `git push` no despliega ni reinicia el bot de producción.
+> El bot de Telegram está archivado (ADR 010). Su código vive en el tag `archive/bot-2026-11-29`; el ADR explica cómo recuperarlo.
 
 ---
 

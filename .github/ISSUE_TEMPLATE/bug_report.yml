@@ -15,7 +15,6 @@ body:
       options:
         - "Badator! Android (APK / GitHub Release)"
         - "Badator! Android (Google Play)"
-        - "Telegram Bot (@dbus/bot)"
         - "Repository / Documentation"
     validations:
       required: true

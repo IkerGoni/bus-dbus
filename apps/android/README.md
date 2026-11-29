@@ -88,9 +88,10 @@ Fuentes Plus Jakarta Sans y JetBrains Mono: OFL, ver `licenses/`.
 ## Datos (Sprint 1)
 
 - El asset `catalog.json` **no se commitea**: lo genera `merge<Variant>Catalog` (en `app/build/`) en
-  cada build fusionando `apps/bot/data/dbus-catalog.json` +
+  cada build fusionando `packages/contracts/data/dbus-catalog.json` +
   `dbus-stop-coordinates.json` (548 paradas, 514 con coordenadas, 39 líneas,
-  127 itinerarios). Para actualizarlo, regenerar el catálogo del bot.
+  127 itinerarios). Para actualizarlo, regenerar con
+  `node tools/catalog/build-catalog.mjs`.
 - `app/src/main/assets/config.json`: config de la API por defecto (ADR 009). La
   URL de la config remota va en `BuildConfig.REMOTE_CONFIG_URL` (vacía mientras
   no haya hosting estático dedicado; solo HTTPS).

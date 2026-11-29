@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import catalog from '../data/catalog.json';
+import catalog from '../data/dbus-catalog.json';
 import stops from '../data/stops.json';
 import {
   AlertSpecSchema,

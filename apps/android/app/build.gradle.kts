@@ -8,9 +8,10 @@ plugins {
 }
 
 /**
- * Catálogo offline (ADR 009): fusiona el índice del bot con las coordenadas OSM
- * en `assets/catalog.json` en cada build. El generado no se commitea ni se edita;
- * la fuente es `apps/bot/data/` (regenerar con `npm run build:catalog`).
+ * Catálogo offline (ADR 009): fusiona el índice de descubrimiento con las
+ * coordenadas OSM en `assets/catalog.json` en cada build. El generado no se
+ * commitea ni se edita; la fuente es `packages/contracts/data/` (regenerar
+ * con `node tools/catalog/build-catalog.mjs`).
  */
 @CacheableTask
 abstract class MergeCatalogTask : DefaultTask() {
@@ -480,7 +481,7 @@ val releaseSigning: Map<String, String?> = listOf("storeFile", "storePassword", 
 val missingReleaseSigning = releaseSigning.filterValues { it == null }.keys
 val unsignedRelease = providers.gradleProperty("dbus.release.unsigned").orNull == "true"
 
-val botData = layout.projectDirectory.dir("../../bot/data")
+val catalogData = layout.projectDirectory.dir("../../../packages/contracts/data")
 val contractFixtures = layout.projectDirectory.dir("../../../packages/contracts/fixtures")
 val designTokensJson = layout.projectDirectory.file("../../../packages/contracts/design-tokens.json")
 
@@ -565,8 +566,8 @@ androidComponents {
     onVariants { variant ->
         val capName = variant.name.replaceFirstChar(Char::uppercase)
         val task = tasks.register<MergeCatalogTask>("merge${capName}Catalog") {
-            catalogFile.set(botData.file("dbus-catalog.json"))
-            coordinatesFile.set(botData.file("dbus-stop-coordinates.json"))
+            catalogFile.set(catalogData.file("dbus-catalog.json"))
+            coordinatesFile.set(catalogData.file("dbus-stop-coordinates.json"))
         }
         variant.sources.assets?.addGeneratedSourceDirectory(task, MergeCatalogTask::outputDir)
 

@@ -17,7 +17,6 @@ body:
         - "Badator! Android — Alerts & notifications"
         - "Badator! Android — UI / UX & accessibility"
         - "Localization (ES / EU / EN)"
-        - "Telegram Bot (@dbus/bot)"
         - "Roadmap / New idea"
     validations:
       required: true

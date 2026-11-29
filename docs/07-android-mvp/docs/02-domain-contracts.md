@@ -163,7 +163,7 @@ export function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: 
 }
 ```
 
-Misma fórmula que `apps/bot/src/nearby.ts`; el fixture de paridad la cubre.
+Misma fórmula que `haversineMeters` en `@dbus/core` (`packages/core/src/geo.ts`); el fixture de paridad la cubre (`packages/core/tests/geo-parity.test.ts` y `DomainParityTest`).
 El tiempo a pie (`140 m · 2 min`) se calcula a 80 m/min y se etiqueta como
 estimación en línea recta.
 

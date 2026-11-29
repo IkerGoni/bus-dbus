@@ -20,7 +20,6 @@ gplay-service-account*.json
 devplayconsole*.json
 
 # Bot & local databases
-apps/bot/.env
 bot.db
 *.db*
 state/

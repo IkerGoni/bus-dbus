@@ -42,11 +42,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @dbus/contracts --filter @dbus/core run build
       - run: pnpm --filter @dbus/contracts --filter @dbus/core run test
-      # `exec` pasa las opciones a vitest; con `run test … -- --x` pnpm deja el `--` y vitest las ignora.
-      - run: pnpm --filter @dbus/bot exec vitest run tests/alerts.test.ts tests/nearby-index.test.ts tests/telegram-launch.test.ts tests/unit.test.ts tests/validate-line.test.ts tests/haversine-parity.test.ts --reporter=verbose
-        env:
-          BOT_TOKEN: vitest_test_token
-          DB_DRIVER: memory
 
   build:
     runs-on: ubuntu-latest
@@ -69,5 +64,4 @@ jobs:
           path: |
             packages/contracts/dist
             packages/core/dist
-            apps/bot/dist
           retention-days: 7

@@ -5,7 +5,7 @@
   Antes de cargarla con `launchctl load`, sustituye los placeholders:
     sed -e "s|__REPO_ROOT__|/ruta/a/bus-dbus|g" \
         -e "s|__LOG_DIR__|/tmp|g" \
-        apps/bot/scripts/com.dbus.catalog-weekly.plist > ~/Library/LaunchAgents/com.dbus.catalog-weekly.plist
+        tools/catalog/com.dbus.catalog-weekly.plist > ~/Library/LaunchAgents/com.dbus.catalog-weekly.plist
 -->
 <plist version="1.0">
 <dict>
@@ -14,7 +14,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/bin/sh</string>
-    <string>__REPO_ROOT__/apps/bot/scripts/refresh-catalog-weekly.sh</string>
+    <string>__REPO_ROOT__/tools/catalog/refresh-catalog-weekly.sh</string>
   </array>
   <key>StartCalendarInterval</key>
   <dict>

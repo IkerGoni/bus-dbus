@@ -1,5 +1,12 @@
 # Migración y puesta en marcha en servidor Linux (RS)
 
+> **Histórico:** esta guía describe el alta con el bot de Telegram en
+> producción (PostgreSQL, `BOT_TOKEN`, systemd), archivado el 2026-11-29
+> ([ADR 010](../03-architecture/adrs/010-archivo-bot-telegram.md)). Las
+> secciones de Node.js/pnpm, JDK 17, Android SDK y `bootstrap-rs.sh` siguen
+> siendo válidas; ignora todo lo relativo a PostgreSQL, `BOT_TOKEN` y arranque
+> del bot. Las reglas vigentes están en [`AGENTS.md`](../../AGENTS.md).
+
 Guía operativa para importar `IkerGoni/bus-dbus` en el servidor Linux **RS** y continuar el desarrollo con todas las verificaciones de **bot**, **paquetes compartidos** y **Android** en verde.
 
 > **Importante:** este repositorio es **público**. Nunca copies secretos (`.env`, `BOT_TOKEN`, `DATABASE_URL`, keystores `.jks`, `~/.config/gplay/devplayconsole.json`) dentro del árbol Git ni ejecutes `git push` sin pasar `node tools/repo/check-identity.mjs`.

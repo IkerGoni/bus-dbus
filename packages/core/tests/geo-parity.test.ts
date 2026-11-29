@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import cases from '../../../packages/contracts/fixtures/domain-cases.json';
-import { haversineMeters } from '../src/nearby.js';
+import cases from '../../contracts/fixtures/domain-cases.json';
+import { haversineMeters } from '../src/index.js';
 
-// Paridad con Android (H6): haversine no está en @dbus/core, así que el lado TS
-// es el bot. El bot no redondea; Android redondea al metro.
+// Paridad con Android (ADR 009 §4, H6): los mismos casos los ejecuta
+// `DomainParityTest` en apps/android. Movido de apps/bot al archivar el bot
+// (ADR 010): el bot no redondeaba; Android redondea al metro.
 describe('haversineMeters (casos compartidos con Android)', () => {
   for (const c of cases.haversineMeters) {
     it(c.name, () => {

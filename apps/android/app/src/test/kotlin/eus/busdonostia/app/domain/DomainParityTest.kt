@@ -20,7 +20,7 @@ import org.junit.Test
 /**
  * Paridad con TypeScript (ADR 009 §4, H6): los casos de
  * `packages/contracts/fixtures/domain-cases.json` que también ejecutan
- * `packages/core/tests/parity.test.ts` y `apps/bot/tests/haversine-parity.test.ts`.
+ * `packages/core/tests/parity.test.ts` y `packages/core/tests/geo-parity.test.ts`.
  */
 class DomainParityTest {
     private val cases = Json.parseToJsonElement(TestData.fixture("domain-cases.json")).jsonObject

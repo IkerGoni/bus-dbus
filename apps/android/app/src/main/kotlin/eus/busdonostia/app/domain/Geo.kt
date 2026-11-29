@@ -9,7 +9,7 @@ import kotlin.math.sqrt
 
 private const val EARTH_RADIUS_M = 6_371_000.0
 
-/** Distancia en línea recta, en metros redondeados (misma fórmula que `apps/bot/src/nearby.ts`). */
+/** Distancia en línea recta, en metros redondeados (misma fórmula que `@dbus/core` `haversineMeters`). */
 fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Long {
     val toRad = PI / 180.0
     val dLat = (lat2 - lat1) * toRad

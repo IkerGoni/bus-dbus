@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 /*
  * Catálogo offline: `assets/catalog.json`, generado en cada build por la tarea
- * `merge<Variant>Catalog` a partir de `apps/bot/data/`. Índice de
+ * `merge<Variant>Catalog` a partir de `packages/contracts/data/`. Índice de
  * descubrimiento (nombre, código, destinos, itinerarios), nunca horarios.
  */
 
