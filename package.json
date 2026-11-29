@@ -10,10 +10,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev:mobile": "pnpm --filter @dbus/mobile dev",
     "build": "pnpm --filter @dbus/contracts build && pnpm --filter @dbus/core build",
     "build:ci": "pnpm --filter @dbus/contracts build && pnpm --filter @dbus/core build",
-    "build:mobile": "pnpm --filter @dbus/contracts build && pnpm --filter @dbus/core build && pnpm --filter @dbus/mobile build",
     "typecheck": "tsc -b packages/contracts packages/core",
     "typecheck:all": "tsc -b",
     "test": "pnpm --filter @dbus/contracts --filter @dbus/core test",
