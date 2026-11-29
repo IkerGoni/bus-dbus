@@ -10,16 +10,20 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "pnpm --filter @dbus/mobile dev",
     "dev:bot": "pnpm --filter @dbus/bot dev",
-    "build": "pnpm --filter @dbus/contracts build && pnpm --filter @dbus/core build && pnpm --filter @dbus/mobile build",
+    "dev:mobile": "pnpm --filter @dbus/mobile dev",
+    "build": "pnpm --filter @dbus/contracts build && pnpm --filter @dbus/core build && pnpm --filter @dbus/bot build",
     "build:ci": "pnpm --filter @dbus/contracts build && pnpm --filter @dbus/core build && pnpm --filter @dbus/bot build",
+    "build:mobile": "pnpm --filter @dbus/contracts build && pnpm --filter @dbus/core build && pnpm --filter @dbus/mobile build",
     "typecheck": "tsc -b packages/contracts packages/core apps/bot",
     "typecheck:all": "tsc -b",
-    "test": "pnpm -r test",
+    "test": "pnpm --filter @dbus/contracts --filter @dbus/core --filter @dbus/bot test",
+    "test:offline": "pnpm --filter @dbus/contracts --filter @dbus/core test && BOT_TOKEN=vitest_test_token DB_DRIVER=memory pnpm --filter @dbus/bot exec vitest run tests/alerts.test.ts tests/nearby-index.test.ts tests/telegram-launch.test.ts tests/unit.test.ts tests/validate-line.test.ts tests/haversine-parity.test.ts",
     "lint": "biome check apps/bot packages",
     "lint:all": "biome check .",
-    "verify": "pnpm lint && pnpm typecheck && pnpm -r test"
+    "check:identity": "node tools/repo/check-identity.mjs",
+    "verify": "pnpm lint && pnpm typecheck && pnpm run check:identity && pnpm run test",
+    "verify:offline": "pnpm lint && pnpm typecheck && pnpm run check:identity && pnpm run test:offline"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
