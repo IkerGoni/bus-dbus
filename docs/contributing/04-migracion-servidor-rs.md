@@ -6,6 +6,24 @@ Guía operativa para importar `IkerGoni/bus-dbus` en el servidor Linux **RS** y 
 
 ---
 
+## Arranque rápido (1 comando en RS)
+
+Si el servidor Linux ya tiene `git`, `node >= 22`, `jdk-17` y `curl`/`unzip`, puedes ejecutar todo el alta en local con [`tools/repo/bootstrap-rs.sh`](../../tools/repo/bootstrap-rs.sh):
+
+```bash
+git clone https://github.com/IkerGoni/bus-dbus.git
+cd bus-dbus
+./tools/repo/bootstrap-rs.sh --install-android-sdk --setup-gplay --with-live
+```
+
+Banderas disponibles (idempotentes):
+- `--install-android-sdk`: descarga Android Command-Line Tools en `$ANDROID_HOME` (`$HOME/android-sdk` por defecto) e instala `platforms;android-36`, `build-tools;36.0.0` y `platform-tools`, generando `apps/android/local.properties`.
+- `--setup-gplay`: fija permisos `700`/`600` y autentica el perfil `default` si ya copiaste `~/.config/gplay/devplayconsole.json`.
+- `--with-live`: añade `pnpm verify` (tests live contra `app.dbus.eus`) además de `pnpm run verify:offline`.
+- `--skip-android`: omite la compilación/verificación Gradle si aún no está instalado JDK 17 / Android SDK.
+
+---
+
 ## 1. Clonado e identidad Git
 
 ```bash
