@@ -2,7 +2,8 @@
 
 App Android nativa (Kotlin + Compose). Spec: `docs/07-android-mvp/`,
 plan: `docs/07-android-mvp/SPRINTS.md`, decisión: ADR 009. Sprints 0–4 hechos;
-Sprint 5 (publicación) pendiente.
+`v1.2.0` (`versionCode 3`, avisos con modo alarma) publicada en prueba cerrada
+(`alpha`) de Google Play y rediseño visual, UX y motion v4 integrado en `main`.
 
 ## Toolchain (macOS, instalado con Homebrew)
 
@@ -19,13 +20,26 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties   # no se commitea
 Emulador: `sdkmanager "emulator" "system-images;android-36;google_apis;arm64-v8a"`
 y `avdmanager create avd -n dbus36 -k "system-images;android-36;google_apis;arm64-v8a" -d pixel_7`.
 
+## Toolchain (Linux / servidor RS)
+
+Instala OpenJDK 17 y las **Android Command-Line Tools** en `$HOME/android-sdk` (o `/opt/android-sdk`):
+
+```bash
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64   # ajustar según distro Linux
+export ANDROID_HOME="$HOME/android-sdk"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+yes | sdkmanager --licenses
+sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties   # no se commitea
+```
+
 ## Verificación
 
 ```bash
 ./gradlew check assembleDebug   # lint (MissingTranslation/HardcodedText = error) + tests JVM + APK debug
 ```
 
-Resultado esperado: **187 tests JVM (debug) / 179 tests JVM (release)**, 0 fallos, 0 errores de lint. CI: `.github/workflows/android.yml`.
+Resultado esperado: **191 tests JVM (debug) / 179 tests JVM (release)**, 0 fallos, 0 errores de lint. CI: `.github/workflows/android.yml`.
 
 ## Release firmado (H8)
 
@@ -79,7 +93,7 @@ Fuentes Plus Jakarta Sans y JetBrains Mono: OFL, ver `licenses/`.
   127 itinerarios). Para actualizarlo, regenerar el catálogo del bot.
 - `app/src/main/assets/config.json`: config de la API por defecto (ADR 009). La
   URL de la config remota va en `BuildConfig.REMOTE_CONFIG_URL` (vacía mientras
-  el repo sea privado y no haya hosting; solo HTTPS).
+  no haya hosting estático dedicado; solo HTTPS).
 - Paquetes: `domain/` (Kotlin puro, sin imports de Android), `data/api`
   (`DbusClient` → `StopFeed`), `data/config`, `data/catalog`, `data/db` (Room;
   esquema exportado en `app/schemas/`, commitearlo en cada cambio de versión).

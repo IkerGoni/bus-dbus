@@ -41,5 +41,34 @@
       "packages/contracts/data",
       "packages/contracts/fixtures"
     ]
-  }
+  },
+  "overrides": [
+    {
+      "include": ["packages/*/src/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "error"
+          },
+          "nursery": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "telegraf": "packages/** debe mantenerse isomorfo y sin dependencias del bot.",
+                  "postgres": "packages/** debe mantenerse isomorfo y sin dependencias de base de datos.",
+                  "better-sqlite3": "packages/** debe mantenerse isomorfo y sin dependencias nativas de BD.",
+                  "react": "packages/** debe mantenerse isomorfo y sin dependencias de UI.",
+                  "react-dom": "packages/** debe mantenerse isomorfo y sin dependencias de UI.",
+                  "idb": "packages/** debe mantenerse isomorfo y sin dependencias de navegador.",
+                  "@dbus/bot": "packages/** no puede importar desde apps/bot.",
+                  "@dbus/mobile": "packages/** no puede importar desde apps/mobile."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

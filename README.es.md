@@ -43,7 +43,7 @@ App nativa de Android (**Badator!**, Kotlin + Jetpack Compose) y **bot de Telegr
 |---|---|
 | **Producto desplegable, no prototipo** | APK release firmado de `2,39 MB` (**[MVP Base `v1.1.0`](https://github.com/IkerGoni/bus-dbus/releases/latest)**, `minSdk 26`, `targetSdk 36`, R8 + Baseline Profiles) y bot de Telegram operativo contra datos reales de transporte municipal (cero mocks). |
 | **Velocidad con rigor de ingeniería** | Desde el commit raíz (`2eabe0f`) hasta el merge del motor de avisos Android del Sprint 4 (`0fbdd74`) en **12 h 42 min** de tiempo real verificable en Git mediante worktrees paralelos — seguido de auditorías adversariales, paridad ES/EU/EN, migración a PostgreSQL y endurecimiento de release. |
-| **Puertas de calidad automatizadas** | **299 tests automatizados** (`143` TypeScript + `156` Android JVM/Robolectric), paridad TS/Kotlin sobre fixtures reales de la API, Android Lint estricto (`HardcodedText` y `MissingTranslation = error`), `DesignTokens` generados en compilación, CI en GitHub Actions y guard de identidad pública (`tools/repo/check-identity.mjs`). |
+| **Puertas de calidad automatizadas** | **334 tests automatizados** (`143` TypeScript + `191` Android JVM/Robolectric), paridad TS/Kotlin sobre fixtures reales de la API, Android Lint estricto (`HardcodedText` y `MissingTranslation = error`), `DesignTokens` generados en compilación, CI en GitHub Actions y guard de identidad pública (`tools/repo/check-identity.mjs`). |
 | **Arquitectura pragmática** | Pivote deliberado a Android nativo ([ADR 009](docs/03-architecture/adrs/009-android-nativo-mvp.md)) con **cero backend de pago**, cero rastreadores/anuncios, capa `domain/` en Kotlin puro lista para KMP (sin imports de Android ni `java.time.*`) y descubrimiento offline (`548` paradas, `39` líneas, `127` itinerarios). |
 
 ---
@@ -68,7 +68,7 @@ El hito actual es **MVP Base (`v1.1.0`, `versionCode 2`)**, disponible como APK 
 | **Uso principal** | Consultar llegadas y programar avisos directamente desde Telegram | Acceso diario rápido con notificaciones locales mediante Foreground Service adaptativo |
 | **Funcionalidades** | Llegadas en vivo, búsqueda, líneas, favoritos, paradas cercanas (OSM), scheduler de avisos | Inicio, búsqueda/cercanas offline, líneas, favoritos, avisos puntuales, localización **ES / EU / EN** |
 | **Stack** | Node 22+, TypeScript, Telegraf, PostgreSQL (`pg`) + driver en memoria para tests, Zod, Vitest, Biome | Kotlin, Jetpack Compose, Material 3, Room, OkHttp, `kotlinx.serialization`, R8, Baseline Profiles |
-| **Verificación** | 93 tests del bot + 50 compartidos (`packages/`) + Biome + `tsc -b` | 156 tests JVM/Robolectric (debug) / 150 (release) + Android Lint + AAB y APK release firmados |
+| **Verificación** | 93 tests del bot + 50 compartidos (`packages/`) + Biome + `tsc -b` | 191 tests JVM/Robolectric (debug) / 179 (release) + Android Lint + AAB y APK release firmados |
 | **Estado** | Listo para producción (API real Dbus, lock de instancia única por PID, retry 409) | **MVP Base (`v1.1.0`)** — APK firmado en [GitHub Releases](https://github.com/IkerGoni/bus-dbus/releases/latest); despliegue en Google Play en curso |
 
 Ambos clientes consumen tiempos en vivo desde la API JSON de Dbus. El catálogo empaquetado (`548` paradas, `39` líneas, `127` itinerarios) acelera la búsqueda offline y el cálculo de cercanía — **nunca inventa ni extrapola horarios**.
@@ -228,7 +228,7 @@ pnpm verify
 pnpm run build:ci
 ```
 
-### Verificar y compilar Android (Android Lint + 156 tests JVM debug / 150 release + APK)
+### Verificar y compilar Android (Android Lint + 191 tests JVM debug / 179 release + APK)
 
 ```bash
 cd apps/android
@@ -240,7 +240,7 @@ cd apps/android
 ```bash
 cd apps/bot
 export BOT_TOKEN='tu_token_de_desarrollo'
-pnpm run build && npm run start
+pnpm run build && pnpm run start
 ```
 
 > **Nota operativa:** no levantar una segunda instancia con polling sobre el mismo `BOT_TOKEN` (provoca conflictos `409` en Telegram). `git push` no despliega ni reinicia el bot de producción.

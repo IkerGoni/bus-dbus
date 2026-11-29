@@ -1,0 +1,25 @@
+# Matriz de ownership por lane (ver AGENTS.md raíz)
+* @IkerGoni
+
+# Lane bot
+/apps/bot/ @IkerGoni
+
+# Lane android
+/apps/android/ @IkerGoni
+
+# Lane mobile (CONGELADO por ADR 009; no modificar sin acuerdo explícito)
+/apps/mobile/ @IkerGoni
+
+# Paquetes compartidos (solo cambios aditivos coordinados)
+/packages/core/ @IkerGoni
+/packages/contracts/ @IkerGoni
+
+# Gobernanza, CI, herramientas y configuración raíz
+/.github/ @IkerGoni
+/tools/ @IkerGoni
+/docs/contributing/ @IkerGoni
+/AGENTS.md @IkerGoni
+/package.json @IkerGoni
+/pnpm-workspace.yaml @IkerGoni
+/pnpm-lock.yaml @IkerGoni
+/biome.json @IkerGoni
