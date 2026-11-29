@@ -1,23 +1,39 @@
 # Estado — bus-dbus
 
-Actualizado: 2026-11-27 · Última sesión: verificación e integración del modo **Alarma (`v1.2.0`, `versionCode 3`)**, automatización CLI con `gplay` y subida a prueba cerrada (`alpha`) en Google Play
+Actualizado: 2026-11-29 · Última sesión: consolidación de gobernanza, contratos y preparación de migración al servidor RS
 
 ## Objetivo actual
 
 Versión **`1.2.0` (`versionCode 3`)** de `Badator!` verificada, firmada y
 publicada en la pista **`alpha` (prueba cerrada)** de Google Play mediante la
 CLI `gplay` y [`tools/play-store/10-release-gplay.mjs`](tools/play-store/10-release-gplay.mjs),
-con el modo de aviso **Alarma** integrado de extremo a extremo. El hito público
-en GitHub Releases sigue en `v1.1.0` hasta decidir nueva publicación en GitHub,
-GitHub Pages mantiene las 3 políticas de privacidad en `HTTP 200` y el guard de
-identidad pública (`tools/repo/check-identity.mjs`) está en `0` hallazgos.
+con el modo de aviso **Alarma** integrado de extremo a extremo y el rediseño
+visual, UX y motion v4 integrado en `main` (`6b5bea8` + `5cfd846`, **191** tests
+debug / **179** release). El hito público en GitHub Releases sigue en `v1.1.0`
+hasta decidir nueva publicación en GitHub, GitHub Pages mantiene las 3
+políticas de privacidad en `HTTP 200` y el guard de identidad pública
+(`tools/repo/check-identity.mjs`) está en `0` hallazgos.
 
 Detalle de automatización CLI con Google Play:
 [`docs/play-console/gplay-release-automation.md`](docs/play-console/gplay-release-automation.md).
 Trazabilidad de la publicación inicial (`v1.1.0`):
 [`docs/auditoria/2026-11-estado-publicacion.md`](docs/auditoria/2026-11-estado-publicacion.md).
+Guía de traslado a servidor Linux (RS):
+[`docs/contributing/04-migracion-servidor-rs.md`](docs/contributing/04-migracion-servidor-rs.md).
 
-## Hecho en esta sesión
+## Hecho en esta sesión (consolidación y preparación RS)
+
+- **Rediseño visual, UX y motion v4 (`6b5bea8`, `5cfd846`):**
+  - Integrados el sistema tonal, `DesignTokens` ampliados, microinteracciones, auditoría UI (`docs/design/DESIGN_MANIFESTO.md` y `docs/design/AUDIT_REPORT.md`) y cobertura Compose/Robolectric (**191** tests debug / **179** release, `0` errores de lint).
+- **Gobernanza, isomorfismo y limpieza pnpm (`chore/repo-consolidate-rs`):**
+  - Añadido `overrides` en [`biome.json`](biome.json) para `packages/*/src/**` con `noNodejsModules` y `noRestrictedImports` (bloqueando `telegraf`, `postgres`, `better-sqlite3`, `react`, `react-dom`, `idb`, `@dbus/bot`, `@dbus/mobile`).
+  - Creados [`.github/CODEOWNERS`](.github/CODEOWNERS) y `AGENTS.md` por aplicación (`apps/bot/AGENTS.md`, `apps/android/AGENTS.md`, `apps/mobile/AGENTS.md`); versionada `.agents/rules/compose-design-bridge.md`.
+  - Retirado `package-lock.json` legacy de npm y `better-sqlite3` de `pnpm-workspace.yaml`; alineados `package.json` (`verify` excluye `@dbus/mobile` congelado e incluye `check:identity`, añadido `verify:offline` para 107 tests sin red) y `apps/bot/.env.example` (PostgreSQL `DATABASE_URL`).
+- **Contratos congelados y documentación reconciliada:**
+  - Creados [`packages/core/API.md`](packages/core/API.md) y [`packages/contracts/alert-semantics.md`](packages/contracts/alert-semantics.md).
+  - Creada [`docs/contributing/04-migracion-servidor-rs.md`](docs/contributing/04-migracion-servidor-rs.md) y actualizados `AGENTS.md`, `README.md`, `README.es.md`, `apps/android/README.md`, `docs/contributing/02-ramas-integracion.md` y `docs/README.md`.
+
+## Hecho en sesiones previas (`v1.2.0` modo alarma y `gplay`)
 
 - **Modo alarma en avisos y endurecimiento (`v1.2.0`, `versionCode 3`):**
   - Auditada de extremo a extremo la integración de `AlertMode.ALARM` (Room v3 con `MIGRATION_2_3`, canal `dbus_arrivals_alarm` con `USAGE_ALARM`, `FLAG_INSISTENT` y `alarmTimeoutSec`, prevención de bucles en `AlertMonitorService` y `triggerBufferSec = 0`).

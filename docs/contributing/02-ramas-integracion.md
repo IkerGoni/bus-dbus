@@ -24,8 +24,8 @@ sin confirmación.
 
 ## Integración en `main`
 
-Se integra en local y se publica con `push` (no hay PRs ni protección de
-ramas: el repo es privado en plan gratuito). El método se elige por cambio:
+Se integra en local y se publica con `push` (el repo es público en GitHub; se
+integra en local y se publica tras auditoría de identidad y secretos). El método se elige por cambio:
 
 | Situación | Método |
 |---|---|

@@ -1,14 +1,16 @@
 # Índice de documentación — bus-dbus
 
 Qué doc mirar para cada cosa. Si un doc contradice a
-[`AGENTS.md`](../AGENTS.md), manda `AGENTS.md`. Revisado el 2026-11-27.
+[`AGENTS.md`](../AGENTS.md), manda `AGENTS.md`. Revisado el 2026-11-29.
 
 ## Por pregunta
 
 | Necesito… | Mira |
 |---|---|
-| Reglas del repo, verificación y despliegue | [`AGENTS.md`](../AGENTS.md) |
+| Reglas del repo, verificación y despliegue | [`AGENTS.md`](../AGENTS.md) · [`apps/bot/AGENTS.md`](../apps/bot/AGENTS.md) · [`apps/android/AGENTS.md`](../apps/android/AGENTS.md) · [`apps/mobile/AGENTS.md`](../apps/mobile/AGENTS.md) |
 | Convenciones Git | [`contributing/README.md`](contributing/README.md) |
+| Importar y continuar el desarrollo en servidor RS (Linux) | [`contributing/04-migracion-servidor-rs.md`](contributing/04-migracion-servidor-rs.md) |
+| Superficie congelada de `@dbus/core` y semántica de avisos | [`packages/core/API.md`](../packages/core/API.md) · [`packages/contracts/alert-semantics.md`](../packages/contracts/alert-semantics.md) |
 | Qué se hizo, qué falta y decisiones tomadas | [`ESTADO.md`](../ESTADO.md) |
 | Plan de ingeniería post-MVP (Sprints 5.0–8, tokens, KMP/iOS) | [`08-engineering-plan/README.md`](08-engineering-plan/README.md) |
 | Visión, arquitectura, descarga MVP Base y feedback (EN / ES) | [`README.md`](../README.md) · [`README.es.md`](../README.es.md) |

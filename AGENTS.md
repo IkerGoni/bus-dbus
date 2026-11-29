@@ -22,7 +22,8 @@ PWA, histórico); `docs/07-android-mvp/` = spec del MVP Android (ADR 009);
 - **PWA** (`apps/mobile/`): **congelada** por ADR 009 (build roto, ver
   `KNOWN_ISSUES.md`). No arreglar ni borrar sin acuerdo. Paquete `@dbus/mobile`.
 - **Shared** (`packages/core/`, `packages/contracts/`): dominio y contratos
-  extraídos en el split. `@dbus/core`, `@dbus/contracts`.
+  extraídos en el split (`@dbus/core`, `@dbus/contracts`), congelados en
+  `packages/core/API.md` y `packages/contracts/alert-semantics.md`.
 - Monorepo pnpm (`pnpm-workspace.yaml`), Node >= 22.
 
 **Convención de lanes:** `apps/bot/**` es propiedad del lane bot;
@@ -37,14 +38,14 @@ modifica de forma aditiva. No tocar el lane ajeno salvo acuerdo explícito.
    `.pb` de `opendata.euskadi.eus` dan 403: no revivirlos para el bot.
 2. **Llegadas siempre en vivo.** `apps/bot/data/dbus-catalog.json` es solo
    índice de descubrimiento (nombre/código/destino), nunca fuente de horarios.
-   Regenerar con `cd apps/bot && npm run build:catalog`; no editar a mano;
+   Regenerar con `pnpm --filter @dbus/bot run build:catalog`; no editar a mano;
    commitear el JSON resultante.
 3. **Secretos.** `BOT_TOKEN` solo por entorno. Nunca escribirlo en
    `apps/bot/.env`, imprimirlo, loguearlo ni commitearlo. Si se compartió en
    texto plano, rotarlo. `.env.example` es plantilla, no credencial.
    Los tests inyectan `BOT_TOKEN=vitest_test_token` en el script `test`.
 4. **Instancia única.** Lock por PID y retry de 409 de Telegram. Producción
-   con `npm run start` desde `apps/bot` (nunca `tsx watch`). No llamar
+   con `pnpm run start` desde `apps/bot` (nunca `tsx watch`). No llamar
    `getUpdates` a mano ni levantar un segundo proceso mientras hay polling.
 5. **Identidad de línea.** Manda el código público (`28`); el id interno
    (`32`) es alias de entrada. `32` también es línea pública: en búsquedas
@@ -67,7 +68,7 @@ modifica de forma aditiva. No tocar el lane ajeno salvo acuerdo explícito.
 9. **Reinicio obligatorio en cada versión nueva del bot.** Todo cambio en
    `apps/bot/**` (o en `packages/**` que el bot consuma) solo existe en
    producción tras reiniciar: commit + push → SIGTERM al PID anterior →
-   recompilar → arrancar con `BOT_TOKEN` por entorno y `npm run start` →
+   recompilar → arrancar con `BOT_TOKEN` por entorno y `pnpm run start` →
    comprobar log y lock con el PID nuevo. `git push` **no** despliega: el
    proceso vivo sigue ejecutando el `dist` anterior. No dar una versión por
    terminada sin este paso; pedir autorización si el reinicio requiere
@@ -98,12 +99,11 @@ pnpm --filter @dbus/bot build      # tsc -b -> apps/bot/dist
 Android (toolchain en `apps/android/README.md`):
 
 ```bash
-cd apps/android && ./gradlew check assembleDebug   # lint + 187 (debug) / 179 (release) JVM por variante + APK debug
+cd apps/android && ./gradlew check assembleDebug   # lint + 191 (debug) / 179 (release) JVM por variante + APK debug
 ```
 
-Root: `pnpm verify` (lint + typecheck + tests de `apps/bot` y `packages/**`).
-No cubre Android (se verifica con `gradlew`) ni la PWA congelada (su `test`
-pasa con 0 tests). Los
+Root: `pnpm verify` (lint + typecheck + guard de identidad + 143 tests de `packages/**` y `apps/bot`) y `pnpm run verify:offline` (mismo chequeo con los 107 tests sin red).
+No cubre Android (se verifica con `gradlew`) ni la PWA congelada (`@dbus/mobile`, excluida de `pnpm verify` y de la CI requerida). Los
 tests E2E/integración usan la API real: si Dbus está caído, decirlo, no
 silenciarlo. No dar nada por bueno sin ejecutar la verificación.
 
@@ -111,7 +111,7 @@ silenciarlo. No dar nada por bueno sin ejecutar la verificación.
 
 Aplica a **toda versión nueva del bot**, sin excepción (regla 9): commit +
 push, parar el proceso anterior con SIGTERM, recompilar, arrancar desde
-`apps/bot` con `BOT_TOKEN` por entorno y `npm run start`, comprobar log, lock y
+`apps/bot` con `BOT_TOKEN` por entorno y `pnpm run start`, comprobar log, lock y
 PID nuevo. Un cambio solo de docs no requiere reiniciar el bot.
 
 ### Publicación Android en Google Play (`gplay`)
