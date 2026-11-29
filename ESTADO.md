@@ -19,15 +19,13 @@ Histórico de sesiones anteriores: `git log` y
 - `.gitignore`: se ignoran las skills de agentes de terceros y solo se versionan las propias (`compose-motion`).
 - Retirado el worktree huérfano de Kilo, cuyo commit ya estaba en `main`.
 - `AGENTS.md` y `SPRINTS.md` alineados con la realidad: el bot no tiene despliegue público, ya no hay un prompt de sprint vigente y se añade la fila de v1.2.0.
+- Remediación del Sprint 5: las 18 filas están cerradas, cada una con su evidencia (`74f31ce`).
 
 ## Pendiente
 
-1. Actualizar [`docs/auditoria/2026-11-sprint5-remediacion.md`](docs/auditoria/2026-11-sprint5-remediacion.md):
-   17 de sus 18 filas siguen marcadas como «pendiente», aunque varios arreglos ya
-   están en el código (p. ej. A5-08, A5-09 y A5-18). Hay que comprobarlos uno a uno con evidencia.
-2. Prueba cerrada: 12 testers durante 14 días en `alpha`, la revisión del euskera de la ficha
+1. Prueba cerrada: 12 testers durante 14 días en `alpha`, la revisión del euskera de la ficha
    y la comprobación en un dispositivo real de las políticas de privacidad y del modo alarma.
-3. Decisiones de Iker: el draft vacío en `internal` (Play), el bundle pre-purga
+2. Decisiones de Iker: el draft vacío en `internal` (Play), el bundle pre-purga
    que está fuera del repo (contiene datos personales) y si se publica `v1.2.0` en GitHub Releases.
 
 ## Decisiones tomadas
