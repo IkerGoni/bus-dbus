@@ -144,15 +144,18 @@ export function StopDetail() {
       <div className="sticky top-16 z-30 bg-surface/95 backdrop-blur-sm border-b border-border safe-top px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0">
-            <h1 className="text-xl font-semibold text-text truncate">{stop.value.stop_name}</h1>
+            {/* Identificador primario: envuelve (máx. 2 líneas), nunca elipsis a una línea. */}
+            <h1 className="text-lg min-[360px]:text-xl font-semibold text-text line-clamp-2 break-words" title={stop.value.stop_name}>
+              {stop.value.stop_name}
+            </h1>
             {stop.value.stop_code && (
               <span className="text-sm text-text-muted">{stop.value.stop_code}</span>
             )}
           </div>
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex items-center flex-shrink-0">
             <button
               onClick={handleFavoriteToggle}
-              className={`p-2 rounded-lg touch-manipulation min-h-[48px] min-w-[48px] ${
+              className={`h-[48px] w-[48px] p-0 inline-flex items-center justify-center rounded-lg touch-manipulation ${
                 isFavorite.value ? 'text-warning bg-warning/10' : 'text-text-muted hover:text-warning hover:bg-bg-secondary'
               }`}
               aria-label={isFavorite.value ? 'Eliminar de favoritas' : 'Añadir a favoritas'}
@@ -160,19 +163,22 @@ export function StopDetail() {
             >
               <StarIcon className={isFavorite.value ? 'fill-current' : ''} />
             </button>
-            <Button 
-              variant="primary" 
-              size="sm" 
-              leftIcon={Bell}
-              onClick={handleCreateAlert}
-            >
-              {t('stopDetail.createAlert')}
-            </Button>
           </div>
         </div>
       </div>
       
       <div className="px-4 py-4 space-y-6">
+        {/* CTA fuera de la cabecera sticky para que el nombre de la parada tenga ancho. */}
+        <Button 
+          variant="primary" 
+          size="md" 
+          fullWidth
+          leftIcon={Bell}
+          onClick={handleCreateAlert}
+        >
+          {t('stopDetail.createAlert')}
+        </Button>
+        
         <section>
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-lg font-medium text-text">{t('stopDetail.lines')}</h2>

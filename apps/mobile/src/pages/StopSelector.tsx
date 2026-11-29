@@ -1,7 +1,7 @@
 import { useSignal, useComputed, effect } from '@preact/signals-react'
 import { Link, useLocation } from 'wouter'
 import { useTranslation } from 'react-i18next'
-import { MapPin, Search, Star, Loader2, Navigation, Locate, ChevronRight, X } from 'lucide-react'
+import { MapPin, Search, Star, Loader2, Navigation, Locate, X } from 'lucide-react'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { Card } from '../components/ui/Card'
@@ -216,27 +216,34 @@ export function StopSelector() {
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h4 className="font-medium text-text truncate">{stop.stop_name}</h4>
+                    {/* Identificador primario: envuelve (máx. 2 líneas), nunca elipsis a una línea. */}
+                    <h4 className="font-medium text-text line-clamp-2 break-words" title={stop.stop_name}>
+                      {stop.stop_name}
+                    </h4>
+                    <div className="flex items-center gap-2 mt-1 min-w-0">
                       {stop.stop_code && (
-                        <span className="text-xs text-text-muted px-2 py-0.5 rounded bg-bg-secondary">
+                        <span className="text-xs text-text-muted px-2 py-0.5 rounded bg-bg-secondary flex-shrink-0">
                           {stop.stop_code}
                         </span>
                       )}
+                      {(() => {
+                        const meta = stop.stop_desc || `Lat: ${stop.stop_lat.toFixed(4)}, Lon: ${stop.stop_lon.toFixed(4)}`
+                        return (
+                          <p className="text-sm text-text-muted truncate min-w-0" title={meta}>
+                            {meta}
+                          </p>
+                        )
+                      })()}
                     </div>
-                    <p className="text-sm text-text-muted truncate mt-1">
-                      {stop.stop_desc || `Lat: ${stop.stop_lat.toFixed(4)}, Lon: ${stop.stop_lon.toFixed(4)}`}
-                    </p>
                   </div>
                   <button
                     onClick={(e: React.MouseEvent) => handleFavoriteToggle(stop, e)}
-                    className="p-2 rounded-lg text-text-muted hover:text-warning hover:bg-bg-secondary touch-manipulation min-h-[48px] min-w-[48px] flex-shrink-0"
+                    className="h-[48px] w-[48px] p-0 inline-flex items-center justify-center rounded-lg text-text-muted hover:text-warning hover:bg-bg-secondary touch-manipulation flex-shrink-0"
                     aria-label="Añadir a favoritas"
                     aria-pressed="false"
                   >
                     <Star className="h-5 w-5" aria-hidden="true" />
                   </button>
-                  <ChevronRight className="h-5 w-5 text-text-muted flex-shrink-0" aria-hidden="true" />
                 </div>
               </Card>
             ))}
