@@ -25,8 +25,7 @@ Histórico de sesiones anteriores: `git log` y
 
 1. Prueba cerrada: 12 testers durante 14 días en `alpha`, la revisión del euskera de la ficha
    y la comprobación en un dispositivo real de las políticas de privacidad y del modo alarma.
-2. Decisiones de Iker: el draft vacío en `internal` (Play), el bundle pre-purga
-   que está fuera del repo (contiene datos personales) y si se publica `v1.2.0` en GitHub Releases.
+2. Decisiones de Iker: el draft vacío en `internal` (Play) y si se publica `v1.2.0` en GitHub Releases.
 
 ## Decisiones tomadas
 
@@ -34,4 +33,6 @@ Histórico de sesiones anteriores: `git log` y
   conserva como `bus-dbus-archive-privado` (privado, nunca público).
 - Las subidas a Play se hacen con `tools/play-store/10-release-gplay.mjs` y
   necesitan autorización explícita para cada versión.
+- Bundle pre-purga borrado (2026-11-29): su contenido ya estaba en `bus-dbus-archive-privado`
+  y su único commit propio está reescrito en `main` (`eb39b85`).
 - Las skills genéricas de terceros no se versionan en el repo público.
