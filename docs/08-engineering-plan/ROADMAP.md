@@ -2,7 +2,7 @@
 
 Actualizado: 2026-11-29 · Producto único activo: **Badator!** (app nativa Android, Kotlin + Jetpack Compose).
 
-> **Estado de partida (2026-11-29):** `Badator!` `v1.2.0` (`versionCode 3`, modo alarma en avisos y rediseño visual v4) está en la prueba cerrada (`alpha`) de Google Play. El bot de Telegram ([ADR 010](../03-architecture/adrs/010-archivo-bot-telegram.md), tag `archive/bot-2026-11-29`) y la PWA ([ADR 011](../03-architecture/adrs/011-archivo-pwa.md), tag `archive/pwa-2026-11-29`) están archivados. Los avisos siguen siendo exclusivamente de **un solo uso** (decisión 2026-11-29).
+> **Estado de partida (2026-11-29):** `Badator!` `v1.2.0` (`versionCode 3`, modo alarma en avisos —ya validado en condiciones reales— y rediseño visual v4) está en la prueba cerrada (`alpha`) de Google Play (**2/14 días con >12 testers activos**). El bot de Telegram ([ADR 010](../03-architecture/adrs/010-archivo-bot-telegram.md), tag `archive/bot-2026-11-29`, `BOT_TOKEN` revocado) y la PWA ([ADR 011](../03-architecture/adrs/011-archivo-pwa.md), tag `archive/pwa-2026-11-29`) están archivados. Los avisos siguen siendo exclusivamente de **un solo uso** (decisión 2026-11-29).
 
 ---
 
@@ -12,11 +12,12 @@ Actualizado: 2026-11-29 · Producto único activo: **Badator!** (app nativa Andr
 
 **Propietario:** Iker (operación en Play Console y prueba en dispositivo real).
 
-- Completar la prueba cerrada (`alpha`) en Google Play: **12 testers activos durante 14 días**.
-- Revisión nativa del euskera de la ficha de Google Play.
-- Verificación en dispositivo físico de las políticas de privacidad (ES/EU/EN) y del **modo alarma** en avisos.
-- Decidir cierre del draft vacío en `internal` (Play Console) y publicación de `v1.2.0` en GitHub Releases.
-- Revocar el antiguo `BOT_TOKEN` en `@BotFather` (bot archivado).
+- [ ] Completar la prueba cerrada (`alpha`) en Google Play (**en curso: 2/14 días con >12 testers activos**; requisito: 12 testers activos durante 14 días).
+- [ ] Revisión nativa del euskera de la ficha de Google Play.
+- [ ] Verificación en dispositivo físico de las políticas de privacidad (ES/EU/EN).
+- [ ] Decidir cierre del draft vacío en `internal` (Play Console) y publicación de `v1.2.0` en GitHub Releases.
+- [x] Verificación en condiciones reales del **modo alarma** en avisos (`v1.2.0`, plenamente funcional).
+- [x] Revocar formalmente el antiguo `BOT_TOKEN` en `@BotFather` tras el archivo del bot ([ADR 010](../03-architecture/adrs/010-archivo-bot-telegram.md)).
 
 **Criterio de cierre:** `Badator!` disponible en la pista `production` de Google Play.
 

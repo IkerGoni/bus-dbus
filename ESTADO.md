@@ -1,10 +1,10 @@
 # Estado — bus-dbus
 
-Actualizado: 2026-11-29 · Última sesión: consolidación del monorepo (archivo de bot y PWA, robustez Android y roadmap M1–M3)
+Actualizado: 2026-11-29 · Última sesión: consolidación del monorepo y actualización de hitos M1 (testers `alpha`, modo alarma validado y revocación de `BOT_TOKEN`)
 
 ## Objetivo actual
 
-**`Badator!`** (**Android**, Kotlin + Jetpack Compose) es el único producto activo del repositorio. La versión **`v1.2.0` (`versionCode 3`)** está en la prueba cerrada (`alpha`) de Google Play con el modo de aviso **Alarma** y el rediseño visual v4. Las pistas `beta` y `production` están vacías; GitHub Releases sigue en `v1.1.0`.
+**`Badator!`** (**Android**, Kotlin + Jetpack Compose) es el único producto activo del repositorio. La versión **`v1.2.0` (`versionCode 3`)** está en la prueba cerrada (`alpha`) de Google Play (**2/14 días con >12 testers activos**) con el modo de aviso **Alarma** (ya probado en condiciones reales y plenamente funcional) y el rediseño visual v4. Las pistas `beta` y `production` están vacías; GitHub Releases sigue en `v1.1.0`.
 
 El monorepo queda consolidado en `apps/android/` + `packages/` (`@dbus/core`, `@dbus/contracts`) + `tools/`. Hoja de ruta vigente en [`docs/08-engineering-plan/ROADMAP.md`](docs/08-engineering-plan/ROADMAP.md).
 
@@ -29,11 +29,15 @@ Histórico de sesiones anteriores: `git log` y
   - `SPRINT-7` (avisos recurrentes) marcado como **descartado (decisión 2026-11-29)** y `SPRINT-8` (KMP/iOS) **en espera de datos de uso de Google Play**.
   - Alineados `AGENTS.md`, `README.md`, `README.es.md`, `docs/README.md`, `docs/contributing/02-ramas-integracion.md` y `ESTADO.md` con el monorepo resultante.
 
+- **Hitos M1 validados (2026-11-29):**
+  - Prueba cerrada (`alpha`) en Google Play en progreso positivo: **2/14 días con >12 testers activos**.
+  - **Modo alarma** en avisos probado en condiciones reales y validado como plenamente funcional en `v1.2.0`.
+  - **`BOT_TOKEN` revocado formalmente** en `@BotFather` tras el archivo del bot de Telegram ([ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md)).
+
 ## Pendiente (para Iker)
 
-1. **Revocar `BOT_TOKEN` en `@BotFather`:** el bot está archivado; el secreto sigue guardado con `600` fuera del repo hasta confirmar la revocación para borrarlo.
-2. **M1 — Prueba cerrada en Google Play (`alpha`):** completar 12 testers × 14 días, revisar el euskera de la ficha y comprobar en dispositivo real las políticas de privacidad y el modo alarma.
-3. **Decisiones de publicación:** resolver el draft vacío en `internal` (Google Play) y decidir si se publica `v1.2.0` en GitHub Releases.
+1. **M1 — Prueba cerrada en Google Play (`alpha`):** completar los 14 días con al menos 12 testers activos (**2/14 días con >12 testers activos**), revisar el euskera de la ficha y comprobar en dispositivo real las políticas de privacidad (ES/EU/EN).
+2. **Decisiones de publicación:** resolver el draft vacío en `internal` (Google Play) y decidir si se publica `v1.2.0` en GitHub Releases.
 
 ## Decisiones tomadas
 
