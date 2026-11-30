@@ -38,7 +38,7 @@ import eus.busdonostia.app.ui.alerts.alertItems
 import eus.busdonostia.app.ui.alerts.pollStops
 import eus.busdonostia.app.ui.alerts.setAlertActive
 import eus.busdonostia.app.ui.alerts.updateAlert
-import eus.busdonostia.app.ui.components.ClockDriftDiagnostic
+import eus.busdonostia.app.domain.ClockDriftDiagnostic
 import eus.busdonostia.app.ui.components.SharedOrigins
 import eus.busdonostia.app.ui.components.recentWalkingMinutesTo
 import eus.busdonostia.app.engine.MonitoringStatus

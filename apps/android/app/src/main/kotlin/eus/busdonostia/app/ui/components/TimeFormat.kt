@@ -3,32 +3,22 @@ package eus.busdonostia.app.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import eus.busdonostia.app.R
-import eus.busdonostia.app.data.live.StopFeeds
+import eus.busdonostia.app.data.system.DBUS_CLOCK_ZONE
+import eus.busdonostia.app.data.system.offsetAtMs
+import eus.busdonostia.app.data.system.resolveClockZone
+import eus.busdonostia.app.domain.clockDriftMinutes
 import eus.busdonostia.app.domain.Arrival
-import eus.busdonostia.app.domain.CLOCK_TIME_24H
 import eus.busdonostia.app.domain.FreshnessConfig
-import eus.busdonostia.app.domain.StopFeed
-import eus.busdonostia.app.domain.StopFeedStatus
 import eus.busdonostia.app.domain.estimatedArrivalAtMs
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
-import kotlin.math.abs
 
 private val HH_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private val DEFAULT_FRESHNESS = FreshnessConfig()
 private const val MINUTES_PER_HOUR = 60
-private const val MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR
-private const val MILLIS_PER_MINUTE = 60_000L
-
-/** Zona horaria por defecto para las horas `HH:mm` publicadas por Dbus. */
-val DBUS_CLOCK_ZONE: ZoneId = ZoneId.of(DEFAULT_FRESHNESS.clockTimeZoneId)
-
-/** Resuelve un ID IANA de zona horaria con fallback seguro a [DBUS_CLOCK_ZONE]. */
-fun resolveClockZone(zoneId: String): ZoneId =
-    runCatching { ZoneId.of(zoneId) }.getOrDefault(DBUS_CLOCK_ZONE)
 
 /** Formatea un epoch en milisegundos como `HH:mm` (24 h) en la zona horaria indicada. */
 fun clockOf(ms: Long, zone: ZoneId = ZoneId.systemDefault()): String =
@@ -84,31 +74,6 @@ fun arrivalMinutesText(minutes: Int): String {
 }
 
 /**
- * Diferencia circular absoluta en minutos entre [clockTime] (`HH:mm` estricto 24 h) y
- * `fetchedAtMs + minutesAtFetch` en [zone] (con cruce de medianoche); null si [clockTime] no es válido.
- */
-fun clockDriftMinutes(
-    clockTime: String?,
-    fetchedAtMs: Long,
-    minutesAtFetch: Int,
-    zone: ZoneId = DBUS_CLOCK_ZONE,
-): Int? {
-    val normalized = clockTime?.trim() ?: return null
-    val match = CLOCK_TIME_24H.matchEntire(normalized) ?: return null
-    val parsedHour = match.groupValues[1].toInt()
-    val parsedMinute = match.groupValues[2].toInt()
-    val parsedMin = parsedHour * MINUTES_PER_HOUR + parsedMinute
-
-    val expectedTime = Instant.ofEpochMilli(fetchedAtMs + maxOf(0, minutesAtFetch) * MILLIS_PER_MINUTE)
-        .atZone(zone)
-        .toLocalTime()
-    val expectedMin = expectedTime.hour * MINUTES_PER_HOUR + expectedTime.minute
-
-    val diff = abs(parsedMin - expectedMin)
-    return minOf(diff, MINUTES_PER_DAY - diff)
-}
-
-/**
  * Valida que [clockTime] sea un `HH:mm` estricto de 24 h y coherente con
  * `fetchedAtMs + minutesAtFetch` dentro de [maxDriftMinutes] (con cruce de medianoche).
  */
@@ -120,7 +85,7 @@ fun validatedClockTime(
     maxDriftMinutes: Int = DEFAULT_FRESHNESS.clockDriftMaxMinutes,
 ): String? {
     val normalized = clockTime?.trim() ?: return null
-    val drift = clockDriftMinutes(normalized, fetchedAtMs, minutesAtFetch, zone) ?: return null
+    val drift = clockDriftMinutes(normalized, fetchedAtMs, minutesAtFetch, zone::offsetAtMs) ?: return null
     return if (drift <= maxOf(0, maxDriftMinutes)) normalized else null
 }
 
@@ -151,58 +116,4 @@ fun displayArrivalClock(
         }
     }
     return clockOf(arrivalMs, zone)
-}
-
-/** Diagnóstico de deriva de reloj detectada entre el móvil y las horas publicadas por Dbus (P2-1). */
-data class ClockDriftDiagnostic(
-    val driftMinutes: Int,
-    val thresholdMinutes: Int,
-    val observedAtMs: Long,
-)
-
-/** Evalúa un [StopFeed] válido y devuelve diagnóstico si todas sus horas válidas exceden el umbral. */
-fun detectClockDrift(
-    feed: StopFeed,
-    freshnessConfig: FreshnessConfig = DEFAULT_FRESHNESS,
-): ClockDriftDiagnostic? {
-    if (feed.status == StopFeedStatus.API_ERROR) return null
-    val dbusZone = resolveClockZone(freshnessConfig.clockTimeZoneId)
-    val threshold = maxOf(0, freshnessConfig.clockDriftMaxMinutes)
-    val drifts = feed.arrivals.mapNotNull { arrival ->
-        clockDriftMinutes(
-            clockTime = arrival.clockTime,
-            fetchedAtMs = arrival.fetchedAtMs,
-            minutesAtFetch = arrival.minutesAtFetch,
-            zone = dbusZone,
-        )
-    }
-    val representativeDrift = drifts.minOrNull() ?: return null
-    return if (representativeDrift > threshold) {
-        ClockDriftDiagnostic(
-            driftMinutes = representativeDrift,
-            thresholdMinutes = threshold,
-            observedAtMs = feed.fetchedAtMs,
-        )
-    } else {
-        null
-    }
-}
-
-/**
- * Detecta deriva de reloj sobre la respuesta válida más reciente con horas `HH:mm` de [feeds].
- * Si el usuario corrige el reloj y refresca una parada, el diagnóstico desaparece.
- */
-fun detectClockDrift(
-    feeds: Map<String, StopFeeds>,
-    freshnessConfig: FreshnessConfig = DEFAULT_FRESHNESS,
-): ClockDriftDiagnostic? {
-    val latestValidWithClock = feeds.values
-        .mapNotNull { it.lastValid }
-        .filter { feed ->
-            feed.status != StopFeedStatus.API_ERROR &&
-                feed.arrivals.any { !it.clockTime.isNullOrBlank() && CLOCK_TIME_24H.matches(it.clockTime.trim()) }
-        }
-        .maxByOrNull { it.fetchedAtMs }
-        ?: return null
-    return detectClockDrift(latestValidWithClock, freshnessConfig)
 }

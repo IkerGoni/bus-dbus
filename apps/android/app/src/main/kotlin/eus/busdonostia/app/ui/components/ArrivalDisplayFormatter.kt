@@ -168,9 +168,9 @@ fun walkingDistanceText(
 fun ArrivalEtaCell(
     row: ArrivalRow,
     next: ArrivalRow?,
+    modifier: Modifier = Modifier,
     frozenAtMs: Long? = null,
     walkMinutes: Int? = null,
-    modifier: Modifier = Modifier,
     freshnessConfig: FreshnessConfig = FreshnessConfig(),
     displayConfig: ArrivalDisplayConfig = ArrivalDisplayConfig(),
 ) {

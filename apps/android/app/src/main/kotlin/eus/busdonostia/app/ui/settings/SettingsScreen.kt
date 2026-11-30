@@ -64,7 +64,7 @@ import eus.busdonostia.app.domain.Catalog
 import eus.busdonostia.app.ui.components.TransitSegmentedControl
 import eus.busdonostia.app.ui.components.BorderedCard
 import eus.busdonostia.app.ui.ScreenChrome
-import eus.busdonostia.app.ui.components.ClockDriftDiagnostic
+import eus.busdonostia.app.domain.ClockDriftDiagnostic
 import eus.busdonostia.app.ui.components.InfoBanner
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SectionLabel

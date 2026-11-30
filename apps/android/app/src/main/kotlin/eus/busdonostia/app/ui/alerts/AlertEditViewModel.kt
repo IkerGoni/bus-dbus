@@ -40,6 +40,8 @@ import eus.busdonostia.app.domain.usableArrivals
 import eus.busdonostia.app.domain.validateDraft
 import eus.busdonostia.app.domain.withMode
 import eus.busdonostia.app.ui.components.ArrivalDisplayFormatter
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -500,57 +502,59 @@ class AlertEditViewModel(
                 val nowMs = container.ticker.currentTimeMs()
                 val db = container.database
                 val dao = db.alerts()
-                val plan = db.withTransaction {
-                    val conflict = dao.findByStopAndLine(
-                        checkNotNull(draft.stopId),
-                        normalizeLine(checkNotNull(draft.lineId)),
-                    )?.toDomain()
-                    val result = planSave(
-                        draft = draft,
-                        editingId = snapshot.editingId,
-                        conflict = conflict,
-                        confirmed = confirmed,
-                        newId = UUID.randomUUID().toString(),
-                        nowMs = nowMs,
-                        config = alertsCfg,
-                    )
-                    if (result is SavePlan.Write) {
-                        val (matchedArrival, _) = resolveAlertTargetArrival(
+                withContext(NonCancellable) {
+                    val plan = db.withTransaction {
+                        val conflict = dao.findByStopAndLine(
+                            checkNotNull(draft.stopId),
+                            normalizeLine(checkNotNull(draft.lineId)),
+                        )?.toDomain()
+                        val result = planSave(
                             draft = draft,
-                            entry = draft.stopId?.let { container.live.feeds.value[it] },
-                            requestTarget = requestTarget,
-                            requestStopId = requestStopId,
-                            earliestArrivalAtMs = snapshot.earliestArrivalAtMs,
-                            nowMs = nowMs,
-                            freshnessConfig = freshnessCfg,
-                        )
-                        val previewAtSave = computeAlertTriggerPreview(
-                            arrival = matchedArrival,
-                            minutesAhead = result.rule.minutesAhead,
+                            editingId = snapshot.editingId,
+                            conflict = conflict,
+                            confirmed = confirmed,
+                            newId = UUID.randomUUID().toString(),
                             nowMs = nowMs,
                             config = alertsCfg,
                         )
-                        // El motor puede consumir la regla en cuanto Room publique el commit.
-                        val previous = container.settings.setExpectedImmediateAlert(
-                            alertId = result.rule.id,
-                            expectedImmediate = previewAtSave is AlertTriggerPreview.ImmediateOnSave,
-                        )
-                        rollbackMarker = {
-                            container.settings.setExpectedImmediateAlert(result.rule.id, previous)
+                        if (result is SavePlan.Write) {
+                            val (matchedArrival, _) = resolveAlertTargetArrival(
+                                draft = draft,
+                                entry = draft.stopId?.let { container.live.feeds.value[it] },
+                                requestTarget = requestTarget,
+                                requestStopId = requestStopId,
+                                earliestArrivalAtMs = snapshot.earliestArrivalAtMs,
+                                nowMs = nowMs,
+                                freshnessConfig = freshnessCfg,
+                            )
+                            val previewAtSave = computeAlertTriggerPreview(
+                                arrival = matchedArrival,
+                                minutesAhead = result.rule.minutesAhead,
+                                nowMs = nowMs,
+                                config = alertsCfg,
+                            )
+                            // El motor puede consumir la regla en cuanto Room publique el commit.
+                            val previous = container.settings.setExpectedImmediateAlert(
+                                alertId = result.rule.id,
+                                expectedImmediate = previewAtSave is AlertTriggerPreview.ImmediateOnSave,
+                            )
+                            rollbackMarker = {
+                                container.settings.setExpectedImmediateAlert(result.rule.id, previous)
+                            }
+                            result.deleteId?.let { dao.delete(it) }
+                            val entity = result.rule.copy(earliestArrivalAtMs = snapshot.earliestArrivalAtMs).toEntity()
+                            if (result.insert) dao.insert(entity) else dao.update(entity)
                         }
-                        result.deleteId?.let { dao.delete(it) }
-                        val entity = result.rule.copy(earliestArrivalAtMs = snapshot.earliestArrivalAtMs).toEntity()
-                        if (result.insert) dao.insert(entity) else dao.update(entity)
+                        result
                     }
-                    result
-                }
-                rollbackMarker = null
-                when (plan) {
-                    is SavePlan.NeedsConfirmation ->
-                        form.update { it.copy(conflict = ConflictInfo(plan.existing.lineId, plan.existing.stopName)) }
-                    is SavePlan.Write -> {
-                        plan.deleteId?.let(container.settings::clearExpectedImmediateAlert)
-                        form.update { it.copy(saved = true) }
+                    rollbackMarker = null
+                    when (plan) {
+                        is SavePlan.NeedsConfirmation ->
+                            form.update { it.copy(conflict = ConflictInfo(plan.existing.lineId, plan.existing.stopName)) }
+                        is SavePlan.Write -> {
+                            plan.deleteId?.let(container.settings::clearExpectedImmediateAlert)
+                            form.update { it.copy(saved = true) }
+                        }
                     }
                 }
             } catch (_: SQLiteException) {

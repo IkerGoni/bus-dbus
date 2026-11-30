@@ -2,6 +2,7 @@ package eus.busdonostia.app.ui.alerts
 
 import android.Manifest
 import android.content.res.Configuration
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -37,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -131,6 +133,10 @@ private class AlertEditorStore : ViewModel() {
         store.clear()
     }
 
+    fun close(request: AlertEditorRequest) {
+        if (currentRequest == request) dismiss()
+    }
+
     override fun onCleared() = dismiss()
 }
 
@@ -153,13 +159,16 @@ fun AlertEditorSheet(
             override val viewModelStore = editor.open(request)
         }
     }
+    val activity = LocalActivity.current
+    DisposableEffect(owner, activity) {
+        onDispose {
+            if (activity?.isChangingConfigurations != true) editor.close(request)
+        }
+    }
     CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
         AlertEditorSheetHost(
             request = request,
-            onDismiss = {
-                editor.dismiss()
-                onDismiss()
-            },
+            onDismiss = onDismiss,
             onDeleted = onDeleted,
         )
     }
@@ -234,6 +243,7 @@ private fun AlertEditorSheetHost(
 @Composable
 internal fun AlertEditorSheetContent(
     state: AlertEditUiState,
+    modifier: Modifier = Modifier,
     modeChannelNotice: BlockedChannelNotice = BlockedChannelNotice.NONE,
     onOpenChannelSettings: () -> Unit = {},
     onOpenStopPicker: () -> Unit = {},
@@ -247,7 +257,6 @@ internal fun AlertEditorSheetContent(
     onDelete: () -> Unit = {},
     onConfirmConflict: () -> Unit = {},
     onDismissConflict: () -> Unit = {},
-    modifier: Modifier = Modifier,
 ) {
     when {
         state.loading -> Column(

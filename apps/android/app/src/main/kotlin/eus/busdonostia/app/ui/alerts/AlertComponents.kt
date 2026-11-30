@@ -3,9 +3,7 @@ package eus.busdonostia.app.ui.alerts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -24,13 +22,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.AlertDetail
@@ -92,7 +94,7 @@ fun SettingsActionIcon(
  * - Sin franja lateral de color.
  * - Izquierda: badge + destino/parada + antelación (o en Inicio, hora del próximo aviso destacada
  *   y bus como dato secundario).
- * - Derecha: ETA (si existe) + Switch.
+ * - Interruptor a la derecha. La ETA comparte fila con el destino cuando cabe.
  * - Tocar la tarjeta abre la hoja en `Edit`; tocar el nombre de la parada abre su detalle cuando
  *   se pasa [onOpenStop].
  */
@@ -135,63 +137,54 @@ fun AlertSummaryCard(
         null
     }
 
+    val title = when {
+        !highlightNextAlert -> destination
+        triggerPreview is AlertTriggerPreview.Scheduled -> stringResource(
+            R.string.alert_next_in_clock, triggerPreview.waitMinutes, clockOf(triggerPreview.triggerAtMs),
+        )
+        triggerPreview is AlertTriggerPreview.ImmediateOnSave -> stringResource(R.string.alert_next_now)
+        else -> destination
+    }
+    val remaining = when (triggerPreview) {
+        is AlertTriggerPreview.Scheduled -> triggerPreview.remainingMin
+        is AlertTriggerPreview.ImmediateOnSave -> triggerPreview.remainingMin
+        AlertTriggerPreview.NoEta -> null
+    }
+    val bus = if (highlightNextAlert && remaining != null) {
+        val eta = stringResource(R.string.alert_next_bus_eta, arrivalMinutesText(remaining))
+        "$destination · $eta"
+    } else null
+    val titleStyle = if (highlightNextAlert) MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
+        else MaterialTheme.typography.titleMedium
+    val busStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+    val measurer = rememberTextMeasurer()
+    val wordWidth = remember(measurer, title, titleStyle, bus, busStyle) {
+        fun longestWord(text: String, style: TextStyle): Int = text.split(TitleSeparators).maxOf { word ->
+            measurer.measure(word, style = style, softWrap = false).size.width
+        }
+        maxOf(longestWord(title, titleStyle), bus?.let { longestWord(it, busStyle) } ?: 0)
+    }
+
     BorderedCard(
         modifier = modifier,
         onClick = onEdit,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(DesignTokens.spacingLg),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
-        ) {
-            LineBadge(
-                lineId = rule.lineId,
-                size = DesignTokens.lineBadgeMinWidth,
-                modifier = badgeModifier,
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
-            ) {
-                if (highlightNextAlert) {
-                    val headline = when (triggerPreview) {
-                        is AlertTriggerPreview.Scheduled -> stringResource(
-                            R.string.alert_next_in_clock,
-                            triggerPreview.waitMinutes,
-                            clockOf(triggerPreview.triggerAtMs),
-                        )
-                        is AlertTriggerPreview.ImmediateOnSave -> stringResource(R.string.alert_next_now)
-                        AlertTriggerPreview.NoEta -> destination
-                    }
-                    AlertCardTitle(
-                        text = headline,
-                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    val remaining = when (triggerPreview) {
-                        is AlertTriggerPreview.Scheduled -> triggerPreview.remainingMin
-                        is AlertTriggerPreview.ImmediateOnSave -> triggerPreview.remainingMin
-                        AlertTriggerPreview.NoEta -> null
-                    }
-                    if (remaining != null) {
-                        val busText = stringResource(R.string.alert_next_bus_eta, arrivalMinutesText(remaining))
-                        AlertCardTitle(
-                            text = "$destination · $busText",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            tag = "alert-card-bus",
-                        )
-                    }
-                } else {
-                    AlertCardTitle(
-                        text = destination,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+        AlertCardLayout(
+            wordWidth = wordWidth,
+            badge = {
+                LineBadge(
+                    lineId = rule.lineId,
+                    size = DesignTokens.lineBadgeMinWidth,
+                    modifier = badgeModifier,
+                )
+            },
+            title = {
+                AlertCardTitle(title, titleStyle, MaterialTheme.colorScheme.onSurface)
+                if (bus != null) {
+                    AlertCardTitle(bus, busStyle, MaterialTheme.colorScheme.onSurfaceVariant, tag = "alert-card-bus")
                 }
-
+            },
+            details = {
                 if (onOpenStop != null) {
                     Box(
                         modifier = Modifier
@@ -248,25 +241,14 @@ fun AlertSummaryCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
-            ) {
-                if (etaRow != null) {
-                    ArrivalEtaCell(
-                        row = etaRow,
-                        next = null,
-                        freshnessConfig = freshnessConfig,
-                        displayConfig = arrivalDisplayConfig,
-                    )
-                }
+            },
+            controls = {
                 Switch(
                     checked = rule.active && item.detail != AlertDetail.EXPIRED,
                     onCheckedChange = onActiveChange,
                     modifier = Modifier
                         .heightIn(min = DesignTokens.touchTargetMin)
+                        .testTag("alert-card-switch")
                         .semantics { contentDescription = switchLabel },
                 )
                 if (notMonitored) {
@@ -278,12 +260,86 @@ fun AlertSummaryCard(
                         Text(stringResource(R.string.alert_resume))
                     }
                 }
-            }
+            },
+            eta = {
+                if (etaRow != null) {
+                    ArrivalEtaCell(
+                        row = etaRow,
+                        next = null,
+                        modifier = Modifier.testTag("alert-card-eta"),
+                        freshnessConfig = freshnessConfig,
+                        displayConfig = arrivalDisplayConfig,
+                    )
+                }
+            },
+        )
+    }
+}
+
+private val TitleSeparators = Regex("[\\s–/-]+")
+
+/** Mide los controles reales antes de asignar ancho al texto, sin estado entre medidas. */
+@Composable
+private fun AlertCardLayout(
+    wordWidth: Int,
+    badge: @Composable () -> Unit,
+    title: @Composable () -> Unit,
+    details: @Composable () -> Unit,
+    controls: @Composable () -> Unit,
+    eta: @Composable () -> Unit,
+) {
+    val spacing = Arrangement.spacedBy(DesignTokens.spacingXs)
+    Layout(
+        modifier = Modifier.fillMaxWidth().padding(DesignTokens.spacingLg),
+        content = {
+            Box { badge() }
+            Column(verticalArrangement = spacing) { title() }
+            Column(verticalArrangement = spacing) { details() }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = spacing) { controls() }
+            eta()
+        },
+    ) { children, constraints ->
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val horizontalGap = DesignTokens.spacingMd.roundToPx()
+        val verticalGap = DesignTokens.spacingXs.roundToPx()
+        val (badgeSlot, titleSlot, detailsSlot, controlsSlot) = children
+        val badgeBox = badgeSlot.measure(loose)
+        val controlsBox = controlsSlot.measure(loose)
+        val etaBox = children.getOrNull(4)?.measure(loose)
+        val centerX = badgeBox.width + horizontalGap
+        fun centerWidth(endWidth: Int) = (width - centerX - horizontalGap - endWidth).coerceAtLeast(0)
+
+        val normalWidth = centerWidth(controlsBox.width)
+        val fullTitle = wordWidth > normalWidth
+        val endWidthWithEta = maxOf(controlsBox.width, etaBox?.width ?: 0)
+        val etaAtEnd = etaBox != null && titleSlot.maxIntrinsicWidth(Constraints.Infinity) <= centerWidth(endWidthWithEta)
+        val middleWidth = if (etaAtEnd) centerWidth(endWidthWithEta) else normalWidth
+        val titleBox = titleSlot.measure(loose.copy(maxWidth = if (fullTitle) width else middleWidth))
+        val detailsBox = detailsSlot.measure(loose.copy(maxWidth = middleWidth))
+
+        val headerHeight = if (fullTitle) titleBox.height + verticalGap else 0
+        val titleInRow = if (fullTitle) 0 else titleBox.height + verticalGap
+        val etaAboveSwitch = if (etaAtEnd) checkNotNull(etaBox).height + verticalGap else 0
+        val centerHeight = titleInRow + detailsBox.height
+        val endHeight = etaAboveSwitch + controlsBox.height
+        val rowHeight = maxOf(badgeBox.height, centerHeight, endHeight)
+        val rowBottom = headerHeight + rowHeight
+        val etaBelow = etaBox != null && !etaAtEnd
+        val height = rowBottom + if (etaBelow) verticalGap + checkNotNull(etaBox).height else 0
+
+        layout(width, height) {
+            val centerY = headerHeight + (rowHeight - centerHeight) / 2
+            val endY = headerHeight + (rowHeight - endHeight) / 2
+            badgeBox.placeRelative(0, headerHeight + (rowHeight - badgeBox.height) / 2)
+            if (fullTitle) titleBox.placeRelative(0, 0) else titleBox.placeRelative(centerX, centerY)
+            detailsBox.placeRelative(centerX, centerY + titleInRow)
+            controlsBox.placeRelative(width - controlsBox.width, endY + etaAboveSwitch)
+            etaBox?.placeRelative(width - etaBox.width, if (etaAtEnd) endY else rowBottom + verticalGap)
         }
     }
 }
 
-/** Da prioridad a palabras completas incluso si una sola palabra supera el ancho de la columna. */
 @Composable
 private fun AlertCardTitle(
     text: String,
@@ -291,29 +347,17 @@ private fun AlertCardTitle(
     color: Color,
     tag: String = "alert-card-title",
 ) {
-    val breakableText = remember(text) {
-        text.replace("-", "-\u200B").replace("–", "–\u200B")
+    val visualText = remember(text) {
+        text.replace("-", "-\u200B").replace("–", "–\u200B").replace("/", "/\u200B")
     }
-    BoxWithConstraints {
-        val measurer = rememberTextMeasurer()
-        val longestWord = remember(breakableText, measurer, style) {
-            breakableText.split(Regex("[\\s\u200B]+")).maxOf { word ->
-                measurer.measure(word, style = style, softWrap = false).size.width
-            }
-        }
-        val width = constraints.maxWidth
-        val fittedStyle = if (width in 1 until longestWord) {
-            style.copy(fontSize = style.fontSize * (width.toFloat() / longestWord))
-        } else {
-            style
-        }
-        Text(
-            text = breakableText,
-            style = fittedStyle,
-            color = color,
-            modifier = Modifier.testTag(tag),
-        )
-    }
+    Text(
+        text = visualText,
+        style = style,
+        color = color,
+        modifier = Modifier.fillMaxWidth().testTag(tag).semantics {
+            this.text = AnnotatedString(text)
+        },
+    )
 }
 
 /** Sin servicio, error o datos viejos de la parada de un aviso activo; null si no hay nada que decir. */

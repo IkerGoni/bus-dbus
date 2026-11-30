@@ -1,6 +1,9 @@
 package eus.busdonostia.app.ui.components
 
-import eus.busdonostia.app.data.live.StopFeeds
+import eus.busdonostia.app.data.system.DBUS_CLOCK_ZONE
+import eus.busdonostia.app.data.system.offsetAtMs
+import eus.busdonostia.app.data.system.resolveClockZone
+import eus.busdonostia.app.domain.detectClockDrift
 import eus.busdonostia.app.domain.Arrival
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.FreshnessConfig
@@ -98,7 +101,8 @@ class TimeFormatTest {
             notice = null,
             fetchedAtMs = fetchedAtMs,
         )
-        val drift = detectClockDrift(mapOf("1" to StopFeeds(driftedFeed, driftedFeed)), cfg)
+        val zone = ZoneId.of(cfg.clockTimeZoneId)
+        val drift = detectClockDrift(listOf(driftedFeed), cfg, zone::offsetAtMs)
         assertNotNull(drift)
         assertEquals(360, drift!!.driftMinutes)
         assertEquals(5, drift.thresholdMinutes)
@@ -113,11 +117,9 @@ class TimeFormatTest {
         )
         assertNull(
             detectClockDrift(
-                mapOf(
-                    "1" to StopFeeds(driftedFeed, driftedFeed),
-                    "2" to StopFeeds(coherentFeed, coherentFeed),
-                ),
+                listOf(driftedFeed, coherentFeed),
                 cfg,
+                zone::offsetAtMs,
             ),
         )
     }

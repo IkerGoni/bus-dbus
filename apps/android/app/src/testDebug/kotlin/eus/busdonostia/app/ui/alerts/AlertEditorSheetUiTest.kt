@@ -1,21 +1,29 @@
 package eus.busdonostia.app.ui.alerts
 
+import android.app.Activity
 import android.content.Context
+import androidx.activity.compose.LocalActivity
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -31,10 +39,12 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import eus.busdonostia.app.TestData
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.AlertDetail
 import eus.busdonostia.app.domain.AlertDraft
@@ -49,7 +59,7 @@ import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.ComputedAlertStatus
 import eus.busdonostia.app.domain.DegradedReason
-import eus.busdonostia.app.ui.components.ClockDriftDiagnostic
+import eus.busdonostia.app.domain.ClockDriftDiagnostic
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.components.clockOf
 import eus.busdonostia.app.ui.home.HomeContent
@@ -359,12 +369,18 @@ class AlertEditorSheetUiTest {
     @Test
     fun restauraLaHojaAbiertaYElBorradorDelBuscador() {
         val restoration = StateRestorationTester(compose)
+        val recreatingActivity = object : Activity() {
+            override fun isChangingConfigurations() = true
+        }
         restoration.setContent {
             var request by rememberSaveable(stateSaver = AlertEditorRequestSaver) {
                 mutableStateOf<AlertEditorRequest?>(null)
             }
             BusDonostiaTheme {
-                CompositionLocalProvider(LocalReducedMotion provides true) {
+                CompositionLocalProvider(
+                    LocalReducedMotion provides true,
+                    LocalActivity provides recreatingActivity,
+                ) {
                     androidx.compose.material3.Button(onClick = { request = AlertEditorRequest.New() }) {
                         androidx.compose.material3.Text(context.getString(R.string.alerts_new))
                     }
@@ -380,45 +396,64 @@ class AlertEditorSheetUiTest {
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun tarjetasDeInicioYMisAvisosMantienenPalabrasEnteras() {
-        data class Scenario(
-            val language: String,
-            val fontScale: Float,
-            val width: Int,
-            val home: Boolean,
-            val eta: Boolean,
-        )
-
-        val scenarios = listOf("es", "eu", "en").flatMap { language ->
-            listOf(1f, 1.3f).flatMap { fontScale ->
-                listOf(320, 360).flatMap { width ->
-                    listOf(false, true).flatMap { home ->
-                        listOf(false, true).map { eta -> Scenario(language, fontScale, width, home, eta) }
-                    }
+    fun salirSinDismissDescartaElBorradorAlReabrirLaMismaPeticion() {
+        val request = AlertEditorRequest.New()
+        val visible = mutableStateOf(true)
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    if (visible.value) AlertEditorSheet(request, onDismiss = {})
                 }
             }
         }
-        val scenario = mutableStateOf(scenarios.first())
-        val now = 1_700_000_000_000L
-        val arrival = Arrival("28", "32", "Loiola–Martutene", 12, null, ArrivalSource.LIVE, now, null)
-        val rule = AlertRule("a1", "1", "Boulevard 9", "28", arrival.destination, 5, true, now)
-        compose.setContent {
-            val case = scenario.value
-            val baseDensity = LocalDensity.current.density
-            val resources = remember(case) {
-                val config = Configuration(context.resources.configuration)
-                config.setLocale(Locale.forLanguageTag(case.language))
-                config.fontScale = case.fontScale
-                context.createConfigurationContext(config)
-            }
-            CompositionLocalProvider(
-                LocalContext provides resources,
-                LocalConfiguration provides resources.resources.configuration,
-                LocalDensity provides Density(baseDensity, case.fontScale),
-            ) {
-                BusDonostiaTheme {
-                    Box(Modifier.requiredWidth(case.width.dp).padding(horizontal = DesignTokens.spacingLg)) {
+        compose.onNode(hasSetTextAction()).performTextInput("Boulevard")
+        compose.runOnIdle { visible.value = false }
+        compose.onNodeWithTag("alert-editor-sheet").assertDoesNotExist()
+        compose.runOnIdle { visible.value = true }
+        compose.onNodeWithTag("alert-editor-sheet").assertExists()
+        compose.onNodeWithText("Boulevard", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    private data class CardScenario(
+        val language: String,
+        val fontScale: Float,
+        val width: Int,
+        val home: Boolean = false,
+        val eta: Boolean = false,
+    ) {
+        val inContractMatrix get() = width in listOf(320, 360) && fontScale in listOf(1f, 1.3f)
+    }
+
+    private val cardTime = 1_700_000_000_000L
+
+    private fun localizedContext(case: CardScenario): Context {
+        val config = Configuration(context.resources.configuration)
+        config.setLocale(Locale.forLanguageTag(case.language))
+        config.fontScale = case.fontScale
+        return context.createConfigurationContext(config)
+    }
+
+    @Composable
+    private fun CatalogCards(
+        case: CardScenario,
+        destinations: List<String>,
+        onMeasurer: (TextMeasurer) -> Unit = {},
+    ) {
+        val resources = remember(case) { localizedContext(case) }
+        val density = LocalDensity.current.density
+        CompositionLocalProvider(
+            LocalContext provides resources,
+            LocalConfiguration provides resources.resources.configuration,
+            LocalDensity provides Density(density, case.fontScale),
+        ) {
+            BusDonostiaTheme {
+                val measurer = rememberTextMeasurer()
+                SideEffect { onMeasurer(measurer) }
+                Box(Modifier.requiredWidth(case.width.dp).padding(horizontal = DesignTokens.spacingLg)) {
+                    // Cada tarjeta recibe las mismas restricciones que en la lista de producción.
+                    for (destination in destinations) {
+                        val arrival = Arrival("28", "32", destination, 12, null, ArrivalSource.LIVE, cardTime, null)
+                        val rule = AlertRule("a1", "1", "Boulevard 9", "28", destination, 5, true, cardTime)
                         AlertSummaryCard(
                             item = AlertItem(
                                 rule, ComputedAlertStatus.ACTIVE, AlertDetail.NONE,
@@ -427,36 +462,159 @@ class AlertEditorSheetUiTest {
                             stopView = null,
                             onEdit = {},
                             onActiveChange = {},
+                            badgeModifier = Modifier.testTag("catalog-badge"),
+                            onOpenStop = if (case.home) ({}) else null,
                             highlightNextAlert = case.home,
-                            triggerPreview = if (case.eta) AlertTriggerPreview.Scheduled(now, 7, 12)
+                            triggerPreview = if (case.eta) AlertTriggerPreview.Scheduled(cardTime, 7, 12)
                             else AlertTriggerPreview.NoEta,
                         )
                     }
                 }
             }
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun boulevardUsaElAnchoCompletoA280ConFuenteGrande() {
+        compose.setContent { CatalogCards(CardScenario("es", 1.5f, 280), listOf("Boulevard")) }
+        val title = compose.onNodeWithTag("alert-card-title", useUnmergedTree = true)
+        val badge = compose.onNodeWithTag("catalog-badge", useUnmergedTree = true).fetchSemanticsNode()
+        val bounds = title.fetchSemanticsNode().boundsInRoot
+        assertEquals(badge.boundsInRoot.left, bounds.left)
+        assertTrue(bounds.bottom <= badge.boundsInRoot.top)
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            val results = mutableListOf<TextLayoutResult>()
+            it(results)
+            assertEquals(1, results.single().lineCount)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun elDestinoCortoConservaSuColumnaEntreLaLineaYElInterruptor() {
+        compose.setContent { CatalogCards(CardScenario("es", 1.5f, 280), listOf("Altza")) }
+        val title = compose.onNodeWithTag("alert-card-title", true).fetchSemanticsNode().boundsInRoot
+        val badge = compose.onNodeWithTag("catalog-badge", true).fetchSemanticsNode().boundsInRoot
+        val toggle = compose.onNodeWithTag("alert-card-switch", true).fetchSemanticsNode().boundsInRoot
+        assertTrue(badge.right <= title.left && title.right <= toggle.left)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun tarjetasDeInicioYMisAvisosMantienenPalabrasEnteras() {
+        val scenarios = listOf("es", "eu", "en").flatMap { language ->
+            listOf(280, 320, 360).flatMap { width ->
+                listOf(1f, 1.3f, 1.5f, 2f).flatMap { fontScale ->
+                    listOf(false, true).flatMap { home ->
+                        listOf(false, true).map { eta -> CardScenario(language, fontScale, width, home, eta) }
+                    }
+                }
+            }
+        }
+        val scenario = mutableStateOf(scenarios.first())
+        lateinit var measurer: TextMeasurer
+        val destinations = TestData.catalog.itineraries.map { it.destination }.distinct()
+        assertTrue(destinations.isNotEmpty())
+        compose.setContent { CatalogCards(scenario.value, destinations) { measurer = it } }
+
+        val fullWidthDestinations = mutableSetOf<String>()
+        var contractLayouts = 0
+        var measuredLayouts = 0
         for (case in scenarios) {
             compose.runOnIdle { scenario.value = case }
             val tags = if (case.home && case.eta) listOf("alert-card-title", "alert-card-bus")
             else listOf("alert-card-title")
+            val switches = compose.onAllNodesWithTag("alert-card-switch", useUnmergedTree = true).fetchSemanticsNodes()
+            val etas = compose.onAllNodesWithTag("alert-card-eta", useUnmergedTree = true).fetchSemanticsNodes()
+            assertEquals(destinations.size, switches.size)
+            assertEquals(if (!case.home && case.eta) destinations.size else 0, etas.size)
+            val badges = compose.onAllNodesWithTag("catalog-badge", true).fetchSemanticsNodes()
+            assertEquals(destinations.size, badges.size)
+            val local = localizedContext(case)
             for (tag in tags) {
-                val layouts = mutableListOf<TextLayoutResult>()
-                compose.onNodeWithTag(tag, useUnmergedTree = true)
-                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                val result = layouts.single()
-                val text = result.layoutInput.text.text
-                for (line in 0 until result.lineCount - 1) {
-                    val end = result.getLineEnd(line)
-                    assertTrue(
-                        "$case: corte en ${text.take(end)} | ${text.drop(end)}",
-                        !text[end - 1].isLetterOrDigit() || !text[end].isLetterOrDigit(),
+                val nodes = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
+                assertEquals(destinations.size, nodes.size)
+                for ((index, node) in nodes.withIndex()) {
+                    val bounds = node.boundsInRoot
+                    val badge = badges[index].boundsInRoot
+                    val toggle = switches[index].boundsInRoot
+                    val fullWidth = bounds.left == badge.left
+                    if (fullWidth) {
+                        assertTrue("$case: título solapa los controles", bounds.bottom <= minOf(badge.top, toggle.top))
+                        if (case.inContractMatrix) fullWidthDestinations += destinations[index]
+                    } else {
+                        assertTrue("$case: título fuera de columna", badge.right <= bounds.left && bounds.right <= toggle.left)
+                    }
+                    val eta = etas.getOrNull(index)?.boundsInRoot
+                    if (eta != null) {
+                        assertTrue("$case: ETA sin espacio", eta.width > 0f && eta.height > 0f)
+                        assertTrue("$case: título solapa la ETA", bounds.right <= eta.left || bounds.bottom <= eta.top)
+                    }
+                    assertEquals(
+                        local.getString(R.string.alert_active_switch_for, "Boulevard 9", "28", destinations[index]),
+                        switches[index].config[SemanticsProperties.ContentDescription].single(),
                     )
                 }
-                val lastLine = result.lineCount - 1
-                assertEquals("$case: texto truncado: $text", text.length, result.getLineEnd(lastLine))
-                assertTrue("$case: elipsis en $text", (0..lastLine).none(result::isLineEllipsized))
+                val layouts = compose.runOnIdle {
+                    nodes.map { node ->
+                        val results = mutableListOf<TextLayoutResult>()
+                        checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action)(results)
+                        val result = results.single()
+                        assertEquals(
+                            result.layoutInput.text.text.replace("\u200B", ""),
+                            node.config[SemanticsProperties.Text].single().text,
+                        )
+                        result
+                    }
+                }
+                val expectedFontSize = if (tag == "alert-card-bus") 12 else 16
+                for ((result, destination) in layouts.zip(destinations)) {
+                    measuredLayouts++
+                    if (case.inContractMatrix) contractLayouts++
+                    val text = result.layoutInput.text.text
+                    assertEquals("$case: $text", expectedFontSize.toFloat(), result.layoutInput.style.fontSize.value)
+                    assertEquals(case.fontScale, result.layoutInput.density.fontScale)
+                    val spokenText = text.replace("\u200B", "")
+                    val expected = when {
+                        tag == "alert-card-bus" -> {
+                            val bus = local.getString(R.string.alert_next_bus_eta, local.getString(R.string.minutes_short, 12))
+                            "$destination · $bus"
+                        }
+                        case.home && case.eta -> local.getString(R.string.alert_next_in_clock, 7, clockOf(cardTime))
+                        else -> destination
+                    }
+                    assertEquals(expected, spokenText)
+                    assertTrue(
+                        "$case: texto desbordado: $text, tamaño=${result.size}, límites=${result.layoutInput.constraints}, " +
+                            "párrafo=${result.multiParagraph.width}×${result.multiParagraph.height}",
+                        !result.hasVisualOverflow,
+                    )
+                    fun separator(char: Char) = char.isWhitespace() || char in "-–/\u200B"
+                    for (line in 0 until result.lineCount - 1) {
+                        val end = result.getLineEnd(line)
+                        if (separator(text[end - 1]) || separator(text[end])) continue
+                        val word = text.take(end).takeLastWhile { !separator(it) } +
+                            text.drop(end).takeWhile { !separator(it) }
+                        val wordWidth = measurer.measure(word, style = result.layoutInput.style, softWrap = false).size.width
+                        val cardContentWidth = with(result.layoutInput.density) {
+                            (case.width.dp - DesignTokens.spacingLg * 4).roundToPx()
+                        }
+                        assertTrue(
+                            "$case: palabra $word ($wordWidth px, ancho completo $cardContentWidth px), corte en ${text.take(end)} | ${text.drop(end)}",
+                            !case.inContractMatrix && wordWidth > cardContentWidth,
+                        )
+                    }
+                    val lastLine = result.lineCount - 1
+                    assertEquals("$case: texto truncado: $text", text.length, result.getLineEnd(lastLine))
+                    assertTrue("$case: elipsis en $text", (0..lastLine).none(result::isLineEllipsized))
+                }
             }
         }
+        println(
+            "${destinations.size} destinos, $measuredLayouts layouts, $contractLayouts en la matriz del contrato, " +
+                "${fullWidthDestinations.size} destinos en fila completa en esa matriz",
+        )
     }
 
     @Test

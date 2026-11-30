@@ -14,6 +14,8 @@ import eus.busdonostia.app.data.live.LiveRepository
 import eus.busdonostia.app.data.location.LocationProvider
 import eus.busdonostia.app.data.settings.SettingsStore
 import eus.busdonostia.app.data.settings.currentAppLanguage
+import eus.busdonostia.app.data.system.offsetAtMs
+import eus.busdonostia.app.data.system.resolveClockZone
 import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.Catalog
 import eus.busdonostia.app.domain.CatalogIndex
@@ -22,8 +24,8 @@ import eus.busdonostia.app.domain.Ticker
 import eus.busdonostia.app.engine.MonitoringStarter
 import eus.busdonostia.app.engine.MonitoringStore
 import eus.busdonostia.app.engine.createNotificationChannels
-import eus.busdonostia.app.ui.components.ClockDriftDiagnostic
-import eus.busdonostia.app.ui.components.detectClockDrift
+import eus.busdonostia.app.domain.ClockDriftDiagnostic
+import eus.busdonostia.app.domain.detectClockDrift
 import eus.busdonostia.app.ui.theme.LineColorRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -125,7 +127,8 @@ class AppContainer internal constructor(
         live.feeds,
         configRepository.freshnessConfig,
     ) { feeds, freshness ->
-        detectClockDrift(feeds, freshness)
+        val zone = resolveClockZone(freshness.clockTimeZoneId)
+        detectClockDrift(feeds.values.mapNotNull { it.lastValid }, freshness, zone::offsetAtMs)
     }.distinctUntilChanged().stateIn(appScope, SharingStarted.Eagerly, null)
 
     val ticker = Ticker(
