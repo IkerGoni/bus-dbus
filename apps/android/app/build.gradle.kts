@@ -101,6 +101,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
         val spacing = section(style, "spacingDp")
         val radius = section(style, "cornerRadiusDp")
         val comps = section(style, "componentsDp")
+        val typography = section(style, "typographySp")
         val alpha = section(style, "alpha")
 
         // Validación defensiva: el build falla con el nombre exacto de la clave, no con un NPE opaco.
@@ -158,6 +159,10 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
             "floatingDockHeight", "bottomDockClearance", "accentRailWidth", "illustrationSize",
             "timelineColumnWidth", "timelineStroke",
         )
+        requireKeys(
+            typography, "style.typographySp",
+            "lineBadgeLarge", "lineBadgeRegular", "lineBadgeCompact",
+        )
         requireKeys(alpha, "style.alpha", "headerWashAlpha")
 
         val maxBlockingMs = intVal(motion, "maxBlockingDurationMs")
@@ -179,7 +184,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     if ((path.endsWith("Alpha") || path.endsWith("Fraction") || path.startsWith("style.layout.")) && (number < 0f || number > 1f)) {
                         fail("'$path' debe estar en [0,1]")
                     }
-                    if ((path.endsWith("Scale") || path.endsWith("ScaleFactor") || path.endsWith("Multiplier")) && number <= 0f) {
+                    if ((path.endsWith("Scale") || path.endsWith("ScaleFactor") || path.endsWith("Multiplier") || path.startsWith("style.typographySp.")) && number <= 0f) {
                         fail("'$path' debe ser > 0")
                     }
                 }
@@ -420,7 +425,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
             package eus.busdonostia.app.ui.theme
 
             import androidx.compose.ui.unit.Dp
+            import androidx.compose.ui.unit.TextUnit
             import androidx.compose.ui.unit.dp
+            import androidx.compose.ui.unit.sp
 
             object DesignTokens {
                 const val chromeHeaderTrailingAlpha = ${floatLiteral(opacity, "chromeHeaderTrailingAlpha")}
@@ -481,6 +488,12 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val TIMELINE_STROKE = ${intVal(comps, "timelineStroke")}.dp
                 }
 
+                object Typography {
+                    val LINE_BADGE_LARGE = ${intVal(typography, "lineBadgeLarge")}.sp
+                    val LINE_BADGE_REGULAR = ${intVal(typography, "lineBadgeRegular")}.sp
+                    val LINE_BADGE_COMPACT = ${intVal(typography, "lineBadgeCompact")}.sp
+                }
+
                 object Alpha {
                     const val HEADER_WASH_ALPHA = ${floatLiteral(alpha, "headerWashAlpha")}
                 }
@@ -529,6 +542,10 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                 val illustrationSize: Dp = Components.ILLUSTRATION_SIZE
                 val timelineColumnWidth: Dp = Components.TIMELINE_COLUMN_WIDTH
                 val timelineStroke: Dp = Components.TIMELINE_STROKE
+
+                val lineBadgeLargeFontSize: TextUnit = Typography.LINE_BADGE_LARGE
+                val lineBadgeRegularFontSize: TextUnit = Typography.LINE_BADGE_REGULAR
+                val lineBadgeCompactFontSize: TextUnit = Typography.LINE_BADGE_COMPACT
 
                 const val headerWashAlpha: Float = Alpha.HEADER_WASH_ALPHA
             }

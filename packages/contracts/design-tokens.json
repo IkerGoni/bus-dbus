@@ -122,6 +122,11 @@
       "timelineColumnWidth": 32,
       "timelineStroke": 4
     },
+    "typographySp": {
+      "lineBadgeLarge": 15,
+      "lineBadgeRegular": 12,
+      "lineBadgeCompact": 10
+    },
     "alpha": {
       "headerWashAlpha": 0.08
     }

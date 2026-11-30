@@ -144,6 +144,9 @@ class DesignTokensParityTest {
             "componentsDp.illustrationSize" to DesignTokens.illustrationSize.value,
             "componentsDp.timelineColumnWidth" to DesignTokens.timelineColumnWidth.value,
             "componentsDp.timelineStroke" to DesignTokens.timelineStroke.value,
+            "typographySp.lineBadgeLarge" to DesignTokens.lineBadgeLargeFontSize.value,
+            "typographySp.lineBadgeRegular" to DesignTokens.lineBadgeRegularFontSize.value,
+            "typographySp.lineBadgeCompact" to DesignTokens.lineBadgeCompactFontSize.value,
             "alpha.headerWashAlpha" to DesignTokens.headerWashAlpha,
         )
         assertEquals("El JSON y DesignTokens deben cubrir los mismos estilos", actual.keys, leaves.keys)
