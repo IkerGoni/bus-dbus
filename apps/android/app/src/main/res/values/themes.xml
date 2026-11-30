@@ -2,5 +2,6 @@
 <resources>
     <style name="Theme.BusDonostia" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

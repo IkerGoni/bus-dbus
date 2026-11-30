@@ -22,14 +22,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -53,12 +53,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -76,11 +79,17 @@ import eus.busdonostia.app.ui.alerts.AlertsScreen
 import eus.busdonostia.app.ui.components.AlertBadge
 import eus.busdonostia.app.ui.components.LocalAnimatedVisibilityScope
 import eus.busdonostia.app.ui.components.LocalBottomDockInset
+import eus.busdonostia.app.ui.components.LocalRootInsets
 import eus.busdonostia.app.ui.components.LocalSharedTransitionScope
 import eus.busdonostia.app.ui.components.StatusBarScrim
+import eus.busdonostia.app.ui.components.bottomSystemChromeInsets
+import eus.busdonostia.app.ui.components.compatibleBottomDockInset
+import eus.busdonostia.app.ui.components.horizontalSystemChromeInsets
 import eus.busdonostia.app.ui.components.pressScale
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
 import eus.busdonostia.app.ui.components.rememberMotionSpring
+import eus.busdonostia.app.ui.components.resolveRootInsets
+import eus.busdonostia.app.ui.components.topSystemChromeInsets
 import eus.busdonostia.app.ui.home.HomeScreen
 import eus.busdonostia.app.ui.lines.LineDetailScreen
 import eus.busdonostia.app.ui.lines.LinesScreen
@@ -159,19 +168,20 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
     val shell = appViewModel { ShellViewModel(it) }
     val badge by shell.alertBadge.collectAsStateWithLifecycle()
     val motion = rememberEffectiveMotionTokens()
-    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomDockInset = if (showBottomDock) DesignTokens.bottomDockClearance + navBarBottom else 0.dp
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+    RootInsetsHost(
+        routeShowsDock = showBottomDock,
+        dock = { onDockHeightMeasured ->
+            FloatingNavDock(
+                currentTab = currentTab,
+                alertBadge = badge,
+                onSelect = navigateTo,
+                onDockHeightMeasured = onDockHeightMeasured,
+            )
+        },
     ) {
         SharedTransitionLayout {
-            CompositionLocalProvider(
-                LocalSharedTransitionScope provides this,
-                LocalBottomDockInset provides bottomDockInset,
-            ) {
+            CompositionLocalProvider(LocalSharedTransitionScope provides this) {
                 NavHost(
                     navController = navController,
                     startDestination = Destination.HOME.route,
@@ -299,11 +309,75 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
                 }
             }
         }
+    }
+}
 
-        StatusBarScrim(modifier = Modifier.align(Alignment.TopCenter))
+/**
+ * Contenedor raíz de insets del shell:
+ * - Consume una sola vez el eje horizontal (`systemBars ∪ displayCutout`) sobre el contenido.
+ * - Mantiene libre el eje superior para fondos edge-to-edge y dibuja `StatusBarScrim` a ancho completo.
+ * - Expone `LocalRootInsets` y el compatible `LocalBottomDockInset` sin duplicar dock + IME.
+ */
+@Composable
+internal fun RootInsetsHost(
+    routeShowsDock: Boolean,
+    dock: @Composable (onDockHeightMeasured: (Dp) -> Unit) -> Unit,
+    modifier: Modifier = Modifier,
+    topChrome: WindowInsets = topSystemChromeInsets(),
+    horizontalChrome: WindowInsets = horizontalSystemChromeInsets(),
+    bottomChrome: WindowInsets = bottomSystemChromeInsets(),
+    imeInsets: WindowInsets = WindowInsets.ime,
+    content: @Composable () -> Unit,
+) {
+    val motion = rememberEffectiveMotionTokens()
+    val density = LocalDensity.current
+    var measuredDockHeight by remember { mutableStateOf(0.dp) }
+    val dockClearance = maxOf(DesignTokens.bottomDockClearance, measuredDockHeight)
+
+    val topBarInset = with(density) { topChrome.getTop(density).toDp() }
+    val bottomBarInset = with(density) { bottomChrome.getBottom(density).toDp() }
+    val imeBottomInset = with(density) { imeInsets.getBottom(density).toDp() }
+
+    val rootInsets = resolveRootInsets(
+        topBarInset = topBarInset,
+        bottomBarInset = bottomBarInset,
+        imeBottomInset = imeBottomInset,
+        routeShowsDock = routeShowsDock,
+        dockClearance = dockClearance,
+    )
+    val bottomDockInset = compatibleBottomDockInset(
+        routeShowsDock = routeShowsDock,
+        bottomBarInset = bottomBarInset,
+        imeBottomInset = imeBottomInset,
+        dockClearance = dockClearance,
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        CompositionLocalProvider(
+            LocalRootInsets provides rootInsets,
+            LocalBottomDockInset provides bottomDockInset,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(horizontalChrome)
+                    .consumeWindowInsets(horizontalChrome),
+            ) {
+                content()
+            }
+        }
+
+        StatusBarScrim(
+            modifier = Modifier.align(Alignment.TopCenter),
+            topInsets = topChrome,
+        )
 
         AnimatedVisibility(
-            visible = showBottomDock,
+            visible = rootInsets.dockVisible,
             enter = slideInVertically(
                 animationSpec = tween(motion.dockVisibilityMs, easing = FastOutSlowInEasing),
                 initialOffsetY = { it },
@@ -314,11 +388,11 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
             ) + fadeOut(tween(motion.dockVisibilityMs)),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            FloatingNavDock(
-                currentTab = currentTab,
-                alertBadge = badge,
-                onSelect = navigateTo,
-            )
+            dock { measured ->
+                if (measured > 0.dp && measured != measuredDockHeight) {
+                    measuredDockHeight = measured
+                }
+            }
         }
     }
 }
@@ -332,39 +406,56 @@ private fun FloatingNavDock(
     currentTab: String,
     alertBadge: Int,
     onSelect: (Destination) -> Unit,
+    onDockHeightMeasured: (Dp) -> Unit,
     modifier: Modifier = Modifier,
+    horizontalChrome: WindowInsets = horizontalSystemChromeInsets(),
+    bottomChrome: WindowInsets = bottomSystemChromeInsets(),
 ) {
     val haptic = LocalHapticFeedback.current
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = DesignTokens.spacingXs,
+    val density = LocalDensity.current
+    Box(
         modifier = modifier
-            .navigationBarsPadding()
-            .padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm)
-            .fillMaxWidth()
-            .heightIn(min = DesignTokens.floatingDockHeight),
+            .windowInsetsPadding(horizontalChrome)
+            .windowInsetsPadding(bottomChrome)
+            .consumeWindowInsets(horizontalChrome)
+            .consumeWindowInsets(bottomChrome),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = DesignTokens.spacingXs, vertical = DesignTokens.spacingXs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
+        Box(
+            modifier = Modifier.onSizeChanged { size ->
+                onDockHeightMeasured(with(density) { size.height.toDp() })
+            },
         ) {
-            Destination.entries.forEach { dest ->
-                val selected = currentTab == dest.route
-                FloatingDockItem(
-                    destination = dest,
-                    selected = selected,
-                    alertBadge = alertBadge,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelect(dest)
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = DesignTokens.spacingXs,
+                modifier = Modifier
+                    .padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm)
+                    .fillMaxWidth()
+                    .heightIn(min = DesignTokens.floatingDockHeight),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = DesignTokens.spacingXs, vertical = DesignTokens.spacingXs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
+                ) {
+                    Destination.entries.forEach { dest ->
+                        val selected = currentTab == dest.route
+                        FloatingDockItem(
+                            destination = dest,
+                            selected = selected,
+                            alertBadge = alertBadge,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(dest)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
         }
     }
