@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- P1-6 · Detalle de línea: selector de recorrido -->
+    <plurals name="lines_itinerary_route">
+        <item quantity="one">%1$s → %2$s · %3$d parada</item>
+        <item quantity="other">%1$s → %2$s · %3$d paradas</item>
+    </plurals>
+    <plurals name="lines_itinerary_route_no_origin">
+        <item quantity="one">%1$s · %2$d parada</item>
+        <item quantity="other">%1$s · %2$d paradas</item>
+    </plurals>
+    <plurals name="lines_itinerary_from">
+        <item quantity="one">Desde %1$s · %2$d parada</item>
+        <item quantity="other">Desde %1$s · %2$d paradas</item>
+    </plurals>
+    <plurals name="lines_itinerary_a11y">
+        <item quantity="one">De %1$s a %2$s, %3$d parada</item>
+        <item quantity="other">De %1$s a %2$s, %3$d paradas</item>
+    </plurals>
+    <string name="lines_itinerary_reverse">Ver el sentido contrario</string>
+    <string name="lines_itinerary_choose">Elegir recorrido</string>
+    <string name="lines_itinerary_empty_title">Este recorrido no tiene paradas en el catálogo</string>
+</resources>

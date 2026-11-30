@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- P1-6 · Line detail: route selector -->
+    <plurals name="lines_itinerary_route">
+        <item quantity="one">%1$s → %2$s · %3$d stop</item>
+        <item quantity="other">%1$s → %2$s · %3$d stops</item>
+    </plurals>
+    <plurals name="lines_itinerary_route_no_origin">
+        <item quantity="one">%1$s · %2$d stop</item>
+        <item quantity="other">%1$s · %2$d stops</item>
+    </plurals>
+    <plurals name="lines_itinerary_from">
+        <item quantity="one">From %1$s · %2$d stop</item>
+        <item quantity="other">From %1$s · %2$d stops</item>
+    </plurals>
+    <plurals name="lines_itinerary_a11y">
+        <item quantity="one">From %1$s to %2$s, %3$d stop</item>
+        <item quantity="other">From %1$s to %2$s, %3$d stops</item>
+    </plurals>
+    <string name="lines_itinerary_reverse">Show opposite direction</string>
+    <string name="lines_itinerary_choose">Choose route</string>
+    <string name="lines_itinerary_empty_title">This route has no stops in the catalog</string>
+</resources>

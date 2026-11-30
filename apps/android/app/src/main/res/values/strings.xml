@@ -86,7 +86,7 @@
         <item quantity="other">%1$d líneas</item>
     </plurals>
     <string name="lines_search_hint">Número o destino (ej. 28, Ospitaleak)</string>
-    <string name="lines_filter_favorites">Favoritas ★</string>
+    <string name="lines_filter_favorites">Favoritas</string>
     <string name="lines_filter_night">Nocturnas</string>
     <string name="lines_no_results_title">Ninguna línea coincide con «%1$s»</string>
     <string name="lines_no_results_body">Busca por número de línea o por destino.</string>

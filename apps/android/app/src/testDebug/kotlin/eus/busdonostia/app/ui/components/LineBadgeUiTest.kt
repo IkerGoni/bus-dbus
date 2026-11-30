@@ -365,7 +365,6 @@ class LineBadgeUiTest {
                             state = LinesUiState(
                                 catalogReady = true,
                                 filter = LinesFilter.NIGHT,
-                                total = 1,
                                 rows = listOf(
                                     LineRow(
                                         lineId = b4.cod,
