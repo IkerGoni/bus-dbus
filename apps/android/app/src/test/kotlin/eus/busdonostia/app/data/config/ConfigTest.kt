@@ -75,10 +75,17 @@ class ConfigTest {
         assertEquals(0, bundled.alerts.triggerBufferSec)
         assertEquals(7, bundled.alerts.expirationDays)
         assertEquals(1, bundled.alerts.minMinutesAhead)
-        assertEquals(30, bundled.alerts.maxMinutesAhead)
+        assertEquals(60, bundled.alerts.maxMinutesAhead)
         assertEquals(9, bundled.alerts.maxBadgeCount)
         assertEquals(3, bundled.alerts.maxWatchHours)
         assertEquals(60, bundled.alerts.alarmTimeoutSec)
+        assertEquals(listOf(5, 10, 15), bundled.alerts.quickPresetMinutes)
+        assertEquals(5, bundled.alerts.defaultActionableMinutesAhead)
+        assertEquals(10, bundled.alerts.defaultDistantMinutesAhead)
+        assertEquals(2, bundled.alerts.initialAdvanceMarginMinutes)
+        assertEquals(1, bundled.alerts.batteryLateTriggerMinMinutes)
+        assertEquals(1, bundled.arrivalDisplay.arrivingMaxMin)
+        assertEquals(5, bundled.arrivalDisplay.actionableMin)
         assertEquals(60, bundled.polling.noServiceStopMin)
         assertEquals(5, bundled.polling.fetchSlackSec)
         assertEquals(120, bundled.geo.lastKnownMaxAgeSec)
@@ -87,6 +94,7 @@ class ConfigTest {
         assertEquals(4.8, bundled.geo.walkingSpeedKmh, 0.001)
         assertEquals(1.3, bundled.geo.routeFactor, 0.001)
         assertEquals(2_000, bundled.geo.maxWalkMeters)
+        assertEquals(5_000, bundled.geo.outOfNetworkMeters)
         assertEquals(30, bundled.geo.maxWalkMinutes)
         assertEquals(3, bundled.uiLimits.homeFavoriteMaxArrivals)
     }
@@ -156,6 +164,22 @@ class ConfigTest {
         assertTrue(bundled.copy(alerts = bundled.alerts.copy(alarmTimeoutSec = 301)).validate().isNotEmpty())
         assertTrue(bundled.copy(alerts = bundled.alerts.copy(alarmTimeoutSec = 10)).validate().isEmpty())
         assertTrue(bundled.copy(alerts = bundled.alerts.copy(alarmTimeoutSec = 300)).validate().isEmpty())
+        assertTrue(bundled.copy(alerts = bundled.alerts.copy(quickPresetMinutes = emptyList())).validate().isNotEmpty())
+        assertTrue(bundled.copy(alerts = bundled.alerts.copy(quickPresetMinutes = listOf(10, 5))).validate().isNotEmpty())
+        assertTrue(bundled.copy(alerts = bundled.alerts.copy(quickPresetMinutes = listOf(5, 5))).validate().isNotEmpty())
+        assertTrue(bundled.copy(alerts = bundled.alerts.copy(quickPresetMinutes = listOf(5, 61))).validate().isNotEmpty())
+        assertTrue(bundled.copy(alerts = bundled.alerts.copy(quickPresetMinutes = listOf(5, 10, 15))).validate().isEmpty())
+        assertTrue(bundled.copy(alerts = bundled.alerts.copy(defaultActionableMinutesAhead = 0)).validate().isNotEmpty())
+        assertTrue(bundled.copy(alerts = bundled.alerts.copy(defaultDistantMinutesAhead = 61)).validate().isNotEmpty())
+        assertTrue(bundled.copy(alerts = bundled.alerts.copy(initialAdvanceMarginMinutes = -1)).validate().isNotEmpty())
+        assertTrue(bundled.copy(alerts = bundled.alerts.copy(initialAdvanceMarginMinutes = 16)).validate().isNotEmpty())
+        assertTrue(bundled.copy(alerts = bundled.alerts.copy(batteryLateTriggerMinMinutes = 0)).validate().isNotEmpty())
+        assertTrue(bundled.copy(alerts = bundled.alerts.copy(batteryLateTriggerMinMinutes = 31)).validate().isNotEmpty())
+        assertTrue(bundled.copy(alerts = bundled.alerts.copy(batteryLateTriggerMinMinutes = 1)).validate().isEmpty())
+        assertTrue(bundled.copy(arrivalDisplay = bundled.arrivalDisplay.copy(arrivingMaxMin = -1)).validate().isNotEmpty())
+        assertTrue(bundled.copy(arrivalDisplay = bundled.arrivalDisplay.copy(arrivingMaxMin = 5, actionableMin = 5)).validate().isNotEmpty())
+        assertTrue(bundled.copy(arrivalDisplay = bundled.arrivalDisplay.copy(arrivingMaxMin = 1, actionableMin = 31)).validate().isNotEmpty())
+        assertTrue(bundled.copy(arrivalDisplay = bundled.arrivalDisplay.copy(arrivingMaxMin = 2, actionableMin = 6)).validate().isEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(lastKnownMaxAgeSec = 0)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(locationTimeoutSec = 0)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(routeFactor = 0.5)).validate().isNotEmpty())
@@ -166,7 +190,10 @@ class ConfigTest {
         assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 100)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 10_001)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 200)).validate().isEmpty())
-        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 10_000)).validate().isEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 10_000, outOfNetworkMeters = 10_000)).validate().isEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 2_000, outOfNetworkMeters = 1_999)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(outOfNetworkMeters = 50_001)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(outOfNetworkMeters = 5_000)).validate().isEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 4)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 121)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 5)).validate().isEmpty())
@@ -360,5 +387,42 @@ class ConfigTest {
         assertEquals(ConfigSource.REMOTE_CACHE, next.configSource.value)
         assertEquals(900, next.freshnessConfig.value.staleMaxSec)
         assertEquals(0, warnings.size)
+    }
+
+    @Test
+    fun configV2AnteriorSinCamposNuevosDeAvisosYDisplaySigueSiendoValida() {
+        val legacyV2Json = """
+            {
+              "schemaVersion": 2,
+              "apiBaseUrl": "http://app.dbus.eus/SSIIMovilWSv2/ws/cons",
+              "endpoints": { "tiemposParada": "/tiemposParada" },
+              "params": { "stopCode": "codParada", "language": "idioma" },
+              "alerts": {
+                "triggerBufferSec": 0,
+                "expirationDays": 7,
+                "minMinutesAhead": 1,
+                "maxMinutesAhead": 30,
+                "maxBadgeCount": 9,
+                "maxWatchHours": 3,
+                "alarmTimeoutSec": 60
+              },
+              "geo": {
+                "walkingSpeedKmh": 4.8,
+                "routeFactor": 1.3,
+                "maxWalkMeters": 2000,
+                "maxWalkMinutes": 30,
+                "lastKnownMaxAgeSec": 120,
+                "locationTimeoutSec": 10
+              }
+            }
+        """.trimIndent()
+        val parsed = ApiConfig.parse(legacyV2Json)
+        assertNotNull(parsed)
+        assertEquals(30, parsed!!.alerts.maxMinutesAhead)
+        assertEquals(listOf(5, 10, 15), parsed.alerts.quickPresetMinutes)
+        assertEquals(1, parsed.alerts.batteryLateTriggerMinMinutes)
+        assertEquals(1, parsed.arrivalDisplay.arrivingMaxMin)
+        assertEquals(5, parsed.arrivalDisplay.actionableMin)
+        assertEquals(5_000, parsed.geo.outOfNetworkMeters)
     }
 }

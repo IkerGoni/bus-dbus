@@ -194,4 +194,14 @@ class SystemStatusTest {
         assertEquals(BlockedChannelNotice.ARRIVALS, blockedChannelNoticeForMode(arrivalsBlocked, AlertMode.NOTIFICATION))
         assertEquals(BlockedChannelNotice.NONE, blockedChannelNoticeForMode(arrivalsBlocked, AlertMode.ALARM))
     }
+
+    @Test
+    fun `shouldShowSettingsIndicator marca bateria restringida o deriva de reloj`() {
+        val ok = SystemStatus(notificationsEnabled = true, batteryUnrestricted = true)
+        val restricted = ok.copy(batteryUnrestricted = false)
+        assertFalse(shouldShowSettingsIndicator(ok, clockDriftDetected = false))
+        assertTrue(shouldShowSettingsIndicator(ok, clockDriftDetected = true))
+        assertTrue(shouldShowSettingsIndicator(restricted, clockDriftDetected = false))
+        assertTrue(shouldShowSettingsIndicator(restricted, clockDriftDetected = true))
+    }
 }

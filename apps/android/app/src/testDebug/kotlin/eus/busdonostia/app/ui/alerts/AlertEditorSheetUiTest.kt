@@ -1,0 +1,359 @@
+package eus.busdonostia.app.ui.alerts
+
+import android.content.Context
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import eus.busdonostia.app.R
+import eus.busdonostia.app.domain.AlertDetail
+import eus.busdonostia.app.domain.AlertDraft
+import eus.busdonostia.app.domain.AlertItem
+import eus.busdonostia.app.domain.AlertMode
+import eus.busdonostia.app.domain.AlertRule
+import eus.busdonostia.app.domain.AlertTriggerPreview
+import eus.busdonostia.app.domain.Arrival
+import eus.busdonostia.app.domain.ArrivalRow
+import eus.busdonostia.app.domain.ArrivalSource
+import eus.busdonostia.app.domain.ArrivalsView
+import eus.busdonostia.app.domain.CatalogStop
+import eus.busdonostia.app.domain.ComputedAlertStatus
+import eus.busdonostia.app.domain.DegradedReason
+import eus.busdonostia.app.ui.components.ClockDriftDiagnostic
+import eus.busdonostia.app.ui.components.LocalReducedMotion
+import eus.busdonostia.app.ui.components.clockOf
+import eus.busdonostia.app.ui.home.HomeContent
+import eus.busdonostia.app.ui.home.HomeUiState
+import eus.busdonostia.app.ui.settings.ClockDriftNotice
+import eus.busdonostia.app.ui.stopdetail.StopDetailContent
+import eus.busdonostia.app.ui.stopdetail.StopDetailUiState
+import eus.busdonostia.app.ui.system.SystemStatus
+import eus.busdonostia.app.ui.theme.BusDonostiaTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Cobertura completa de la hoja única de aviso (P1-1), los seis puntos de entrada,
+ * tarjeta de próximo aviso en Inicio (P1-7) y diagnóstico de deriva en Ajustes (P2-1).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AlertEditorSheetUiTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun hojaConEtaSinEtaYEdicionRespetaJerarquiaPresetsYCtaUnico() {
+        val triggerMs = 1_700_000_000_000L
+        var state by mutableStateOf(
+            AlertEditUiState(
+                loading = false,
+                draft = AlertDraft(
+                    stopId = "1281",
+                    stopName = "Boulevard 15",
+                    lineId = "28",
+                    destination = "Ospitaleak",
+                    minutesAhead = 5,
+                    mode = AlertMode.NOTIFICATION,
+                ),
+                stopName = "Boulevard 15",
+                stopLines = listOf("28"),
+                destinations = listOf("Ospitaleak"),
+                liveEtaMinutes = 10,
+                triggerPreview = AlertTriggerPreview.Scheduled(triggerMs, waitMinutes = 5, remainingMin = 10),
+            ),
+        )
+        var deleteClicks = 0
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    AlertEditorSheetContent(
+                        state = state,
+                        onSetMinutes = { m -> state = state.copy(draft = state.draft.copy(minutesAhead = m)) },
+                        onDelete = { deleteClicks++ },
+                    )
+                }
+            }
+        }
+
+        // 1. Con ETA = 10 min: muestra ETA, «Sonará hacia las HH:mm», preset 5 habilitado, 10 y 15 deshabilitados.
+        compose.onNodeWithText(context.getString(R.string.minutes_short, 10)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.alert_sheet_trigger_clock, clockOf(triggerMs))).assertExists()
+        compose.onNode(hasClickAction() and hasText(context.getString(R.string.alert_minutes_chip, 5))).assertIsEnabled()
+        compose.onNode(hasClickAction() and hasText(context.getString(R.string.alert_minutes_chip, 10))).assertIsNotEnabled()
+        compose.onNode(hasClickAction() and hasText(context.getString(R.string.alert_minutes_chip, 15))).assertIsNotEnabled()
+        compose.onNodeWithText(context.getString(R.string.alert_save)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.alert_delete)).assertDoesNotExist()
+
+        // 2. Antelación >= ETA: «Sonará al guardar».
+        state = state.copy(
+            draft = state.draft.copy(minutesAhead = 10),
+            triggerPreview = AlertTriggerPreview.ImmediateOnSave(remainingMin = 10),
+        )
+        compose.waitForIdle()
+        compose.onNodeWithText(context.getString(R.string.alert_sheet_trigger_immediate)).assertExists()
+
+        // 3. Sin ETA: «Antes del próximo 28» y todos los presets habilitados.
+        state = state.copy(
+            liveEtaMinutes = null,
+            triggerPreview = AlertTriggerPreview.NoEta,
+        )
+        compose.waitForIdle()
+        compose.onNodeWithText(context.getString(R.string.alert_sheet_trigger_next_line, "28")).assertExists()
+        compose.onNode(hasClickAction() and hasText(context.getString(R.string.alert_minutes_chip, 5))).assertIsEnabled()
+        compose.onNode(hasClickAction() and hasText(context.getString(R.string.alert_minutes_chip, 10))).assertIsEnabled()
+        compose.onNode(hasClickAction() and hasText(context.getString(R.string.alert_minutes_chip, 15))).assertIsEnabled()
+
+        // 4. Modo edición: CTA «Guardar cambios» y botón «Eliminar aviso».
+        state = state.copy(isEditing = true)
+        compose.waitForIdle()
+        compose.onNodeWithText(context.getString(R.string.alert_save_changes)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.alert_delete)).performClick()
+        assertEquals(1, deleteClicks)
+    }
+
+    @Test
+    fun hojaSinParadaMuestraBuscadorInlineYSeleccionaSinExponerStopId() {
+        val picked = mutableListOf<CatalogStop>()
+        val stop = CatalogStop("1281", "Boulevard 15", listOf("28", "5"), listOf("Ospitaleak"), null, null)
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    AlertEditorSheetContent(
+                        state = AlertEditUiState(
+                            loading = false,
+                            pickingStop = true,
+                            stopQuery = "Boule",
+                            stopResults = listOf(stop),
+                        ),
+                        onSelectStop = { picked += it },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Boulevard 15").assertExists()
+        compose.onNodeWithText("1281", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Boulevard 15").performClick()
+        assertEquals(listOf(stop), picked)
+    }
+
+    @Test
+    fun detalleDeParadaAbreLaMismaHojaEnLosCuatroContextosDeParada() {
+        val now = 1_700_000_000_000L
+        val a28 = Arrival("28", "32", "Ospitaleak", 12, null, ArrivalSource.LIVE, now, null)
+        val a5 = Arrival("5", "5", "Benta Berri", 8, null, ArrivalSource.LIVE, now, null)
+        val activeRule5 = AlertRule("rule-5", "1281", "Boulevard 15", "5", "Benta Berri", 5, true, now)
+        val requests = mutableListOf<AlertEditorRequest>()
+        val state = mutableStateOf(
+            StopDetailUiState(
+                stopId = "1281",
+                name = "Boulevard 15",
+                lineIds = listOf("28", "5"),
+                view = ArrivalsView.Live(listOf(a28, a5), null, now),
+                rows = listOf(ArrivalRow("r28", a28, 12), ArrivalRow("r5", a5, 8)),
+                activeAlertsByLine = mapOf("5" to activeRule5),
+            ),
+        )
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    StopDetailContent(
+                        state = state.value,
+                        highlightLine = null,
+                        sharedOrigin = null,
+                        hasDirections = false,
+                        onBack = {},
+                        onOpenDirections = {},
+                        onToggleStopStar = {},
+                        onSelectLine = {},
+                        onRefresh = {},
+                        onOpenAlertEditor = { requests += it },
+                    )
+                }
+            }
+        }
+
+        // Entrada 1: campana de llegada sin aviso -> New con target real
+        compose.onNodeWithContentDescription(context.getString(R.string.a11y_alert_for_arrival, "28", "Ospitaleak"))
+            .performClick()
+        val firstReq = requests.last() as AlertEditorRequest.New
+        assertEquals("1281", firstReq.stopId)
+        assertEquals("28", firstReq.lineId)
+        assertEquals("Ospitaleak", firstReq.destination)
+        assertEquals(12, firstReq.target?.minutes)
+
+        // Entrada 2: campana con aviso activo -> Edit por id real
+        compose.onNodeWithContentDescription(context.getString(R.string.a11y_edit_alert_for_arrival, "5", "Benta Berri"))
+            .performClick()
+        assertEquals(AlertEditorRequest.Edit("rule-5"), requests.last())
+
+        // Entrada 3: sin servicio -> New(stop)
+        state.value = state.value.copy(
+            view = ArrivalsView.Degraded(DegradedReason.NO_SERVICE, emptyList(), null, now),
+            rows = emptyList(),
+        )
+        compose.waitForIdle()
+        compose.onNodeWithText(context.getString(R.string.stop_create_alert)).performClick()
+        assertEquals(AlertEditorRequest.New(stopId = "1281"), requests.last())
+
+        // Entrada 4: vacío filtrado -> New(stop, línea)
+        state.value = state.value.copy(
+            selectedLine = "28",
+            view = ArrivalsView.Live(emptyList(), null, now),
+            rows = emptyList(),
+        )
+        compose.waitForIdle()
+        compose.onNodeWithText(context.getString(R.string.stop_filtered_empty_alert)).performClick()
+        assertEquals(AlertEditorRequest.New(stopId = "1281", lineId = "28"), requests.last())
+    }
+
+    @Test
+    fun inicioDestacaHoraDelProximoAvisoTocaTarjetaAEditYParadaADetalle() {
+        val now = 1_700_000_000_000L
+        val triggerMs = now + 21 * 60_000L
+        val rule = AlertRule("next-1", "1281", "Boulevard 15", "28", "Ospitaleak", 5, true, now)
+        val arrival = Arrival("28", "32", "Ospitaleak", 26, null, ArrivalSource.LIVE, now, null)
+        val requests = mutableListOf<AlertEditorRequest>()
+        val openedStops = mutableListOf<Triple<String, String?, String?>>()
+        val toggled = mutableListOf<Pair<String, Boolean>>()
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    HomeContent(
+                        state = HomeUiState(
+                            catalogReady = true,
+                            alertsLoaded = true,
+                            nextAlert = AlertItem(rule, ComputedAlertStatus.ACTIVE, AlertDetail.NONE, arrival, 26),
+                            nextAlertView = ArrivalsView.Live(listOf(arrival), null, now),
+                            nextAlertTriggerPreview = AlertTriggerPreview.Scheduled(triggerMs, waitMinutes = 21, remainingMin = 26),
+                        ),
+                        onNavigate = {},
+                        onOpenStop = { stop, line, from -> openedStops += Triple(stop, line, from) },
+                        onOpenLine = {},
+                        onOpenSettings = {},
+                        onQueryChange = {},
+                        expandedKey = null,
+                        onToggleFavorite = {},
+                        onRefresh = {},
+                        onOpenAlertEditor = { requests += it },
+                        onToggleNextAlert = { r, active -> toggled += r.id to active },
+                    )
+                }
+            }
+        }
+
+        // Destaca la hora del aviso y muestra el bus como dato secundario.
+        val expectedHeadline = context.getString(R.string.alert_next_in_clock, 21, clockOf(triggerMs))
+        compose.onNodeWithText(expectedHeadline).assertExists()
+        compose.onNodeWithText(
+            "Ospitaleak · ${context.getString(R.string.alert_next_bus_eta, context.getString(R.string.minutes_short, 26))}",
+        ).assertExists()
+
+        // Tocar la tarjeta abre Edit(id).
+        compose.onNodeWithText(expectedHeadline).performClick()
+        assertEquals(listOf(AlertEditorRequest.Edit("next-1")), requests)
+
+        // Tocar el nombre de la parada abre su detalle.
+        compose.onNodeWithContentDescription(context.getString(R.string.a11y_open_stop_detail, "Boulevard 15"))
+            .performClick()
+        assertEquals("1281", openedStops.single().first)
+        assertEquals("28", openedStops.single().second)
+
+        // El switch del próximo aviso dispara callback.
+        val switchLabel = context.getString(R.string.alert_active_switch_for, "Boulevard 15", "28", "Ospitaleak")
+        compose.onNodeWithContentDescription(switchLabel).performClick()
+        assertEquals(listOf("next-1" to false), toggled)
+    }
+
+    @Test
+    fun fabDeProduccionDeMisAvisosAbreLaHojaEnNew() {
+        val requests = mutableListOf<AlertEditorRequest>()
+        val rule = AlertRule("a1", "1281", "Boulevard 15", "28", "Ospitaleak", 5, true, 1_700_000_000_000L)
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    AlertsContentView(
+                        state = AlertsUiState(
+                            loading = false,
+                            active = listOf(AlertItem(rule, ComputedAlertStatus.ACTIVE, AlertDetail.NONE, null, null)),
+                        ),
+                        system = SystemStatus(notificationsEnabled = true, batteryUnrestricted = true),
+                        snackbar = remember { SnackbarHostState() },
+                        onNewAlert = { requests += AlertEditorRequest.New() },
+                        onEditAlert = { requests += AlertEditorRequest.Edit(it) },
+                        onChooseStop = {},
+                        onOpenSettings = {},
+                        onOpenNotificationSettings = {},
+                        onOpenChannelSettings = {},
+                        onRefresh = {},
+                        onSetActive = { _, _ -> },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText(context.getString(R.string.alerts_new), useUnmergedTree = true).performClick()
+        assertEquals(listOf(AlertEditorRequest.New()), requests)
+    }
+
+    @Test
+    fun diagnosticoDeDerivaEnAjustesMuestraBannerConDesfaseReal() {
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    ClockDriftNotice(
+                        ClockDriftDiagnostic(driftMinutes = 360, thresholdMinutes = 5, observedAtMs = 1_700_000_000_000L),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText(context.getString(R.string.settings_clock_drift_banner, 360)).assertExists()
+    }
+
+    @Test
+    fun hojaModalExponeTagEnSuPropiaVentanaParaCapturas() {
+        val showModal = mutableStateOf(true)
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    if (showModal.value) {
+                        AlertEditorSheet(
+                            request = AlertEditorRequest.New(),
+                            onDismiss = { showModal.value = false },
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val nodes = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        assertTrue("La hoja modal debe montar su árbol en ventana propia", nodes.isNotEmpty())
+        compose.onNodeWithTag("alert-editor-sheet").assertExists()
+    }
+}

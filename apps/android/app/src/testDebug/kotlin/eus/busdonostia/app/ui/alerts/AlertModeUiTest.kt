@@ -1,7 +1,6 @@
 package eus.busdonostia.app.ui.alerts
 
 import android.content.Context
-import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,23 +31,34 @@ class AlertModeUiTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun `selector de modo muestra ayuda segun modo y dispara callback al cambiar`() {
+    fun `hoja sin titulo muestra ayuda solo en alarma con alarmTimeoutSec, actualiza CTA y nunca expone stopId`() {
         var mode by mutableStateOf(AlertMode.NOTIFICATION)
         val observed = mutableListOf<AlertMode>()
 
         compose.setContent {
             BusDonostiaTheme {
                 CompositionLocalProvider(LocalReducedMotion provides true) {
-                    Column {
-                        AlertModeSelector(
-                            mode = mode,
+                    AlertEditorSheetContent(
+                        state = AlertEditUiState(
+                            loading = false,
+                            draft = AlertDraft(
+                                stopId = "340",
+                                stopName = "Pío Baroja 10",
+                                lineId = "28",
+                                destination = "Amara",
+                                minutesAhead = 5,
+                                mode = mode,
+                            ),
+                            stopName = "Pío Baroja 10",
+                            stopLines = listOf("28"),
+                            destinations = listOf("Amara"),
                             alarmTimeoutSec = 90,
-                            onChange = {
-                                observed += it
-                                mode = it
-                            },
-                        )
-                    }
+                        ),
+                        onSetMode = {
+                            observed += it
+                            mode = it
+                        },
+                    )
                 }
             }
         }
@@ -56,54 +66,32 @@ class AlertModeUiTest {
         val notifLabel = context.getString(R.string.alert_mode_notification)
         val alarmLabel = context.getString(R.string.alert_mode_alarm)
         val notifHint = context.getString(R.string.alert_mode_notification_hint)
-        val alarmHint90 = context.getString(R.string.alert_mode_alarm_hint, 90)
+        val alarmHint90 = context.getString(R.string.alert_sheet_alarm_hint, 90)
+        val saveAlert = context.getString(R.string.alert_save)
+        val saveAlarm = context.getString(R.string.alert_save_alarm)
 
+        // Sin título ni etiquetas retiradas ni vista previa
+        compose.onNodeWithText(context.getString(R.string.alert_new_title)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.alert_step_stop)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.alert_step_minutes)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.alert_step_mode)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.alert_preview)).assertDoesNotExist()
+
+        // En modo Notificación: sin ayuda de notificación, CTA «Guardar aviso» + «Avisa una vez»
         compose.onNodeWithText(notifLabel).assertExists()
         compose.onNodeWithText(alarmLabel).assertExists()
-        compose.onNodeWithText(notifHint).assertExists()
+        compose.onNodeWithText(notifHint).assertDoesNotExist()
+        compose.onNodeWithText(alarmHint90).assertDoesNotExist()
+        compose.onNodeWithText(saveAlert).assertExists()
+        compose.onNodeWithText(context.getString(R.string.alert_sheet_once_caption)).assertExists()
 
+        // Al cambiar a Alarma: aparece la línea con alarmTimeoutSec y el CTA pasa a «Guardar alarma»
         compose.onNodeWithText(alarmLabel).performClick()
         compose.waitForIdle()
 
         assertEquals(listOf(AlertMode.ALARM), observed)
         compose.onNodeWithText(alarmHint90).assertExists()
-    }
-
-    @Test
-    fun `vista previa muestra nota de alarma con alarmTimeoutSec y nunca expone stopId`() {
-        var state by mutableStateOf(
-            AlertEditUiState(
-                loading = false,
-                draft = AlertDraft(
-                    stopId = "340",
-                    stopName = "Pío Baroja 10",
-                    lineId = "28",
-                    destination = "Amara",
-                    minutesAhead = 5,
-                    mode = AlertMode.NOTIFICATION,
-                ),
-                stopName = "Pío Baroja 10",
-                alarmTimeoutSec = 90,
-            ),
-        )
-
-        compose.setContent {
-            BusDonostiaTheme {
-                CompositionLocalProvider(LocalReducedMotion provides true) {
-                    Column {
-                        Preview(state)
-                    }
-                }
-            }
-        }
-
-        val note90 = context.getString(R.string.alert_preview_alarm_note, 90)
-        compose.onNodeWithText(note90).assertDoesNotExist()
-
-        state = state.copy(draft = state.draft.copy(mode = AlertMode.ALARM))
-        compose.waitForIdle()
-
-        compose.onNodeWithText(note90).assertExists()
+        compose.onNodeWithText(saveAlarm).assertExists()
         compose.onNodeWithText("340", substring = true).assertDoesNotExist()
     }
 }

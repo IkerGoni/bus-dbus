@@ -1,9 +1,16 @@
 package eus.busdonostia.app.ui.alerts
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import eus.busdonostia.app.R
@@ -28,13 +35,14 @@ internal fun alertsDiagnostic(
     activeModes: Collection<AlertMode>,
     stopReason: MonitoringStopReason?,
     pollWarning: Boolean,
+    batteryBannerDismissed: Boolean = false,
 ): AlertsDiagnostic? {
     if (!system.notificationsEnabled) return AlertsDiagnostic.NotificationsOff
     val channel = blockedChannelNoticeForAlerts(system, activeModes)
     return when {
         channel != BlockedChannelNotice.NONE -> AlertsDiagnostic.ChannelBlocked(channel)
         activeModes.isNotEmpty() && stopReason != null -> AlertsDiagnostic.ServiceStopped(stopReason)
-        activeModes.isNotEmpty() && !system.batteryUnrestricted -> AlertsDiagnostic.BatteryRestricted
+        activeModes.isNotEmpty() && !system.batteryUnrestricted && !batteryBannerDismissed -> AlertsDiagnostic.BatteryRestricted
         pollWarning -> AlertsDiagnostic.PollWarning
         else -> null
     }
@@ -46,6 +54,7 @@ internal fun AlertsDiagnosticSlot(
     onNotificationSettings: () -> Unit,
     onChannelSettings: (BlockedChannelNotice) -> Unit,
     onBatteryGuide: () -> Unit,
+    onDismissBattery: () -> Unit = {},
     onRetry: () -> Unit,
 ) {
     val text: Int
@@ -83,12 +92,36 @@ internal fun AlertsDiagnosticSlot(
     InfoBanner(
         text = stringResource(text),
         warning = true,
-        action = if (action == null) null else {
-            {
-                TextButton(onClick = action.second, modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin)) {
-                    Text(stringResource(action.first))
+        action = when {
+            diagnostic == AlertsDiagnostic.BatteryRestricted && action != null -> {
+                {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = action.second,
+                            modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin),
+                        ) {
+                            Text(stringResource(action.first))
+                        }
+                        IconButton(
+                            onClick = onDismissBattery,
+                            modifier = Modifier.size(DesignTokens.touchTargetMin),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.alerts_battery_dismiss),
+                            )
+                        }
+                    }
                 }
             }
+            action != null -> {
+                {
+                    TextButton(onClick = action.second, modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin)) {
+                        Text(stringResource(action.first))
+                    }
+                }
+            }
+            else -> null
         },
     )
 }

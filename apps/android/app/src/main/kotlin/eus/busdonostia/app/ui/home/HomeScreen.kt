@@ -28,12 +28,14 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,15 +43,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -58,20 +65,23 @@ import eus.busdonostia.app.domain.AlertDetail
 import eus.busdonostia.app.domain.AlertItem
 import eus.busdonostia.app.domain.AlertMode
 import eus.busdonostia.app.domain.AlertRule
+import eus.busdonostia.app.domain.AlertTriggerPreview
 import eus.busdonostia.app.domain.Arrival
+import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.ComputedAlertStatus
 import eus.busdonostia.app.domain.DegradedReason
-import eus.busdonostia.app.domain.NextAlertSource
-import eus.busdonostia.app.domain.nextAlertSource
-import eus.busdonostia.app.domain.remainingMinutes
+import eus.busdonostia.app.domain.FreshnessConfig
+import eus.busdonostia.app.domain.normalizeLine
 import eus.busdonostia.app.ui.Destination
-import eus.busdonostia.app.ui.alerts.AlertEditorSheet
-import eus.busdonostia.app.ui.alerts.alertDestination
+import eus.busdonostia.app.ui.LocalAppSnackbarHostState
+import eus.busdonostia.app.ui.alerts.AlertArrivalTarget
+import eus.busdonostia.app.ui.alerts.AlertEditorRequest
+import eus.busdonostia.app.ui.alerts.AlertSummaryCard
+import eus.busdonostia.app.ui.alerts.SettingsActionIcon
 import eus.busdonostia.app.ui.appViewModel
-import eus.busdonostia.app.ui.components.AccentRailCard
 import eus.busdonostia.app.ui.components.ArrivalDisplayFormatter
 import eus.busdonostia.app.ui.components.ArrivalEtaCell
 import eus.busdonostia.app.ui.components.BorderedCard
@@ -91,13 +101,14 @@ import eus.busdonostia.app.ui.components.SharedOrigins
 import eus.busdonostia.app.ui.components.SkeletonList
 import eus.busdonostia.app.ui.components.SkeletonVariant
 import eus.busdonostia.app.ui.components.clockOf
-import eus.busdonostia.app.ui.components.lineColor
 import eus.busdonostia.app.ui.components.motionAnimateItem
 import eus.busdonostia.app.ui.components.optionalSharedElement
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.stops.StopRow
+import eus.busdonostia.app.ui.system.readSystemStatus
+import eus.busdonostia.app.ui.system.shouldShowSettingsIndicator
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
@@ -111,6 +122,7 @@ fun HomeScreen(
     onOpenStop: (stopId: String, lineId: String?, from: String?) -> Unit,
     onOpenLine: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAlertEditor: (AlertEditorRequest) -> Unit,
 ) {
     val vm = appViewModel { HomeViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -135,7 +147,17 @@ fun HomeScreen(
             vm.pollWhileVisible(stopId)
         }
     }
-    var quickAlert by remember { mutableStateOf<FavoriteQuickAlert?>(null) }
+    val context = LocalContext.current
+    var system by remember { mutableStateOf(readSystemStatus(context)) }
+    LifecycleResumeEffect(Unit) {
+        system = readSystemStatus(context)
+        onPauseOrDispose { }
+    }
+    val snackbar = LocalAppSnackbarHostState.current
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val pausedText = stringResource(R.string.alert_paused)
+    val undoText = stringResource(R.string.undo)
 
     PredictiveBackHandler(enabled = state.query.isNotBlank()) { progress ->
         try {
@@ -158,30 +180,31 @@ fun HomeScreen(
             expandedKey = key.takeUnless { it == expandedKey }
         },
         onRefresh = { vm.refresh(expandedStopId) },
-        onQuickAlert = { quickAlert = it },
+        onOpenAlertEditor = onOpenAlertEditor,
+        onToggleNextAlert = { rule, active ->
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            if (!active) {
+                vm.pause(rule)
+                snackbar?.let { host ->
+                    scope.launch {
+                        host.currentSnackbarData?.dismiss()
+                        val result = host.showSnackbar(
+                            message = pausedText,
+                            actionLabel = undoText,
+                            withDismissAction = false,
+                            duration = SnackbarDuration.Long,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) vm.undoPause(rule)
+                    }
+                }
+            } else {
+                vm.undoPause(rule)
+            }
+        },
+        showSettingsIndicator = shouldShowSettingsIndicator(system, state.clockDriftDetected),
         expandedWalkMinutes = expandedWalkMinutes,
     )
-
-    quickAlert?.let { request ->
-        val target = request.target
-        val arrival = target.arrival
-        AlertEditorSheet(
-            stopId = request.stopId,
-            lineId = arrival.lineId,
-            destination = arrival.destination.ifBlank { null },
-            arrivalAtMs = ArrivalDisplayFormatter.arrivalAtMs(arrival),
-            arrivalMinutes = target.minutes,
-            onDismiss = { quickAlert = null },
-            earliestArrivalAtMs = request.earliestArrivalAtMs,
-        )
-    }
 }
-
-internal data class FavoriteQuickAlert(
-    val stopId: String,
-    val target: ArrivalRow,
-    val earliestArrivalAtMs: Long?,
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -195,8 +218,10 @@ internal fun HomeContent(
     expandedKey: String?,
     onToggleFavorite: (String) -> Unit,
     onRefresh: () -> Unit,
-    onQuickAlert: (FavoriteQuickAlert) -> Unit,
+    onOpenAlertEditor: (AlertEditorRequest) -> Unit,
     modifier: Modifier = Modifier,
+    onToggleNextAlert: (AlertRule, Boolean) -> Unit = { _, _ -> },
+    showSettingsIndicator: Boolean = false,
     expandedWalkMinutes: Int? = null,
 ) {
     val bottomDockInset = LocalBottomDockInset.current
@@ -205,9 +230,10 @@ internal fun HomeContent(
         Column(Modifier.fillMaxSize()) {
             ScreenChrome {
                 ScreenHeader(title = stringResource(R.string.app_name)) {
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_open))
-                    }
+                    SettingsActionIcon(
+                        showIndicator = showSettingsIndicator,
+                        onClick = onOpenSettings,
+                    )
                 }
                 SearchPill(
                     query = state.query,
@@ -261,12 +287,27 @@ internal fun HomeContent(
                                 NextAlertCard(
                                     item = next,
                                     view = state.nextAlertView,
-                                    frozenAtMs = state.nextAlertFrozenAtMs,
-                                    onOpen = { onOpenStop(next.rule.stopId, next.rule.lineId, SharedOrigins.NEXT_ALERT) },
+                                    triggerPreview = state.nextAlertTriggerPreview,
+                                    onEdit = { onOpenAlertEditor(AlertEditorRequest.Edit(next.rule.id)) },
+                                    onOpenStop = { onOpenStop(next.rule.stopId, next.rule.lineId, SharedOrigins.NEXT_ALERT) },
+                                    onActiveChange = { onToggleNextAlert(next.rule, it) },
+                                    freshnessConfig = state.freshnessConfig,
+                                    arrivalDisplayConfig = state.arrivalDisplayConfig,
                                 )
                             }
                         }
-                        favorites(state.favorites, expandedKey, expandedWalkMinutes, onToggleFavorite, onOpenStop, onQuickAlert, onRefresh)
+                        favorites(
+                            favorites = state.favorites,
+                            activeAlertsByStopAndLine = state.activeAlertsByStopAndLine,
+                            freshnessConfig = state.freshnessConfig,
+                            arrivalDisplayConfig = state.arrivalDisplayConfig,
+                            expandedKey = expandedKey,
+                            expandedWalkMinutes = expandedWalkMinutes,
+                            onToggleFavorite = onToggleFavorite,
+                            onOpenStop = onOpenStop,
+                            onOpenAlertEditor = onOpenAlertEditor,
+                            onRetry = onRefresh,
+                        )
                     }
                 }
             }
@@ -374,81 +415,48 @@ private fun ResultCardRow(
     }
 }
 
-/** Resumen del próximo aviso activo encima de las favoritas. */
+/** Resumen del próximo aviso activo encima de las favoritas (P1-7: misma anatomía que Mis avisos, sin franja). */
 @Composable
 private fun NextAlertCard(
     item: AlertItem,
     view: ArrivalsView?,
-    frozenAtMs: Long?,
-    onOpen: () -> Unit,
+    triggerPreview: AlertTriggerPreview,
+    onEdit: () -> Unit,
+    onOpenStop: () -> Unit,
+    onActiveChange: (Boolean) -> Unit,
+    freshnessConfig: FreshnessConfig,
+    arrivalDisplayConfig: ArrivalDisplayConfig,
 ) {
     val rule = item.rule
-    val arrival = item.nextArrival
-    AccentRailCard(accentColor = lineColor(rule.lineId), onClick = onOpen) {
-        Row(
-            modifier = Modifier.padding(DesignTokens.spacingLg),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
-        ) {
-            LineBadge(
-                lineId = rule.lineId,
-                size = DesignTokens.lineBadgeMinWidth,
-                modifier = Modifier.optionalSharedElement(
-                    SharedKeys.line(rule.stopId, rule.lineId, SharedOrigins.NEXT_ALERT),
-                ),
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
-                Text(
-                    text = alertDestination(rule),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = rule.stopName.ifBlank { stringResource(R.string.stop_unnamed) },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.optionalSharedElement(SharedKeys.stopTitle(rule.stopId, SharedOrigins.NEXT_ALERT)),
-                )
-                Text(
-                    text = nextAlertSourceText(item, view),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (arrival != null && item.remainingMin != null) {
-                val minutes = frozenAtMs?.let { remainingMinutes(arrival, it) } ?: item.remainingMin
-                ArrivalEtaCell(
-                    ArrivalRow(rule.id, arrival, minutes),
-                    next = null,
-                    frozenAtMs = frozenAtMs,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
-        }
-    }
-}
-
-/** La antelación del aviso o el estado de servicio de su parada. */
-@Composable
-private fun nextAlertSourceText(item: AlertItem, view: ArrivalsView?): String {
-    val ahead = stringResource(R.string.alert_ahead_short, item.rule.minutesAhead)
-    return when (val source = nextAlertSource(item, view)) {
-        is NextAlertSource.Known -> ahead
-        NextAlertSource.Waiting -> ahead
-        NextAlertSource.FeedError -> stringResource(R.string.alert_feed_error)
-        NextAlertSource.NoService -> stringResource(R.string.alert_feed_no_service)
-        NextAlertSource.NoArrivals -> stringResource(R.string.home_next_no_arrivals, ahead)
-    }
+    AlertSummaryCard(
+        item = item,
+        stopView = view,
+        onEdit = onEdit,
+        onActiveChange = onActiveChange,
+        onOpenStop = onOpenStop,
+        highlightNextAlert = true,
+        triggerPreview = triggerPreview,
+        badgeModifier = Modifier.optionalSharedElement(
+            SharedKeys.line(rule.stopId, rule.lineId, SharedOrigins.NEXT_ALERT),
+        ),
+        stopNameModifier = Modifier.optionalSharedElement(
+            SharedKeys.stopTitle(rule.stopId, SharedOrigins.NEXT_ALERT),
+        ),
+        freshnessConfig = freshnessConfig,
+        arrivalDisplayConfig = arrivalDisplayConfig,
+    )
 }
 
 private fun LazyListScope.favorites(
     favorites: List<FavoriteStopCard>,
+    activeAlertsByStopAndLine: Map<Pair<String, String>, AlertRule>,
+    freshnessConfig: FreshnessConfig,
+    arrivalDisplayConfig: ArrivalDisplayConfig,
     expandedKey: String?,
     expandedWalkMinutes: Int?,
     onToggleFavorite: (String) -> Unit,
     onOpenStop: (String, String?, String?) -> Unit,
-    onQuickAlert: (FavoriteQuickAlert) -> Unit,
+    onOpenAlertEditor: (AlertEditorRequest) -> Unit,
     onRetry: () -> Unit,
 ) {
     if (favorites.isEmpty()) return
@@ -462,11 +470,14 @@ private fun LazyListScope.favorites(
     items(items = favorites, key = { it.key }, contentType = { "favorite_stop" }) { card ->
         FavoriteCard(
             card = card,
+            activeAlertsByStopAndLine = activeAlertsByStopAndLine,
+            freshnessConfig = freshnessConfig,
+            arrivalDisplayConfig = arrivalDisplayConfig,
             expanded = expandedKey == card.key,
             walkMinutes = expandedWalkMinutes.takeIf { expandedKey == card.key },
             onToggle = { onToggleFavorite(card.key) },
             onOpen = { onOpenStop(card.row.stopId, card.row.favoriteLineId, card.key) },
-            onQuickAlert = onQuickAlert,
+            onOpenAlertEditor = onOpenAlertEditor,
             onRetry = onRetry,
             modifier = motionAnimateItem(),
         )
@@ -476,11 +487,14 @@ private fun LazyListScope.favorites(
 @Composable
 private fun FavoriteCard(
     card: FavoriteStopCard,
+    activeAlertsByStopAndLine: Map<Pair<String, String>, AlertRule>,
+    freshnessConfig: FreshnessConfig,
+    arrivalDisplayConfig: ArrivalDisplayConfig,
     expanded: Boolean,
     walkMinutes: Int?,
     onToggle: () -> Unit,
     onOpen: () -> Unit,
-    onQuickAlert: (FavoriteQuickAlert) -> Unit,
+    onOpenAlertEditor: (AlertEditorRequest) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -497,7 +511,15 @@ private fun FavoriteCard(
             )
         },
     ) { footerModifier ->
-        FavoriteArrivals(card = card, onRetry = onRetry, onQuickAlert = onQuickAlert, walkMinutes = walkMinutes)
+        FavoriteArrivals(
+            card = card,
+            onRetry = onRetry,
+            onOpenAlertEditor = onOpenAlertEditor,
+            activeAlertsByStopAndLine = activeAlertsByStopAndLine,
+            freshnessConfig = freshnessConfig,
+            arrivalDisplayConfig = arrivalDisplayConfig,
+            walkMinutes = walkMinutes,
+        )
         TextButton(onClick = onOpen, modifier = footerModifier.heightIn(min = DesignTokens.touchTargetMin)) {
             Text(stringResource(R.string.home_open_stop))
         }
@@ -513,8 +535,11 @@ private fun FavoriteCard(
 internal fun FavoriteArrivals(
     card: FavoriteStopCard,
     onRetry: () -> Unit,
-    onQuickAlert: (FavoriteQuickAlert) -> Unit = {},
+    onOpenAlertEditor: (AlertEditorRequest) -> Unit = {},
     modifier: Modifier = Modifier,
+    activeAlertsByStopAndLine: Map<Pair<String, String>, AlertRule> = emptyMap(),
+    freshnessConfig: FreshnessConfig = FreshnessConfig(),
+    arrivalDisplayConfig: ArrivalDisplayConfig = ArrivalDisplayConfig(),
     walkMinutes: Int? = null,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -593,7 +618,10 @@ internal fun FavoriteArrivals(
                                 frozenAtMs = card.frozenAtMs,
                                 sharedOrigin = card.key.takeIf { sharedLines.add(direction.first) },
                                 stopId = card.row.stopId,
-                                onQuickAlert = onQuickAlert,
+                                activeAlert = activeAlertsByStopAndLine[card.row.stopId to normalizeLine(direction.first)],
+                                freshnessConfig = freshnessConfig,
+                                arrivalDisplayConfig = arrivalDisplayConfig,
+                                onOpenAlertEditor = onOpenAlertEditor,
                                 walkMinutes = walkMinutes,
                             )
                         }
@@ -610,15 +638,20 @@ private fun FavoriteDepartureGroup(
     frozenAtMs: Long?,
     sharedOrigin: String?,
     stopId: String,
-    onQuickAlert: (FavoriteQuickAlert) -> Unit,
+    activeAlert: AlertRule?,
+    freshnessConfig: FreshnessConfig,
+    arrivalDisplayConfig: ArrivalDisplayConfig,
+    onOpenAlertEditor: (AlertEditorRequest) -> Unit,
     walkMinutes: Int?,
 ) {
     val first = rows.first()
     val arrival = first.arrival
     val destination = arrival.destination.ifBlank { stringResource(R.string.destination_unknown) }
     val target = if (frozenAtMs == null) {
-        ArrivalDisplayFormatter.alertTarget(first, null)
-            ?: rows.asSequence().drop(1).firstNotNullOfOrNull { ArrivalDisplayFormatter.alertTarget(first, it) }
+        ArrivalDisplayFormatter.alertTarget(first, null, arrivalDisplayConfig)
+            ?: rows.asSequence().drop(1).firstNotNullOfOrNull {
+                ArrivalDisplayFormatter.alertTarget(first, it, arrivalDisplayConfig)
+            }
     } else {
         null
     }
@@ -645,20 +678,45 @@ private fun FavoriteDepartureGroup(
                 next = rows.getOrNull(1),
                 frozenAtMs = frozenAtMs,
                 walkMinutes = walkMinutes,
+                freshnessConfig = freshnessConfig,
+                displayConfig = arrivalDisplayConfig,
                 modifier = Modifier.weight(1f),
             )
+            val bellEnabled = activeAlert != null || target != null
             IconButton(
-                enabled = target != null,
+                enabled = bellEnabled,
                 onClick = {
-                    if (target != null) {
-                        onQuickAlert(FavoriteQuickAlert(stopId, target, ArrivalDisplayFormatter.earliestArrivalAtMs(rows, target)))
+                    if (activeAlert != null) {
+                        onOpenAlertEditor(AlertEditorRequest.Edit(activeAlert.id))
+                    } else if (target != null) {
+                        onOpenAlertEditor(
+                            AlertEditorRequest.New(
+                                stopId = stopId,
+                                lineId = target.arrival.lineId,
+                                destination = target.arrival.destination.ifBlank { null },
+                                target = AlertArrivalTarget(
+                                    arrival = target.arrival,
+                                    minutes = target.minutes,
+                                    earliestArrivalAtMs = ArrivalDisplayFormatter.earliestArrivalAtMs(
+                                        rows = rows,
+                                        target = target,
+                                        config = arrivalDisplayConfig,
+                                    ),
+                                ),
+                            ),
+                        )
                     }
                 },
                 modifier = Modifier.size(DesignTokens.touchTargetMin),
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.NotificationsNone,
-                    contentDescription = stringResource(R.string.a11y_alert_for_arrival, arrival.lineId, destination),
+                    imageVector = if (activeAlert != null) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationsNone,
+                    contentDescription = stringResource(
+                        if (activeAlert != null) R.string.a11y_edit_alert_for_arrival else R.string.a11y_alert_for_arrival,
+                        arrival.lineId,
+                        destination,
+                    ),
+                    tint = if (activeAlert != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -667,6 +725,8 @@ private fun FavoriteDepartureGroup(
                 row = row,
                 next = null,
                 frozenAtMs = frozenAtMs,
+                freshnessConfig = freshnessConfig,
+                displayConfig = arrivalDisplayConfig,
                 modifier = Modifier.align(Alignment.End).padding(end = DesignTokens.touchTargetMin + DesignTokens.spacingSm),
             )
         }
@@ -682,14 +742,19 @@ private const val DEFAULT_EXPANDED_FAVORITES_MAX = 3
 private fun HomeLivePreview() {
     val now = 1_700_000_000_000L
     val rule = AlertRule("a1", "1281", "Boulevard 15", "28", "Ospitaleak", 5, true, now, AlertMode.ALARM)
-    val a1 = Arrival("28", "32", "Ospitaleak", 3, "10:15", ArrivalSource.LIVE, now, null)
+    val a1 = Arrival("28", "32", "Ospitaleak", 26, "10:15", ArrivalSource.LIVE, now, null)
     val a2 = Arrival("5", "5", "Benta Berri", 1, "10:13", ArrivalSource.LIVE, now, null)
     val a3 = Arrival("13", "13", "Altza", 9, "10:21", ArrivalSource.SCHEDULED, now, null)
     val sample = HomeUiState(
         catalogReady = true,
         alertsLoaded = true,
-        nextAlert = AlertItem(rule, ComputedAlertStatus.TRIGGERED, AlertDetail.NONE, a1, 3),
+        nextAlert = AlertItem(rule, ComputedAlertStatus.ACTIVE, AlertDetail.NONE, a1, 26),
         nextAlertView = ArrivalsView.Live(listOf(a1), null, now),
+        nextAlertTriggerPreview = AlertTriggerPreview.Scheduled(
+            triggerAtMs = now + 21 * 60_000L,
+            waitMinutes = 21,
+            remainingMin = 26,
+        ),
         favorites = listOf(
             FavoriteStopCard(
                 row = StopRow("1281", "Boulevard 15", listOf("5", "13"), starred = true),
@@ -709,7 +774,7 @@ private fun HomeLivePreview() {
             onQueryChange = {},
             onRefresh = {},
             onToggleFavorite = {},
-            onQuickAlert = {},
+            onOpenAlertEditor = {},
             expandedKey = sample.favorites.first().key,
         )
     }
@@ -728,7 +793,7 @@ private fun HomeEmptyPreview() {
             onQueryChange = {},
             onRefresh = {},
             onToggleFavorite = {},
-            onQuickAlert = {},
+            onOpenAlertEditor = {},
             expandedKey = null,
         )
     }

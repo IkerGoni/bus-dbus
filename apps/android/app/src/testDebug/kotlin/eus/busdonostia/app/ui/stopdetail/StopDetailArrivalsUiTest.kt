@@ -18,6 +18,7 @@ import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.DegradedReason
 import eus.busdonostia.app.ui.components.ArrivalEtaCell
 import eus.busdonostia.app.ui.components.LocalReducedMotion
+import eus.busdonostia.app.ui.components.clockOf
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,7 +59,7 @@ class StopDetailArrivalsUiTest {
     }
 
     @Test
-    fun `llegadas de 83 y 113 minutos muestran hora en vez de minutos crudos`() {
+    fun `llegadas de 83 y 113 minutos muestran hora del movil en vez de minutos crudos`() {
         val fetched = 1_700_000_000_000L
         val first = Arrival("28", "32", "Ospitaleak", 83, "12:59", ArrivalSource.SCHEDULED, fetched, null)
         val second = first.copy(minutesAtFetch = 113, clockTime = "13:29")
@@ -71,8 +72,9 @@ class StopDetailArrivalsUiTest {
             }
         }
 
-        compose.onNodeWithText("12:59").assertExists()
-        compose.onNodeWithText("13:29").assertExists()
+        // Con reloj del móvil (P2-1), un clockTime de Dbus desfasado se ignora y se calcula desde fetchedAt + minutos.
+        compose.onNodeWithText(clockOf(fetched + 83 * 60_000L)).assertExists()
+        compose.onNodeWithText(clockOf(fetched + 113 * 60_000L)).assertExists()
         compose.onNodeWithText(context.getString(R.string.arrival_scheduled_relative, 1, 23)).assertExists()
         compose.onNodeWithText(context.getString(R.string.arrival_scheduled_relative, 1, 53)).assertExists()
         compose.onNodeWithText(context.getString(R.string.minutes_short, 83)).assertDoesNotExist()
@@ -104,7 +106,7 @@ class StopDetailArrivalsUiTest {
                         onToggleStopStar = {},
                         onSelectLine = {},
                         onRefresh = { retries++ },
-                        onCreateAlert = { _, _, _ -> },
+                        onOpenAlertEditor = {},
                     )
                 }
             }

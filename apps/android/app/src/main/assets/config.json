@@ -51,15 +51,25 @@
     "triggerBufferSec": 0,
     "expirationDays": 7,
     "minMinutesAhead": 1,
-    "maxMinutesAhead": 30,
+    "maxMinutesAhead": 60,
     "maxBadgeCount": 9,
     "maxWatchHours": 3,
-    "alarmTimeoutSec": 60
+    "alarmTimeoutSec": 60,
+    "quickPresetMinutes": [5, 10, 15],
+    "defaultActionableMinutesAhead": 5,
+    "defaultDistantMinutesAhead": 10,
+    "initialAdvanceMarginMinutes": 2,
+    "batteryLateTriggerMinMinutes": 1
+  },
+  "arrivalDisplay": {
+    "arrivingMaxMin": 1,
+    "actionableMin": 5
   },
   "geo": {
     "walkingSpeedKmh": 4.8,
     "routeFactor": 1.3,
     "maxWalkMeters": 2000,
+    "outOfNetworkMeters": 5000,
     "maxWalkMinutes": 30,
     "lastKnownMaxAgeSec": 120,
     "locationTimeoutSec": 10

@@ -1,12 +1,131 @@
 package eus.busdonostia.app.domain
 
 /*
- * A06 · Configurar aviso: borrador, validación y dedup (02-domain-contracts.md §1).
- * Puro: sin Android ni java.*. La UI solo pinta y llama a estas funciones.
+ * A06 · Configurar aviso: borrador, escala por tramos, previsión de disparo, validación y dedup
+ * (02-domain-contracts.md §1). Puro: sin Android ni java.*. La UI solo pinta y llama a estas funciones.
  */
 
-/** Chips rápidos de antelación, sincronizados con el slider. */
-val QUICK_MINUTES = listOf(2, 5, 8, 10, 15)
+private const val SLIDER_FINE_MAX_MIN = 15
+private const val SLIDER_COARSE_START_MIN = 20
+private const val SLIDER_COARSE_STEP_MIN = 5
+
+/**
+ * Escala por tramos del slider de antelación (P1-1):
+ * 1..15 de 1 en 1 y luego 20..max de 5 en 5 (24 posiciones exactas para 1..60).
+ */
+fun alertSliderSteps(range: IntRange = AlertsConfig().let { it.minMinutesAhead..it.maxMinutesAhead }): List<Int> {
+    if (range.isEmpty()) return emptyList()
+    return buildList {
+        add(range.first)
+        val fineEnd = minOf(range.last, SLIDER_FINE_MAX_MIN)
+        for (minute in maxOf(range.first, 1)..fineEnd) {
+            add(minute)
+        }
+        var coarse = SLIDER_COARSE_START_MIN
+        while (coarse <= range.last) {
+            if (coarse >= range.first) add(coarse)
+            coarse += SLIDER_COARSE_STEP_MIN
+        }
+        add(range.last)
+    }.distinct().sorted()
+}
+
+val DEFAULT_ALERT_SLIDER_STEPS: List<Int> = alertSliderSteps(1..60)
+
+/** Convierte una posición discreta del slider a minutos reales dentro de [steps]. */
+fun sliderPositionToMinutes(position: Int, steps: List<Int> = DEFAULT_ALERT_SLIDER_STEPS): Int {
+    if (steps.isEmpty()) return AlertsConfig().minMinutesAhead
+    return steps[position.coerceIn(0, steps.lastIndex)]
+}
+
+/** Convierte minutos de antelación a la posición más cercana del slider dentro de [steps]. */
+fun minutesToSliderPosition(minutes: Int, steps: List<Int> = DEFAULT_ALERT_SLIDER_STEPS): Int {
+    if (steps.isEmpty()) return 0
+    var bestIndex = 0
+    var bestDistance = Int.MAX_VALUE
+    for (index in steps.indices) {
+        val distance = kotlin.math.abs(steps[index] - minutes)
+        if (distance < bestDistance) {
+            bestDistance = distance
+            bestIndex = index
+        }
+    }
+    return bestIndex
+}
+
+/**
+ * Fracción [0f, 1f] del slider a partir de la cual los valores son `>= etaMinutes` (tramo inactivo).
+ * Devuelve null si no hay ETA o si toda la escala queda estrictamente por debajo de la ETA.
+ */
+fun sliderEtaInactiveStartFraction(
+    etaMinutes: Int?,
+    steps: List<Int> = DEFAULT_ALERT_SLIDER_STEPS,
+): Float? {
+    if (etaMinutes == null || steps.size < 2) return null
+    val firstInactiveIndex = steps.indexOfFirst { it >= etaMinutes }
+    if (firstInactiveIndex < 0) return null
+    return (firstInactiveIndex.toFloat() / steps.lastIndex.toFloat()).coerceIn(0f, 1f)
+}
+
+/**
+ * Previsión de disparo basada exclusivamente en el dominio relativo del motor y el reloj del móvil
+ * (`fetchedAtMs + minutesAtFetch`), nunca en el campo `hora` publicado por Dbus (P2-1).
+ */
+sealed interface AlertTriggerPreview {
+    /** Sin llegada utilizable (sin ETA, sin servicio, vacío o datos caducados/error). */
+    data object NoEta : AlertTriggerPreview
+
+    /** Antelación >= ETA restante: el motor disparará al guardar («Sonará al guardar»). */
+    data class ImmediateOnSave(val remainingMin: Int) : AlertTriggerPreview
+
+    /** Disparará en el futuro; [triggerAtMs] está anclado al reloj del móvil. */
+    data class Scheduled(
+        val triggerAtMs: Long,
+        val waitMinutes: Int,
+        val remainingMin: Int,
+    ) : AlertTriggerPreview
+}
+
+/**
+ * Calcula la previsión de disparo reutilizando la misma condición relativa que `computeAlertStatus`.
+ */
+fun computeAlertTriggerPreview(
+    arrival: Arrival?,
+    minutesAhead: Int,
+    nowMs: Long,
+    config: AlertsConfig = AlertsConfig(),
+): AlertTriggerPreview {
+    if (arrival == null) return AlertTriggerPreview.NoEta
+    val notifyEarlyMs = config.triggerBufferSec * 1_000L
+    val effectiveRemaining = remainingMinutes(arrival, nowMs + notifyEarlyMs)
+    val currentRemaining = remainingMinutes(arrival, nowMs)
+    if (effectiveRemaining <= minutesAhead) {
+        return AlertTriggerPreview.ImmediateOnSave(remainingMin = currentRemaining)
+    }
+    val arrivalAtMs = estimatedArrivalAtMs(arrival)
+    val triggerAtMs = maxOf(nowMs, arrivalAtMs - minutesAhead * 60_000L - notifyEarlyMs)
+    return AlertTriggerPreview.Scheduled(
+        triggerAtMs = triggerAtMs,
+        waitMinutes = (currentRemaining - minutesAhead).coerceAtLeast(1),
+        remainingMin = currentRemaining,
+    )
+}
+
+/**
+ * Indica si un disparo real llegó tarde por restricción de batería (decisión Iker 2026-11-30):
+ * - Excluye los avisos cuyo disparo inmediato ya estaba previsto al guardar («Sonará al guardar»).
+ * - Reactiva el banner si el bus estaba al menos [AlertsConfig.batteryLateTriggerMinMinutes]
+ *   minuto(s) por debajo del margen elegido (`minutesAhead - remainingAtTriggerMinutes >= umbral`).
+ */
+fun isLateBatteryTrigger(
+    minutesAhead: Int,
+    remainingAtTriggerMinutes: Int,
+    expectedImmediateOnSave: Boolean,
+    config: AlertsConfig = AlertsConfig(),
+): Boolean {
+    if (expectedImmediateOnSave) return false
+    return (minutesAhead - remainingAtTriggerMinutes) >= config.batteryLateTriggerMinMinutes
+}
 
 data class AlertDraft(
     val stopId: String? = null,

@@ -32,4 +32,26 @@ class AlertsDiagnosticTest {
         assertNull(alertsDiagnostic(unrestricted, modes, null, false))
         assertNull(alertsDiagnostic(withChannel, emptyList(), reason, false))
     }
+
+    @Test
+    fun `descartar el banner de bateria lo oculta hasta su reactivacion`() {
+        val restricted = SystemStatus(
+            notificationsEnabled = true,
+            batteryUnrestricted = false,
+            arrivalsChannelEnabled = true,
+            alarmChannelEnabled = true,
+        )
+        val modes = listOf(AlertMode.NOTIFICATION)
+        assertEquals(
+            AlertsDiagnostic.BatteryRestricted,
+            alertsDiagnostic(restricted, modes, null, pollWarning = false, batteryBannerDismissed = false),
+        )
+        assertNull(
+            alertsDiagnostic(restricted, modes, null, pollWarning = false, batteryBannerDismissed = true),
+        )
+        assertEquals(
+            AlertsDiagnostic.PollWarning,
+            alertsDiagnostic(restricted, modes, null, pollWarning = true, batteryBannerDismissed = true),
+        )
+    }
 }

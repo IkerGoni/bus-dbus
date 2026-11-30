@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="alert_sheet_trigger_clock">Sonará hacia las %1$s</string>
+    <string name="alert_sheet_trigger_immediate">Sonará al guardar</string>
+    <string name="alert_sheet_trigger_next_line">Antes del próximo %1$s</string>
+    <string name="alert_sheet_pick_line">Elige una línea</string>
+    <string name="alert_sheet_alarm_hint">Suena hasta que la apagues (máx. %1$d s)</string>
+    <string name="alert_save_alarm">Guardar alarma</string>
+    <string name="alert_save_changes">Guardar cambios</string>
+    <string name="alert_sheet_once_caption">Avisa una vez</string>
+    <string name="alert_next_in_clock">Te aviso en %1$d min · %2$s</string>
+    <string name="alert_next_now">Te aviso ahora</string>
+    <string name="alert_next_bus_eta">Autobús: %1$s</string>
+    <string name="alerts_battery_dismiss">Descartar aviso de batería</string>
+    <string name="settings_battery_late_trigger_hint">Un aviso reciente llegó tarde por la optimización de batería.</string>
+    <string name="settings_clock_drift_banner">La hora del móvil difiere %1$d min de la publicada por Dbus. Las horas mostradas usan el reloj del móvil.</string>
+    <string name="settings_attention_badge">Ajustes (requiere atención)</string>
+    <string name="stop_filtered_empty_alert">Avisarme cuando venga</string>
+    <string name="stop_filtered_empty_show_all">Ver todas</string>
+    <string name="a11y_edit_alert_for_arrival">Editar aviso de la línea %1$s hacia %2$s</string>
+    <string name="a11y_open_stop_detail">Abrir parada %1$s</string>
+    <string name="alert_paused">Aviso pausado</string>
+    <string name="alert_sheet_feed_error">No se pudo consultar Dbus</string>
+</resources>

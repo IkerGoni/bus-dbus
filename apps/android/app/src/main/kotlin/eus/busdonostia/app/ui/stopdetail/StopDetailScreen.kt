@@ -30,10 +30,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Directions
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.NotificationAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,8 +45,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,13 +61,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.Arrival
+import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.DegradedReason
+import eus.busdonostia.app.domain.FreshnessConfig
+import eus.busdonostia.app.domain.normalizeLine
 import eus.busdonostia.app.ui.ScreenChrome
 import eus.busdonostia.app.ui.appSavedStateViewModel
-import eus.busdonostia.app.ui.alerts.AlertEditorSheet
+import eus.busdonostia.app.ui.alerts.AlertArrivalTarget
+import eus.busdonostia.app.ui.alerts.AlertEditorRequest
 import eus.busdonostia.app.ui.components.AccentRailCard
 import eus.busdonostia.app.ui.components.ArrivalDisplayFormatter
 import eus.busdonostia.app.ui.components.ArrivalEtaCell
@@ -103,7 +107,7 @@ fun StopDetailScreen(
     highlightLine: String?,
     sharedOrigin: String?,
     onBack: () -> Unit,
-    onCreateAlert: (stopId: String, lineId: String?, destination: String?) -> Unit,
+    onOpenAlertEditor: (AlertEditorRequest) -> Unit,
 ) {
     val vm = appSavedStateViewModel(key = "stop:$stopId") { app, savedState ->
         StopDetailViewModel(app, savedState.get<String>("stopId") ?: stopId, savedState.get<String>("line") ?: highlightLine)
@@ -134,7 +138,7 @@ fun StopDetailScreen(
         onToggleStopStar = vm::toggleStopStar,
         onSelectLine = vm::selectLine,
         onRefresh = vm::refresh,
-        onCreateAlert = onCreateAlert,
+        onOpenAlertEditor = onOpenAlertEditor,
     )
 }
 
@@ -149,23 +153,10 @@ internal fun StopDetailContent(
     onToggleStopStar: () -> Unit,
     onSelectLine: (String?) -> Unit,
     onRefresh: () -> Unit,
-    onCreateAlert: (stopId: String, lineId: String?, destination: String?) -> Unit,
+    onOpenAlertEditor: (AlertEditorRequest) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val stopId = state.stopId
-    var quickAlert by remember(stopId) { mutableStateOf<QuickStopAlert?>(null) }
-    quickAlert?.let { alert ->
-        val arrival = alert.target.arrival
-        AlertEditorSheet(
-            stopId = stopId,
-            lineId = arrival.lineId,
-            destination = arrival.destination.ifBlank { null },
-            arrivalAtMs = ArrivalDisplayFormatter.arrivalAtMs(arrival),
-            arrivalMinutes = alert.target.minutes,
-            onDismiss = { quickAlert = null },
-            earliestArrivalAtMs = alert.earliestArrivalAtMs,
-        )
-    }
 
     Column(modifier.fillMaxSize()) {
         ScreenChrome {
@@ -214,17 +205,13 @@ internal fun StopDetailContent(
                 Arrivals(
                     state = state,
                     onRetry = onRefresh,
-                    onCreateAlert = { onCreateAlert(stopId, null, null) },
-                    onBell = { target ->
-                        quickAlert = QuickStopAlert(target, ArrivalDisplayFormatter.earliestArrivalAtMs(state.rows, target))
-                    },
+                    onSelectLine = onSelectLine,
+                    onOpenAlertEditor = onOpenAlertEditor,
                 )
             }
         }
     }
 }
-
-private data class QuickStopAlert(val target: ArrivalRow, val earliestArrivalAtMs: Long?)
 
 @Composable
 private fun LineChips(
@@ -273,8 +260,8 @@ private fun LineChips(
 private fun Arrivals(
     state: StopDetailUiState,
     onRetry: () -> Unit,
-    onCreateAlert: () -> Unit,
-    onBell: (ArrivalRow) -> Unit,
+    onSelectLine: (String?) -> Unit,
+    onOpenAlertEditor: (AlertEditorRequest) -> Unit,
 ) {
     val bottomDockInset = LocalBottomDockInset.current
     BrandPullToRefreshBox(
@@ -286,7 +273,7 @@ private fun Arrivals(
             modifier = Modifier.fillMaxSize().consumeWindowInsets(PaddingValues(bottom = bottomDockInset)),
             contentPadding = PaddingValues(bottom = DesignTokens.spacingLg + bottomDockInset),
         ) {
-            stopDetailItems(state, onRetry, onCreateAlert, onBell)
+            stopDetailItems(state, onRetry, onSelectLine, onOpenAlertEditor)
         }
     }
 }
@@ -294,22 +281,58 @@ private fun Arrivals(
 private fun LazyListScope.stopDetailItems(
     state: StopDetailUiState,
     onRetry: () -> Unit,
-    onCreateAlert: () -> Unit,
-    onBell: (ArrivalRow) -> Unit,
+    onSelectLine: (String?) -> Unit,
+    onOpenAlertEditor: (AlertEditorRequest) -> Unit,
 ) {
+    val stopId = state.stopId
+    val displayCfg = state.arrivalDisplayConfig
+    val openArrivalBell: (ArrivalRow) -> Unit = { target ->
+        val activeAlert = state.activeAlertsByLine[normalizeLine(target.arrival.lineId)]
+        if (activeAlert != null) {
+            onOpenAlertEditor(AlertEditorRequest.Edit(activeAlert.id))
+        } else {
+            onOpenAlertEditor(
+                AlertEditorRequest.New(
+                    stopId = stopId,
+                    lineId = target.arrival.lineId,
+                    destination = target.arrival.destination.ifBlank { null },
+                    target = AlertArrivalTarget(
+                        arrival = target.arrival,
+                        minutes = target.minutes,
+                        earliestArrivalAtMs = ArrivalDisplayFormatter.earliestArrivalAtMs(state.rows, target, displayCfg),
+                    ),
+                ),
+            )
+        }
+    }
+
     item(key = "stop-arrivals-header", contentType = "arrival_header") {
         ArrivalsHeader(state, onRetry = onRetry)
     }
     item(key = "stop-arrivals-status", contentType = "arrivals_status") {
-        ArrivalsStatus(view = state.view, onCreateAlert = onCreateAlert)
+        ArrivalsStatus(
+            view = state.view,
+            onCreateAlert = { onOpenAlertEditor(AlertEditorRequest.New(stopId = stopId)) },
+        )
     }
     if (state.showsArrivals) {
         if (state.rows.isEmpty()) {
+            val selectedLine = state.selectedLine
             item(key = "stop-line-empty", contentType = "status_message") {
                 StatusMessage(
                     illustration = { EmptyStopsIllustration() },
-                    title = stringResource(R.string.stop_line_empty, state.selectedLine.orEmpty()),
+                    title = stringResource(R.string.stop_line_empty, selectedLine.orEmpty()),
                     body = null,
+                    tonalAction = selectedLine?.let { line ->
+                        stringResource(R.string.stop_filtered_empty_alert) to {
+                            onOpenAlertEditor(AlertEditorRequest.New(stopId = stopId, lineId = line))
+                        }
+                    },
+                    textAction = if (selectedLine != null) {
+                        stringResource(R.string.stop_filtered_empty_show_all) to { onSelectLine(null) }
+                    } else {
+                        null
+                    },
                 )
             }
         } else {
@@ -318,18 +341,26 @@ private fun LazyListScope.stopDetailItems(
                 val following = state.rows.asSequence().drop(index + 1)
                     .filter { ArrivalDisplayFormatter.sameDirection(row.arrival, it.arrival) }
                 val next = following.firstOrNull()
-                val eligibleNext = following.firstOrNull { ArrivalDisplayFormatter.alertTarget(row, it) == it }
-                val target = ArrivalDisplayFormatter.alertTarget(row, eligibleNext).takeIf { state.frozenAtMs == null }
+                val eligibleNext = following.firstOrNull { ArrivalDisplayFormatter.alertTarget(row, it, displayCfg) == it }
+                val target = ArrivalDisplayFormatter.alertTarget(row, eligibleNext, displayCfg).takeIf { state.frozenAtMs == null }
                 Triple(row, if (target == row) next else target ?: next, target)
             }
             val (_, heroNext, heroTarget) = nextRows.first()
+            val heroActiveAlert = state.activeAlertsByLine[normalizeLine(hero.arrival.lineId)]
             item(key = "hero-${hero.key}", contentType = "hero_arrival") {
                 NextBusHeroBoard(
                     row = hero,
                     next = heroNext,
                     frozenAtMs = state.frozenAtMs,
                     walkMinutes = state.walkMinutes,
-                    onBell = heroTarget?.let { { onBell(it) } },
+                    hasActiveAlert = heroActiveAlert != null,
+                    freshnessConfig = state.freshnessConfig,
+                    arrivalDisplayConfig = displayCfg,
+                    onBell = when {
+                        heroActiveAlert != null -> { { onOpenAlertEditor(AlertEditorRequest.Edit(heroActiveAlert.id)) } }
+                        heroTarget != null -> { { openArrivalBell(heroTarget) } }
+                        else -> null
+                    },
                     modifier = Modifier.padding(
                         horizontal = DesignTokens.spacingLg,
                         vertical = DesignTokens.spacingXs,
@@ -342,6 +373,7 @@ private fun LazyListScope.stopDetailItems(
                     SectionLabel(stringResource(R.string.stop_following_arrivals))
                 }
                 items(following, key = { it.first.key }, contentType = { "arrival_row" }) { (row, next, target) ->
+                    val rowActiveAlert = state.activeAlertsByLine[normalizeLine(row.arrival.lineId)]
                     Column(modifier = motionAnimateItem()) {
                         ArrivalLine(
                             row = row,
@@ -352,7 +384,14 @@ private fun LazyListScope.stopDetailItems(
                                     ArrivalDisplayFormatter.sameDirection(candidate.arrival, row.arrival)
                                 } == row
                             },
-                            onBell = target?.let { { onBell(it) } },
+                            hasActiveAlert = rowActiveAlert != null,
+                            freshnessConfig = state.freshnessConfig,
+                            arrivalDisplayConfig = displayCfg,
+                            onBell = when {
+                                rowActiveAlert != null -> { { onOpenAlertEditor(AlertEditorRequest.Edit(rowActiveAlert.id)) } }
+                                target != null -> { { openArrivalBell(target) } }
+                                else -> null
+                            },
                         )
                         HorizontalDivider(
                             Modifier.padding(start = DesignTokens.arrivalDividerInset),
@@ -450,11 +489,24 @@ internal fun NextBusHeroBoard(
     onBell: (() -> Unit)?,
     modifier: Modifier = Modifier,
     walkMinutes: Int? = null,
+    hasActiveAlert: Boolean = false,
+    freshnessConfig: FreshnessConfig = FreshnessConfig(),
+    arrivalDisplayConfig: ArrivalDisplayConfig = ArrivalDisplayConfig(),
 ) {
     AccentRailCard(accentColor = lineColor(row.arrival.lineId), modifier = modifier) {
         Column(Modifier.padding(vertical = DesignTokens.spacingSm)) {
             SectionLabel(stringResource(R.string.stop_next_bus))
-            ArrivalLine(row, next, frozenAtMs, onBell, hero = true, walkMinutes = walkMinutes)
+            ArrivalLine(
+                row = row,
+                next = next,
+                frozenAtMs = frozenAtMs,
+                onBell = onBell,
+                hero = true,
+                walkMinutes = walkMinutes,
+                hasActiveAlert = hasActiveAlert,
+                freshnessConfig = freshnessConfig,
+                arrivalDisplayConfig = arrivalDisplayConfig,
+            )
         }
     }
 }
@@ -532,6 +584,9 @@ private fun ArrivalLine(
     onBell: (() -> Unit)?,
     hero: Boolean = false,
     walkMinutes: Int? = null,
+    hasActiveAlert: Boolean = false,
+    freshnessConfig: FreshnessConfig = FreshnessConfig(),
+    arrivalDisplayConfig: ArrivalDisplayConfig = ArrivalDisplayConfig(),
 ) {
     val arrival = row.arrival
     val destination = arrival.destination.ifBlank { stringResource(R.string.destination_unknown) }
@@ -558,15 +613,28 @@ private fun ArrivalLine(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        ArrivalEtaCell(row, next, frozenAtMs, walkMinutes = walkMinutes, modifier = Modifier.weight(1f))
+        ArrivalEtaCell(
+            row = row,
+            next = next,
+            frozenAtMs = frozenAtMs,
+            walkMinutes = walkMinutes,
+            freshnessConfig = freshnessConfig,
+            displayConfig = arrivalDisplayConfig,
+            modifier = Modifier.weight(1f),
+        )
         IconButton(
             onClick = { onBell?.invoke() },
             enabled = onBell != null,
             modifier = Modifier.size(DesignTokens.touchTargetMin),
         ) {
             Icon(
-                Icons.Outlined.NotificationAdd,
-                contentDescription = stringResource(R.string.a11y_alert_for_arrival, arrival.lineId, destination),
+                imageVector = if (hasActiveAlert) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationAdd,
+                contentDescription = stringResource(
+                    if (hasActiveAlert) R.string.a11y_edit_alert_for_arrival else R.string.a11y_alert_for_arrival,
+                    arrival.lineId,
+                    destination,
+                ),
+                tint = if (hasActiveAlert) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -578,6 +646,8 @@ private fun StatusMessage(
     title: String,
     body: String?,
     action: Pair<String, () -> Unit>? = null,
+    tonalAction: Pair<String, () -> Unit>? = null,
+    textAction: Pair<String, () -> Unit>? = null,
 ) {
     Column(
         modifier = Modifier
@@ -613,6 +683,22 @@ private fun StatusMessage(
                 Text(action.first)
             }
         }
+        if (tonalAction != null) {
+            FilledTonalButton(
+                onClick = tonalAction.second,
+                modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin),
+            ) {
+                Text(tonalAction.first)
+            }
+        }
+        if (textAction != null) {
+            TextButton(
+                onClick = textAction.second,
+                modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin),
+            ) {
+                Text(textAction.first)
+            }
+        }
     }
 }
 
@@ -646,7 +732,7 @@ private fun StopDetailLivePreview() {
             onToggleStopStar = {},
             onSelectLine = {},
             onRefresh = {},
-            onCreateAlert = { _, _, _ -> },
+            onOpenAlertEditor = {},
         )
     }
 }

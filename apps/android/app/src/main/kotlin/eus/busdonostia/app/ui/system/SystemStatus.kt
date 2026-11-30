@@ -75,6 +75,12 @@ fun blockedChannelNoticeForMode(
     }
 }
 
+/** Indica si el icono de Ajustes debe mostrar un punto de atención por batería o deriva de reloj (P1-7 / P2-1). */
+fun shouldShowSettingsIndicator(
+    status: SystemStatus,
+    clockDriftDetected: Boolean = false,
+): Boolean = !status.batteryUnrestricted || clockDriftDetected
+
 fun readSystemStatus(context: Context): SystemStatus {
     val power = context.getSystemService(PowerManager::class.java)
     val manager = NotificationManagerCompat.from(context)

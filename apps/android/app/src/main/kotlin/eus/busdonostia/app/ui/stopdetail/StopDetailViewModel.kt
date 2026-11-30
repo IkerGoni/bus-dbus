@@ -8,6 +8,9 @@ import eus.busdonostia.app.data.db.toggle
 import eus.busdonostia.app.data.live.StopFeeds
 import eus.busdonostia.app.data.live.feedView
 import eus.busdonostia.app.data.live.freshnessWakeFlow
+import eus.busdonostia.app.domain.AlertRule
+import eus.busdonostia.app.domain.AlertsConfig
+import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.Catalog
@@ -16,8 +19,10 @@ import eus.busdonostia.app.domain.FavoriteType
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.StopFeed
 import eus.busdonostia.app.domain.Ticker
+import eus.busdonostia.app.domain.alertItem
 import eus.busdonostia.app.domain.arrivalRows
 import eus.busdonostia.app.domain.favoriteId
+import eus.busdonostia.app.domain.isActiveGroup
 import eus.busdonostia.app.domain.normalizeLine
 import eus.busdonostia.app.domain.sanitizeHighlightLine
 import eus.busdonostia.app.domain.stopByCode
@@ -73,8 +78,12 @@ data class StopDetailUiState(
     val lastUpdatedMs: Long? = null,
     /** Minutos a pie desde la última ubicación reciente (solo en memoria, nunca persistida). */
     val walkMinutes: Int? = null,
+    /** Avisos activos de esta parada indexados por código público de línea (campana activa → Edit). */
+    val activeAlertsByLine: Map<String, AlertRule> = emptyMap(),
     /** Atribución ODbL de las coordenadas (se usan en `Cómo llegar`). */
     val coordinatesAttribution: String? = null,
+    val freshnessConfig: FreshnessConfig = FreshnessConfig(),
+    val arrivalDisplayConfig: ArrivalDisplayConfig = ArrivalDisplayConfig(),
     val clockDriftMaxMinutes: Int = FreshnessConfig().clockDriftMaxMinutes,
     val clockTimeZoneId: String = FreshnessConfig().clockTimeZoneId,
 )
@@ -89,7 +98,10 @@ internal fun stopDetailUiState(
     entry: StopFeeds?,
     nowMs: Long,
     freshnessConfig: FreshnessConfig = FreshnessConfig(),
+    alertsConfig: AlertsConfig = AlertsConfig(),
+    arrivalDisplayConfig: ArrivalDisplayConfig = ArrivalDisplayConfig(),
     favorites: List<Favorite> = emptyList(),
+    alerts: List<AlertRule> = emptyList(),
     selectedLine: String? = null,
     refreshing: Boolean = false,
     walkMinutes: Int? = null,
@@ -103,6 +115,11 @@ internal fun stopDetailUiState(
     val starredLines = favorites
         .filter { it.type == FavoriteType.STOP_LINE && it.stopId == stopId }
         .mapNotNullTo(HashSet()) { it.lineId }
+    val activeAlertsByLine = alerts
+        .asSequence()
+        .filter { it.stopId == stopId }
+        .filter { rule -> isActiveGroup(alertItem(rule, usable, nowMs, alertsConfig).status) }
+        .associateBy { normalizeLine(it.lineId) }
     // Las líneas favoritas de esta parada van primero en los chips y tras la primera llegada.
     val lineIds = catalog?.let { stopLineIds(it, stopId, usable) }.orEmpty().sortedByDescending { it in starredLines }
     // Deep link externo (A5-12): el resalte solo vale si es una línea real de esta parada.
@@ -128,7 +145,10 @@ internal fun stopDetailUiState(
         starredLines = starredLines,
         lastUpdatedMs = valid?.fetchedAtMs,
         walkMinutes = walkMinutes,
+        activeAlertsByLine = activeAlertsByLine,
         coordinatesAttribution = catalog?.coordinates?.attribution,
+        freshnessConfig = freshnessConfig,
+        arrivalDisplayConfig = arrivalDisplayConfig,
         clockDriftMaxMinutes = freshnessConfig.clockDriftMaxMinutes,
         clockTimeZoneId = freshnessConfig.clockTimeZoneId,
     )
@@ -156,6 +176,7 @@ class StopDetailViewModel internal constructor(
     private val toggleFavorite: suspend (FavoriteType, String, String?, Long) -> Unit,
     private val appScope: CoroutineScope,
     private val walkingMinutesTo: suspend (String) -> Int? = { null },
+    private val alerts: StateFlow<List<AlertRule>?> = MutableStateFlow(emptyList()),
 ) : ViewModel() {
     constructor(
         container: AppContainer,
@@ -175,6 +196,7 @@ class StopDetailViewModel internal constructor(
         toggleFavorite = { type, id, lineId, atMs -> container.database.favorites().toggle(type, id, lineId, atMs) },
         appScope = container.appScope,
         walkingMinutesTo = { container.recentWalkingMinutesTo(it) },
+        alerts = container.alerts,
     )
 
     private val refreshing = MutableStateFlow(false)
@@ -206,7 +228,10 @@ class StopDetailViewModel internal constructor(
         entry = feeds.value[stopId],
         nowMs = ticker.currentTimeMs(),
         freshnessConfig = config.value.freshness,
+        alertsConfig = config.value.alerts,
+        arrivalDisplayConfig = config.value.arrivalDisplay,
         favorites = favorites.value,
+        alerts = alerts.value.orEmpty(),
         selectedLine = selectedLine.value,
         refreshing = refreshing.value,
         walkMinutes = walkMinutes.value,
@@ -229,14 +254,18 @@ class StopDetailViewModel internal constructor(
                             feedState,
                             timeAndConfig,
                             favorites,
-                        ) { catalogResult, feed, (nowMs, cfg), favs ->
+                            alerts,
+                        ) { catalogResult, feed, (nowMs, cfg), favs, allAlerts ->
                             stopDetailUiState(
                                 stopId = stopId,
                                 catalogResult = catalogResult,
                                 entry = feed.entry,
                                 nowMs = nowMs,
                                 freshnessConfig = cfg.freshness,
+                                alertsConfig = cfg.alerts,
+                                arrivalDisplayConfig = cfg.arrivalDisplay,
                                 favorites = favs,
+                                alerts = allAlerts.orEmpty(),
                                 selectedLine = feed.selectedLine,
                                 refreshing = feed.refreshing,
                                 walkMinutes = feed.walkMinutes,

@@ -64,6 +64,8 @@ data class StopsUiState(
     val coordinatesAttribution: String? = null,
     /** Metros por minuto a pie derivados de `geo.walkingSpeedKmh` (nota de estimación, A5-10). */
     val walkMetersPerMin: Int = (GeoConfig().walkingSpeedKmh * 1_000 / 60).toInt(),
+    /** Configuración geográfica activa inyectada en formateo de distancias. */
+    val geoConfig: GeoConfig = GeoConfig(),
     /** Límite de recientes de `uiLimits.recentStopsLimit` (estado vacío de Recientes, A5-10). */
     val recentStopsLimit: Int = UiLimitsConfig().recentStopsLimit,
 )
@@ -137,6 +139,7 @@ class StopsViewModel(private val container: AppContainer) : ViewModel() {
             recentRows = recentRows,
             coordinatesAttribution = catalog.coordinates.attribution,
             walkMetersPerMin = (cfg.geo.walkingSpeedKmh * 1_000 / 60).toInt(),
+            geoConfig = cfg.geo,
             recentStopsLimit = cfg.uiLimits.recentStopsLimit,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), StopsUiState())

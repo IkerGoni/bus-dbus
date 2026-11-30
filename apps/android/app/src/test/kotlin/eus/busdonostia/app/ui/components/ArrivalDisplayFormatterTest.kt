@@ -1,8 +1,12 @@
 package eus.busdonostia.app.ui.components
 
+import eus.busdonostia.app.domain.AlertsConfig
 import eus.busdonostia.app.domain.Arrival
+import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
+import eus.busdonostia.app.domain.FreshnessConfig
+import eus.busdonostia.app.domain.GeoConfig
 import eus.busdonostia.app.domain.estimatedArrivalAtMs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -12,9 +16,9 @@ import java.time.ZoneId
 
 class ArrivalDisplayFormatterTest {
     @Test
-    fun distantArrivalsUseClockAndKeepTheActualRelativeMinutes() {
+    fun distantArrivalsUsePhoneClockAndValidatedDbusClockWhenCoherent() {
         val zone = ZoneId.of("Europe/Madrid")
-        val morning = Instant.parse("2026-11-30T11:36:00Z").toEpochMilli()
+        val morning = Instant.parse("2026-11-30T11:36:00Z").toEpochMilli() // 12:36 CET
         val eightyThree = arrival(83, "13:59", morning)
         val oneHundredThirteen = arrival(113, "14:29", morning)
         for (item in listOf(eightyThree, oneHundredThirteen)) {
@@ -23,35 +27,53 @@ class ArrivalDisplayFormatterTest {
         }
         assertEquals(ArrivalDisplayFormatter.RelativeTime(1, 23), ArrivalDisplayFormatter.relativeTime(83))
         assertEquals(ArrivalDisplayFormatter.RelativeTime(1, 53), ArrivalDisplayFormatter.relativeTime(113))
-        assertEquals(Instant.parse("2026-11-30T12:59:00Z").toEpochMilli(), ArrivalDisplayFormatter.arrivalAtMs(eightyThree, zone))
-        assertEquals(Instant.parse("2026-11-30T13:29:00Z").toEpochMilli(), ArrivalDisplayFormatter.arrivalAtMs(oneHundredThirteen, zone))
+        assertEquals(Instant.parse("2026-11-30T12:59:00Z").toEpochMilli(), ArrivalDisplayFormatter.arrivalAtMs(eightyThree))
+        assertEquals(Instant.parse("2026-11-30T13:29:00Z").toEpochMilli(), ArrivalDisplayFormatter.arrivalAtMs(oneHundredThirteen))
+        assertEquals("13:59", ArrivalDisplayFormatter.arrivalClockText(eightyThree, FreshnessConfig(), zone))
+        assertEquals("14:29", ArrivalDisplayFormatter.arrivalClockText(oneHundredThirteen, FreshnessConfig(), zone))
     }
 
     @Test
-    fun clockAfterMidnightCarriesTheNextLocalDate() {
+    fun clockAfterMidnightAndClockDriftAlwaysStayAnchoredToPhoneClock() {
         val zone = ZoneId.of("Europe/Madrid")
-        val evening = Instant.parse("2026-11-30T22:20:00Z").toEpochMilli()
+        val evening = Instant.parse("2026-11-30T22:20:00Z").toEpochMilli() // 23:20 CET -> +83 min = 00:43 CET
         val afterMidnight = arrival(83, "00:43", evening)
-        assertEquals(Instant.parse("2026-11-30T23:43:00Z").toEpochMilli(), ArrivalDisplayFormatter.arrivalAtMs(afterMidnight, zone))
+        assertEquals(Instant.parse("2026-11-30T23:43:00Z").toEpochMilli(), ArrivalDisplayFormatter.arrivalAtMs(afterMidnight))
+        assertEquals("00:43", ArrivalDisplayFormatter.arrivalClockText(afterMidnight, FreshnessConfig(), zone))
         assertEquals(ArrivalDisplayFormatter.Horizon.FROZEN, ArrivalDisplayFormatter.horizon(0, frozen = true))
+
+        // Desfase de +6 h y -6 h en la hora publicada por Dbus: se ignora y se usa fetchedAt + minutos.
+        val driftedPlus = arrival(83, "06:43", evening)
+        val driftedMinus = arrival(83, "18:43", evening)
+        assertEquals(estimatedArrivalAtMs(driftedPlus), ArrivalDisplayFormatter.arrivalAtMs(driftedPlus))
+        assertEquals(estimatedArrivalAtMs(driftedMinus), ArrivalDisplayFormatter.arrivalAtMs(driftedMinus))
+        assertEquals("00:43", ArrivalDisplayFormatter.arrivalClockText(driftedPlus, FreshnessConfig(), zone))
+        assertEquals("00:43", ArrivalDisplayFormatter.arrivalClockText(driftedMinus, FreshnessConfig(), zone))
     }
 
     @Test
-    fun walkingMinutesOnlyAppearThrough1200MetersAndPillEndsAt5000Meters() {
-        val short = ArrivalDisplayFormatter.walkingDistance(350, 4)
-        assertEquals(4, short?.minutes)
-        assertEquals(14, ArrivalDisplayFormatter.walkingDistance(1_200, 14)?.minutes)
-        // 1.200 m × factor de recorrido urbano 1,3 / 80 m/min = 19,5 → 20 min.
-        assertEquals(20, ArrivalDisplayFormatter.walkingMinutes(1_200, speedKmh = 4.8))
-        assertNull(ArrivalDisplayFormatter.walkingDistance(1_201, 15)?.minutes)
-        assertNull(ArrivalDisplayFormatter.walkingMinutes(1_201, speedKmh = 4.8))
-        assertNull(ArrivalDisplayFormatter.walkingDistance(2_400, 27)?.minutes)
-        assertEquals(5_000L, ArrivalDisplayFormatter.walkingDistance(5_000, 60)?.meters)
-        assertNull(ArrivalDisplayFormatter.walkingDistance(5_001, 61))
+    fun walkingDistanceAndMinutesConsumeGeoConfigThresholds() {
+        val defaultGeo = GeoConfig() // maxWalkMeters = 2000, maxWalkMinutes = 30, outOfNetworkMeters = 5000
+        assertEquals(4, ArrivalDisplayFormatter.walkingDistance(350, 4, defaultGeo)?.minutes)
+        assertEquals(20, ArrivalDisplayFormatter.walkingDistance(2_000, 20, defaultGeo)?.minutes)
+        assertNull(ArrivalDisplayFormatter.walkingDistance(2_000, 31, defaultGeo)?.minutes)
+        assertEquals(30, ArrivalDisplayFormatter.walkingMinutes(1_800, defaultGeo))
+        assertNull(ArrivalDisplayFormatter.walkingMinutes(2_000, defaultGeo)) // 2000 m * 1.3 / 80 = 33 min > maxWalkMinutes(30)
+        assertNull(ArrivalDisplayFormatter.walkingDistance(2_001, 25, defaultGeo)?.minutes)
+        assertNull(ArrivalDisplayFormatter.walkingMinutes(2_001, defaultGeo))
+        assertEquals(5_000L, ArrivalDisplayFormatter.walkingDistance(5_000, 60, defaultGeo)?.meters)
+        assertNull(ArrivalDisplayFormatter.walkingDistance(5_001, 61, defaultGeo))
+
+        // Config personalizada (p. ej. 1200 m / 3000 m)
+        val customGeo = GeoConfig(maxWalkMeters = 1_200, outOfNetworkMeters = 3_000)
+        assertEquals(20, ArrivalDisplayFormatter.walkingMinutes(1_200, customGeo))
+        assertNull(ArrivalDisplayFormatter.walkingMinutes(1_201, customGeo))
+        assertEquals(3_000L, ArrivalDisplayFormatter.walkingDistance(3_000, 40, customGeo)?.meters)
+        assertNull(ArrivalDisplayFormatter.walkingDistance(3_001, 41, customGeo))
     }
 
     @Test
-    fun imminentAlertTargetsTheNextBusInTheSameDirection() {
+    fun imminentAlertAndHorizonsConsumeInjectedDisplayAndAlertsConfig() {
         val first = ArrivalRow("first", arrival(2), 2)
         val next = ArrivalRow("next", arrival(14), 14)
         assertNull(ArrivalDisplayFormatter.alertTarget(first, null))
@@ -63,6 +85,17 @@ class ArrivalDisplayFormatterTest {
             ArrivalDisplayFormatter.earliestArrivalAtMs(listOf(first, next), next),
         )
         assertEquals(3, ArrivalDisplayFormatter.initialAlertAdvance(5))
+
+        val customDisplay = ArrivalDisplayConfig(arrivingMaxMin = 2, actionableMin = 7)
+        assertEquals(ArrivalDisplayFormatter.Horizon.ARRIVING, ArrivalDisplayFormatter.horizon(2, config = customDisplay))
+        assertEquals(ArrivalDisplayFormatter.Horizon.IMMINENT, ArrivalDisplayFormatter.horizon(6, config = customDisplay))
+        assertEquals(ArrivalDisplayFormatter.Horizon.ACTIONABLE, ArrivalDisplayFormatter.horizon(7, config = customDisplay))
+        assertNull(ArrivalDisplayFormatter.alertTarget(ArrivalRow("six", arrival(6), 6), null, customDisplay))
+
+        val customAlerts = AlertsConfig(defaultActionableMinutesAhead = 8, defaultDistantMinutesAhead = 15, initialAdvanceMarginMinutes = 1)
+        assertEquals(6, ArrivalDisplayFormatter.initialAlertAdvance(7, customAlerts))
+        assertEquals(8, ArrivalDisplayFormatter.initialAlertAdvance(12, customAlerts))
+        assertEquals(15, ArrivalDisplayFormatter.initialAlertAdvance(75, customAlerts))
     }
 
     private fun arrival(minutes: Int, clock: String? = null, fetchedAt: Long = 0L) =

@@ -14,6 +14,7 @@ import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.DegradedReason
+import eus.busdonostia.app.ui.alerts.AlertEditorRequest
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.stops.StopRow
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
@@ -77,12 +78,12 @@ class HomeArrivalsUiTest {
             arrivals = arrivals,
             rows = arrivals.mapIndexed { idx, a -> ArrivalRow("k-$idx", a, a.minutesAtFetch) },
         )
-        val requests = mutableListOf<FavoriteQuickAlert>()
+        val requests = mutableListOf<AlertEditorRequest>()
 
         compose.setContent {
             BusDonostiaTheme {
                 CompositionLocalProvider(LocalReducedMotion provides true) {
-                    FavoriteArrivals(card = card, onRetry = {}, onQuickAlert = { requests += it })
+                    FavoriteArrivals(card = card, onRetry = {}, onOpenAlertEditor = { requests += it })
                 }
             }
         }
@@ -91,9 +92,10 @@ class HomeArrivalsUiTest {
         val bell = context.getString(R.string.a11y_alert_for_arrival, "28", "Ospitaleak")
         compose.onNodeWithContentDescription(bell).performClick()
 
-        assertEquals("1281", requests.single().stopId)
-        assertEquals(8, requests.single().target.minutes)
-        assertTrue(requests.single().earliestArrivalAtMs != null)
+        val req = requests.single() as AlertEditorRequest.New
+        assertEquals("1281", req.stopId)
+        assertEquals(8, req.target?.minutes)
+        assertTrue(req.target?.earliestArrivalAtMs != null)
     }
 
 }

@@ -37,7 +37,6 @@ class AppShellNavigationLogicTest {
         val detailRoutes = listOf(
             DetailRoutes.STOP,
             DetailRoutes.LINE,
-            DetailRoutes.ALERT_NEW,
             DetailRoutes.SETTINGS,
         )
         detailRoutes.forEach { detail ->
@@ -141,11 +140,11 @@ class AppShellNavigationLogicTest {
                 systemBottomInset = 48.dp,
             ),
         )
-        // Durante push Mis avisos -> Nuevo aviso con dock parcialmente oculto: gana el obstáculo
+        // Durante push Mis avisos -> Ajustes con dock parcialmente oculto: gana el obstáculo
         // estable del FAB (anclado a rootBottomInset) descontando una sola vez systemBottomInset.
         val fabObstacle = resolveAlertsFabObstacle(
-            route = DetailRoutes.ALERT_NEW,
-            visibleRoutes = listOf(Destination.ALERTS.route, DetailRoutes.ALERT_NEW),
+            route = DetailRoutes.SETTINGS,
+            visibleRoutes = listOf(Destination.ALERTS.route, DetailRoutes.SETTINGS),
             rootBottomInset = 144.dp,
             imeVisible = false,
             imeBottomInset = 0.dp,
@@ -191,8 +190,8 @@ class AppShellNavigationLogicTest {
         assertEquals(
             0.dp,
             resolveAlertsFabObstacle(
-                route = DetailRoutes.ALERT_NEW,
-                visibleRoutes = listOf(DetailRoutes.ALERT_NEW),
+                route = DetailRoutes.SETTINGS,
+                visibleRoutes = listOf(DetailRoutes.SETTINGS),
                 rootBottomInset = 144.dp,
                 imeVisible = false,
                 imeBottomInset = 0.dp,

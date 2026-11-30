@@ -70,7 +70,7 @@ data class AlertRule(
     val lineId: String,
     /** Filtro de destino (paridad con el bot). */
     val destination: String? = null,
-    /** Entero 1..30. */
+    /** Entero en `alerts.minMinutesAhead..alerts.maxMinutesAhead` (1..60 por defecto). */
     val minutesAhead: Int,
     val active: Boolean = true,
     val createdAtMs: Long,

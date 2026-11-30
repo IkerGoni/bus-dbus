@@ -1,6 +1,7 @@
 package eus.busdonostia.app.data.config
 
 import eus.busdonostia.app.domain.AlertsConfig
+import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.GeoConfig
 import eus.busdonostia.app.domain.PollingConfig
@@ -29,6 +30,7 @@ data class ApiConfig(
     val polling: PollingConfig = PollingConfig(),
     val freshness: FreshnessConfig = FreshnessConfig(),
     val alerts: AlertsConfig = AlertsConfig(),
+    val arrivalDisplay: ArrivalDisplayConfig = ArrivalDisplayConfig(),
     val geo: GeoConfig = GeoConfig(),
     val uiLimits: UiLimitsConfig = UiLimitsConfig(),
     val minAppVersion: Int = 1,
@@ -132,10 +134,41 @@ data class ApiConfig(
         if (alerts.maxBadgeCount !in 1..99) add("alerts.maxBadgeCount fuera de rango")
         if (alerts.maxWatchHours !in 1..24) add("alerts.maxWatchHours fuera de rango")
         if (alerts.alarmTimeoutSec !in 10..300) add("alerts.alarmTimeoutSec fuera de rango")
+        if (alerts.quickPresetMinutes.isEmpty() || alerts.quickPresetMinutes.size > 6) {
+            add("alerts.quickPresetMinutes tamaño inválido")
+        } else {
+            val presetsInRange = alerts.quickPresetMinutes.all { it in alerts.minMinutesAhead..alerts.maxMinutesAhead }
+            val strictlyAscending = alerts.quickPresetMinutes.zipWithNext().all { (prev, next) -> prev < next }
+            if (!presetsInRange || !strictlyAscending) {
+                add("alerts.quickPresetMinutes inválidos")
+            }
+        }
+        if (alerts.defaultActionableMinutesAhead !in alerts.minMinutesAhead..alerts.maxMinutesAhead) {
+            add("alerts.defaultActionableMinutesAhead fuera de rango")
+        }
+        if (alerts.defaultDistantMinutesAhead !in alerts.minMinutesAhead..alerts.maxMinutesAhead) {
+            add("alerts.defaultDistantMinutesAhead fuera de rango")
+        }
+        if (alerts.initialAdvanceMarginMinutes !in 0..15) {
+            add("alerts.initialAdvanceMarginMinutes fuera de rango")
+        }
+        if (alerts.batteryLateTriggerMinMinutes !in 1..30) {
+            add("alerts.batteryLateTriggerMinMinutes fuera de rango")
+        }
+
+        if (arrivalDisplay.arrivingMaxMin !in 0..10) {
+            add("arrivalDisplay.arrivingMaxMin fuera de rango")
+        }
+        if (arrivalDisplay.actionableMin !in (arrivalDisplay.arrivingMaxMin + 1)..30) {
+            add("arrivalDisplay.actionableMin fuera de rango")
+        }
 
         if (geo.walkingSpeedKmh !in 1.0..15.0) add("geo.walkingSpeedKmh fuera de rango")
         if (!geo.routeFactor.isFinite() || geo.routeFactor !in 1.0..3.0) add("geo.routeFactor fuera de rango")
         if (geo.maxWalkMeters !in 200..10_000) add("geo.maxWalkMeters fuera de rango")
+        if (geo.outOfNetworkMeters !in 1_000..50_000 || geo.outOfNetworkMeters < geo.maxWalkMeters) {
+            add("geo.outOfNetworkMeters fuera de rango")
+        }
         if (geo.maxWalkMinutes !in 5..120) add("geo.maxWalkMinutes fuera de rango")
         if (geo.lastKnownMaxAgeSec !in 10..600) add("geo.lastKnownMaxAgeSec fuera de rango")
         if (geo.locationTimeoutSec !in 1..60) add("geo.locationTimeoutSec fuera de rango")
