@@ -184,6 +184,7 @@ internal fun StopsContentView(
         val viewportBottomPadding = imeBottom.coerceAtMost(bottomInset).coerceAtLeast(0.dp)
         val scrollBottomPadding = (bottomInset - viewportBottomPadding).coerceAtLeast(0.dp)
         val safeBandHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
+        val compactViewport = safeBandHeight <= DesignTokens.alertSkeletonHeight
         val measuredTopHeight = with(density) { (headerHeightPx + searchHeightPx + controlsHeightPx).toDp() }
         val fallbackTopHeight = DesignTokens.headerMinHeight + DesignTokens.touchTargetMin + DesignTokens.spacingSm
         val topItemsHeight = if (headerHeightPx > 0 && searchHeightPx > 0) measuredTopHeight else fallbackTopHeight
@@ -250,6 +251,7 @@ internal fun StopsContentView(
                 true -> stopsListItems(
                     state = state,
                     emptyMinHeight = emptyMinHeight,
+                    compactViewport = compactViewport,
                     onOpenStop = onOpenStop,
                     onStar = onToggleStar,
                     askLocation = onAskLocation,
@@ -310,6 +312,7 @@ private fun TabChips(
 private fun LazyListScope.stopsListItems(
     state: StopsUiState,
     emptyMinHeight: Dp,
+    compactViewport: Boolean,
     onOpenStop: (String, String?, String?) -> Unit,
     onStar: (StopRow) -> Unit,
     askLocation: () -> Unit,
@@ -328,7 +331,7 @@ private fun LazyListScope.stopsListItems(
             }
         } else {
             section(R.string.stops_section_results)
-            rows(state.rows, state, "query", onOpenStop, onStar)
+            rows(state.rows, state, "query", compactViewport, onOpenStop, onStar)
         }
         return
     }
@@ -337,7 +340,7 @@ private fun LazyListScope.stopsListItems(
             LocationState.Locating -> item(key = "stops-locating", contentType = "skeleton") { SkeletonList() }
             is LocationState.Located -> {
                 section(R.string.stops_section_nearby, R.string.stops_by_distance)
-                rows(state.rows, state, state.tab.name, onOpenStop, onStar)
+                rows(state.rows, state, state.tab.name, compactViewport, onOpenStop, onStar)
                 item(key = "nearby-footnote", contentType = "footnote") {
                     NearbyFootnote(state.coordinatesAttribution, state.walkMetersPerMin)
                 }
@@ -361,7 +364,7 @@ private fun LazyListScope.stopsListItems(
                 }
                 if (state.recentRows.isNotEmpty()) {
                     section(R.string.stops_tab_recents)
-                    rows(state.recentRows, state, "recent", onOpenStop, onStar)
+                    rows(state.recentRows, state, "recent", compactViewport, onOpenStop, onStar)
                 }
             }
         }
@@ -377,7 +380,7 @@ private fun LazyListScope.stopsListItems(
                     )
                 }
             } else {
-                rows(state.rows, state, state.tab.name, onOpenStop, onStar)
+                rows(state.rows, state, state.tab.name, compactViewport, onOpenStop, onStar)
             }
         StopsTab.RECENTS ->
             if (state.rows.isEmpty()) {
@@ -391,7 +394,7 @@ private fun LazyListScope.stopsListItems(
                     )
                 }
             } else {
-                rows(state.rows, state, state.tab.name, onOpenStop, onStar)
+                rows(state.rows, state, state.tab.name, compactViewport, onOpenStop, onStar)
             }
     }
 }
@@ -406,6 +409,7 @@ private fun LazyListScope.rows(
     rows: List<StopRow>,
     state: StopsUiState,
     originTag: String,
+    compactViewport: Boolean,
     onOpenStop: (String, String?, String?) -> Unit,
     onStar: (StopRow) -> Unit,
 ) {
@@ -415,6 +419,7 @@ private fun LazyListScope.rows(
             row = row,
             lineColors = state.lineColors,
             origin = origin,
+            compactViewport = compactViewport,
             onClick = { onOpenStop(row.stopId, row.favoriteLineId, origin) },
             onStar = { onStar(row) },
             modifier = motionAnimateItem(),
@@ -492,11 +497,98 @@ internal fun StopCard(
     row: StopRow,
     lineColors: Map<String, Int>,
     origin: String,
+    compactViewport: Boolean = false,
     onClick: () -> Unit,
     onStar: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val badgeSize = DesignTokens.lineBadgeSize * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val starDescription = if (row.favoriteLineId != null) {
+        stringResource(R.string.a11y_favorite_stop_line, row.favoriteLineId, row.name)
+    } else {
+        stringResource(R.string.a11y_favorite_stop, row.name)
+    }
+    if (compactViewport) {
+        BorderedCard(
+            modifier = modifier.padding(horizontal = DesignTokens.spacingLg, vertical = 0.dp),
+            onClick = onClick,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingXs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
+                    ) {
+                        Text(
+                            text = row.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .optionalSharedElement(SharedKeys.stopTitle(row.stopId, origin)),
+                        )
+                        row.mainDestination?.let { dest ->
+                            Text(
+                                text = dest,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        if (row.meters != null) {
+                            Text(
+                                text = if (row.walkMinutes != null) {
+                                    stringResource(R.string.stops_distance_walk, distanceText(row.meters), row.walkMinutes)
+                                } else {
+                                    distanceText(row.meters)
+                                },
+                                style = MonoClock,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = DesignTokens.spacingXs)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
+                    ) {
+                        row.lineIds.forEach { line ->
+                            LineBadge(
+                                lineId = line,
+                                colorArgb = lineColors[line],
+                                size = DesignTokens.lineBadgeChipSize,
+                                modifier = Modifier.optionalSharedElement(SharedKeys.line(row.stopId, line, origin)),
+                            )
+                        }
+                    }
+                }
+                FavoriteStar(
+                    checked = row.starred,
+                    onToggle = onStar,
+                    description = starDescription,
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        return
+    }
     BorderedCard(
         modifier = modifier.padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingXxs),
         onClick = onClick,
@@ -525,11 +617,7 @@ internal fun StopCard(
                 FavoriteStar(
                     checked = row.starred,
                     onToggle = onStar,
-                    description = if (row.favoriteLineId != null) {
-                        stringResource(R.string.a11y_favorite_stop_line, row.favoriteLineId, row.name)
-                    } else {
-                        stringResource(R.string.a11y_favorite_stop, row.name)
-                    },
+                    description = starDescription,
                 )
             }
             row.mainDestination?.let { dest ->
