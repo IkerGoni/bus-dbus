@@ -288,7 +288,7 @@ internal fun LineDetailContentView(
 ) {
     val line = state.line
     val officialColor = lineColor(state.colorArgb)
-    val headerWash = if (line != null) officialColor.copy(alpha = 0.08f) else MaterialTheme.colorScheme.background
+    val headerWash = if (line != null) officialColor.copy(alpha = DesignTokens.headerWashAlpha) else MaterialTheme.colorScheme.background
 
     Column(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().background(headerWash)) {
@@ -299,7 +299,11 @@ internal fun LineDetailContentView(
                 },
                 navigation = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.back),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 },
             ) {

@@ -423,10 +423,11 @@ fun LiveRadarBeacon(
                     .size(DesignTokens.iconMedium)
                     .graphicsLayer {
                         val p = pulseProgress.value
-                        val scale = 0.55f + (0.75f * p)
+                        val scale = motion.livePulseRadarMinScale +
+                            ((motion.livePulseRadarMaxScale - motion.livePulseRadarMinScale) * p)
                         scaleX = scale
                         scaleY = scale
-                        alpha = (1f - p) * 0.32f
+                        alpha = (1f - p) * motion.livePulseRadarMaxAlpha
                     }
                     .background(liveColor, CircleShape),
             )

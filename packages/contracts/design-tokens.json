@@ -39,7 +39,10 @@
       "durationMs": 1100,
       "shimmerDurationMs": 1200,
       "minAlpha": 0.3,
-      "maxAlpha": 1.0
+      "maxAlpha": 1.0,
+      "radarMinScale": 0.55,
+      "radarMaxScale": 1.3,
+      "radarMaxAlpha": 0.32
     },
     "stagger": {
       "itemDelayMs": 35,
@@ -101,6 +104,9 @@
       "illustrationSize": 96,
       "timelineColumnWidth": 32,
       "timelineStroke": 4
+    },
+    "alpha": {
+      "headerWashAlpha": 0.08
     }
   }
 }
