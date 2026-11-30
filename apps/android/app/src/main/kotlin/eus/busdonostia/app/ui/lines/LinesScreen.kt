@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -35,12 +37,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +80,7 @@ import eus.busdonostia.app.ui.components.pressScale
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
 import eus.busdonostia.app.ui.components.rememberStaggerEntrance
 import eus.busdonostia.app.ui.components.staggerEntrance
+import eus.busdonostia.app.ui.components.topSystemChromeInsets
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
@@ -115,104 +123,154 @@ internal fun LinesContentView(
     val rootInsets = LocalRootInsets.current
     val bottomInset = rootInsets.bottomContentWithIme
     val imeBottom = rootInsets.imeBottom
-
-    Column(modifier.fillMaxSize()) {
-        ScreenHeader(
-            title = stringResource(R.string.lines_title),
-            subtitle = if (state.total > 0) pluralStringResource(R.plurals.lines_count, state.total, state.total) else null,
-        )
-        SearchPill(
-            query = state.query,
-            onQueryChange = onQueryChange,
-            placeholder = stringResource(R.string.lines_search_hint),
-            modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingSm),
-            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
-        ) {
-            LinesFilter.entries.forEach { filter ->
-                MotionFilterChip(
-                    selected = state.filter == filter,
-                    onClick = { onFilterChange(filter) },
-                    label = {
-                        Text(
-                            stringResource(
-                                when (filter) {
-                                    LinesFilter.ALL -> R.string.filter_all
-                                    LinesFilter.FAVORITES -> R.string.lines_filter_favorites
-                                    LinesFilter.NIGHT -> R.string.lines_filter_night
-                                },
-                            ),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    },
-                )
-            }
+    val density = LocalDensity.current
+    val topChrome = topSystemChromeInsets()
+    val searchPill = remember {
+        movableContentOf<String, (String) -> Unit> { currentQuery, onChange ->
+            SearchPill(
+                query = currentQuery,
+                onQueryChange = onChange,
+                placeholder = stringResource(R.string.lines_search_hint),
+                modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
+            )
         }
-        when {
-            state.catalogReady == null -> SkeletonList()
-            state.catalogReady == false -> LinesEmptySlot(
-                bottomInset = bottomInset,
-                imeBottom = imeBottom,
-            ) { slotModifier ->
-                EmptyState(
-                    title = stringResource(R.string.catalog_error_title),
-                    body = stringResource(R.string.catalog_error_body),
-                    modifier = slotModifier,
-                    illustration = { ErrorSignalIllustration() },
-                )
-            }
-            state.rows.isEmpty() && state.query.isNotBlank() -> LinesEmptySlot(
-                bottomInset = bottomInset,
-                imeBottom = imeBottom,
-            ) { slotModifier ->
-                EmptyState(
-                    title = stringResource(R.string.lines_no_results_title, state.query),
-                    body = stringResource(R.string.lines_no_results_body),
-                    modifier = slotModifier,
-                    illustration = { SearchEmptyIllustration() },
-                )
-            }
-            state.rows.isEmpty() && state.filter == LinesFilter.FAVORITES -> LinesEmptySlot(
-                bottomInset = bottomInset,
-                imeBottom = imeBottom,
-            ) { slotModifier ->
-                EmptyState(
-                    title = stringResource(R.string.lines_favorites_empty_title),
-                    body = stringResource(R.string.lines_favorites_empty_body),
-                    actions = listOf(EmptyAction(stringResource(R.string.lines_show_all), primary = true) { onFilterChange(LinesFilter.ALL) }),
-                    modifier = slotModifier,
-                    illustration = { EmptyStopsIllustration() },
-                )
-            }
-            else -> {
-                val entrance = rememberStaggerEntrance(state.filter)
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = DesignTokens.spacingLg,
-                        end = DesignTokens.spacingLg,
-                        bottom = DesignTokens.spacingLg + bottomInset,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
+    }
+    val isNonLazyEmpty = state.catalogReady == false || (
+        state.catalogReady == true && state.rows.isEmpty() &&
+            (state.query.isNotBlank() || state.filter == LinesFilter.FAVORITES)
+        )
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val availableAboveBottom = (maxHeight - bottomInset).coerceAtLeast(0.dp)
+        val viewportBottomPadding = imeBottom.coerceAtMost(bottomInset).coerceAtLeast(0.dp)
+        val scrollBottomPadding = (bottomInset - viewportBottomPadding).coerceAtLeast(0.dp)
+        val compactImeHeader = imeBottom > 0.dp && availableAboveBottom < rootInsets.topBar + DesignTokens.headerMinHeight * 3
+
+        if (isNonLazyEmpty) {
+            var topSectionHeightPx by remember { mutableIntStateOf(0) }
+            val fallbackTopHeight = rootInsets.topBar + DesignTokens.headerMinHeight + DesignTokens.touchTargetMin + DesignTokens.spacingSm
+            val topSectionHeight = if (topSectionHeightPx > 0) with(density) { topSectionHeightPx.toDp() } else fallbackTopHeight
+            val emptyMinHeight = (availableAboveBottom - topSectionHeight).coerceAtLeast(0.dp)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = viewportBottomPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = scrollBottomPadding),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { topSectionHeightPx = it.height },
                 ) {
-                    itemsIndexed(state.rows, key = { _, it -> it.lineId }, contentType = { _, _ -> "line_card" }) { index, row ->
-                        LineCard(
-                            row = row,
-                            colorArgb = state.lineColors[row.lineId],
-                            onClick = { onOpenLine(row.lineId) },
-                            onStar = { onToggleStar(row.lineId) },
-                            modifier = motionAnimateItem()
-                                .staggerEntrance(index = index, state = entrance),
-                        )
+                    ScreenHeader(
+                        title = stringResource(R.string.lines_title),
+                        subtitle = if (state.total > 0) pluralStringResource(R.plurals.lines_count, state.total, state.total) else null,
+                    )
+                    searchPill(state.query, onQueryChange)
+                    LinesFilterChips(selected = state.filter, onSelect = onFilterChange)
+                }
+                when {
+                    state.catalogReady == false -> EmptyState(
+                        title = stringResource(R.string.catalog_error_title),
+                        body = stringResource(R.string.catalog_error_body),
+                        modifier = Modifier.heightIn(min = emptyMinHeight),
+                        illustration = { ErrorSignalIllustration() },
+                    )
+                    state.query.isNotBlank() -> EmptyState(
+                        title = stringResource(R.string.lines_no_results_title, state.query),
+                        body = stringResource(R.string.lines_no_results_body),
+                        modifier = Modifier.heightIn(min = emptyMinHeight),
+                        illustration = { SearchEmptyIllustration() },
+                    )
+                    else -> EmptyState(
+                        title = stringResource(R.string.lines_favorites_empty_title),
+                        body = stringResource(R.string.lines_favorites_empty_body),
+                        actions = listOf(EmptyAction(stringResource(R.string.lines_show_all), primary = true) { onFilterChange(LinesFilter.ALL) }),
+                        modifier = Modifier.heightIn(min = emptyMinHeight),
+                        illustration = { EmptyStopsIllustration() },
+                    )
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                if (compactImeHeader) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(topChrome)
+                            .consumeWindowInsets(topChrome)
+                            .padding(top = DesignTokens.spacingXs),
+                    ) {
+                        searchPill(state.query, onQueryChange)
+                    }
+                } else {
+                    ScreenHeader(
+                        title = stringResource(R.string.lines_title),
+                        subtitle = if (state.total > 0) pluralStringResource(R.plurals.lines_count, state.total, state.total) else null,
+                    )
+                    searchPill(state.query, onQueryChange)
+                }
+                LinesFilterChips(selected = state.filter, onSelect = onFilterChange)
+                when (state.catalogReady) {
+                    null -> SkeletonList()
+                    else -> {
+                        val entrance = rememberStaggerEntrance(state.filter)
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = DesignTokens.spacingLg,
+                                end = DesignTokens.spacingLg,
+                                bottom = DesignTokens.spacingLg + bottomInset,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
+                        ) {
+                            itemsIndexed(state.rows, key = { _, it -> it.lineId }, contentType = { _, _ -> "line_card" }) { index, row ->
+                                LineCard(
+                                    row = row,
+                                    colorArgb = state.lineColors[row.lineId],
+                                    onClick = { onOpenLine(row.lineId) },
+                                    onStar = { onToggleStar(row.lineId) },
+                                    modifier = motionAnimateItem()
+                                        .staggerEntrance(index = index, state = entrance),
+                                )
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LinesFilterChips(selected: LinesFilter, onSelect: (LinesFilter) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingSm),
+        horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
+    ) {
+        LinesFilter.entries.forEach { filter ->
+            MotionFilterChip(
+                selected = selected == filter,
+                onClick = { onSelect(filter) },
+                label = {
+                    Text(
+                        stringResource(
+                            when (filter) {
+                                LinesFilter.ALL -> R.string.filter_all
+                                LinesFilter.FAVORITES -> R.string.lines_filter_favorites
+                                LinesFilter.NIGHT -> R.string.lines_filter_night
+                            },
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                },
+            )
         }
     }
 }

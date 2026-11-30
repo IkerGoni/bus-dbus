@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -49,11 +51,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,6 +113,7 @@ import eus.busdonostia.app.ui.components.lineColor
 import eus.busdonostia.app.ui.components.motionAnimateItem
 import eus.busdonostia.app.ui.components.optionalSharedElement
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
+import eus.busdonostia.app.ui.components.topSystemChromeInsets
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.stops.StopRow
@@ -185,86 +193,141 @@ internal fun HomeContent(
     val bottomInset = rootInsets.bottomContentWithIme
     val imeBottom = rootInsets.imeBottom
     val haptic = LocalHapticFeedback.current
-
-    Box(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            ScreenHeader(title = stringResource(R.string.app_name)) {
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_open))
-                }
-            }
+    val density = LocalDensity.current
+    val topChrome = topSystemChromeInsets()
+    val searchPill = remember {
+        movableContentOf<String, (String) -> Unit> { currentQuery, onChange ->
             SearchPill(
-                query = state.query,
-                onQueryChange = onQueryChange,
+                query = currentQuery,
+                onQueryChange = onChange,
                 placeholder = stringResource(R.string.home_search_hint),
                 modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
             )
-            Spacer(Modifier.height(DesignTokens.spacingXs))
-            when {
-                state.catalogReady == false -> HomeEmptySlot(
-                    bottomInset = bottomInset,
-                    imeBottom = imeBottom,
-                ) { slotModifier ->
-                    EmptyState(
+        }
+    }
+    val hasSearchResults = state.query.isNotBlank() && (state.stopResults.isNotEmpty() || state.lineResults.isNotEmpty())
+    val isNonLazyEmpty = state.catalogReady == false ||
+        (state.query.isNotBlank() && !hasSearchResults) ||
+        (state.query.isBlank() && !state.loading && state.isEmpty)
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val availableAboveBottom = (maxHeight - bottomInset).coerceAtLeast(0.dp)
+        val viewportBottomPadding = imeBottom.coerceAtMost(bottomInset).coerceAtLeast(0.dp)
+        val scrollBottomPadding = (bottomInset - viewportBottomPadding).coerceAtLeast(0.dp)
+        val compactImeHeader = imeBottom > 0.dp && availableAboveBottom < rootInsets.topBar + DesignTokens.headerMinHeight * 3
+
+        if (isNonLazyEmpty) {
+            var topSectionHeightPx by remember { mutableIntStateOf(0) }
+            val fallbackTopHeight = rootInsets.topBar + DesignTokens.headerMinHeight + DesignTokens.touchTargetMin + DesignTokens.spacingXs
+            val topSectionHeight = if (topSectionHeightPx > 0) with(density) { topSectionHeightPx.toDp() } else fallbackTopHeight
+            val emptyMinHeight = (availableAboveBottom - topSectionHeight).coerceAtLeast(0.dp)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = viewportBottomPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = scrollBottomPadding),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { topSectionHeightPx = it.height },
+                ) {
+                    ScreenHeader(title = stringResource(R.string.app_name)) {
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_open))
+                        }
+                    }
+                    searchPill(state.query, onQueryChange)
+                    Spacer(Modifier.height(DesignTokens.spacingXs))
+                }
+                when {
+                    state.catalogReady == false -> EmptyState(
                         title = stringResource(R.string.catalog_error_title),
                         body = stringResource(R.string.catalog_error_body),
-                        modifier = slotModifier,
+                        modifier = Modifier.heightIn(min = emptyMinHeight),
                         illustration = { ErrorSignalIllustration() },
                     )
-                }
-                state.query.isNotBlank() -> SearchResults(state, onOpenStop, onOpenLine, bottomInset, imeBottom)
-                state.loading -> Column(Modifier.fillMaxSize()) {
-                    SkeletonList(rows = 1, variant = SkeletonVariant.HERO)
-                    SkeletonList(rows = 2, variant = SkeletonVariant.CARD)
-                }
-                state.isEmpty -> HomeEmptySlot(
-                    bottomInset = bottomInset,
-                    imeBottom = imeBottom,
-                ) { slotModifier ->
-                    EmptyState(
+                    state.query.isNotBlank() -> EmptyState(
+                        title = stringResource(R.string.home_search_empty_title, state.query),
+                        body = stringResource(R.string.home_search_empty_body),
+                        modifier = Modifier.heightIn(min = emptyMinHeight),
+                        illustration = { SearchEmptyIllustration() },
+                    )
+                    else -> EmptyState(
                         title = stringResource(R.string.home_empty_title),
                         body = stringResource(R.string.home_empty_body),
                         actions = listOf(
                             EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onNavigate(Destination.STOPS) },
                             EmptyAction(stringResource(R.string.home_cta_lines), primary = false) { onNavigate(Destination.LINES) },
                         ),
-                        modifier = slotModifier,
+                        modifier = Modifier.heightIn(min = emptyMinHeight),
                         illustration = { EmptyStopsIllustration() },
                     )
                 }
-                else -> BrandPullToRefreshBox(
-                    isRefreshing = state.refreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = DesignTokens.spacingLg,
-                            end = DesignTokens.spacingLg,
-                            top = DesignTokens.spacingSm,
-                            bottom = DesignTokens.spacingLg + bottomInset,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                if (compactImeHeader) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(topChrome)
+                            .consumeWindowInsets(topChrome)
+                            .padding(top = DesignTokens.spacingXs),
                     ) {
-                        state.nextAlert?.let { next ->
-                            item(key = "next-label", contentType = "section_label") {
-                                SectionLabel(stringResource(R.string.home_next_alert), horizontalPadding = 0.dp)
-                            }
-                            item(key = "next", contentType = "next_alert") {
-                                NextAlertCard(
-                                    item = next,
-                                    view = state.nextAlertView,
-                                    colorArgb = state.lineColors[next.rule.lineId],
-                                    onOpen = { onOpenStop(next.rule.stopId, next.rule.lineId, SharedOrigins.NEXT_ALERT) },
-                                    onPause = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onPause(next.rule)
-                                    },
-                                )
-                            }
+                        searchPill(state.query, onQueryChange)
+                    }
+                } else {
+                    ScreenHeader(title = stringResource(R.string.app_name)) {
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_open))
                         }
-                        favorites(state, onOpenStop, onUnstar, onRefresh)
+                    }
+                    searchPill(state.query, onQueryChange)
+                }
+                Spacer(Modifier.height(DesignTokens.spacingXs))
+                when {
+                    state.query.isNotBlank() -> SearchResults(state, onOpenStop, onOpenLine, bottomInset)
+                    state.loading -> Column(Modifier.fillMaxSize()) {
+                        SkeletonList(rows = 1, variant = SkeletonVariant.HERO)
+                        SkeletonList(rows = 2, variant = SkeletonVariant.CARD)
+                    }
+                    else -> BrandPullToRefreshBox(
+                        isRefreshing = state.refreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = DesignTokens.spacingLg,
+                                end = DesignTokens.spacingLg,
+                                top = DesignTokens.spacingSm,
+                                bottom = DesignTokens.spacingLg + bottomInset,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
+                        ) {
+                            state.nextAlert?.let { next ->
+                                item(key = "next-label", contentType = "section_label") {
+                                    SectionLabel(stringResource(R.string.home_next_alert), horizontalPadding = 0.dp)
+                                }
+                                item(key = "next", contentType = "next_alert") {
+                                    NextAlertCard(
+                                        item = next,
+                                        view = state.nextAlertView,
+                                        colorArgb = state.lineColors[next.rule.lineId],
+                                        onOpen = { onOpenStop(next.rule.stopId, next.rule.lineId, SharedOrigins.NEXT_ALERT) },
+                                        onPause = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onPause(next.rule)
+                                        },
+                                    )
+                                }
+                            }
+                            favorites(state, onOpenStop, onUnstar, onRefresh)
+                        }
                     }
                 }
             }
@@ -279,47 +342,12 @@ internal fun HomeContent(
 }
 
 @Composable
-private fun HomeEmptySlot(
-    bottomInset: Dp,
-    imeBottom: Dp,
-    modifier: Modifier = Modifier,
-    content: @Composable (Modifier) -> Unit,
-) {
-    val viewportBottomPadding = imeBottom.coerceAtMost(bottomInset).coerceAtLeast(0.dp)
-    val scrollBottomPadding = (bottomInset - viewportBottomPadding).coerceAtLeast(0.dp)
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val minContentHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = viewportBottomPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = scrollBottomPadding),
-        ) {
-            content(Modifier.heightIn(min = minContentHeight))
-        }
-    }
-}
-
-@Composable
 private fun SearchResults(
     state: HomeUiState,
     onOpenStop: (String, String?, String?) -> Unit,
     onOpenLine: (String) -> Unit,
     bottomInset: Dp,
-    imeBottom: Dp,
 ) {
-    if (state.stopResults.isEmpty() && state.lineResults.isEmpty()) {
-        HomeEmptySlot(bottomInset = bottomInset, imeBottom = imeBottom) { slotModifier ->
-            EmptyState(
-                title = stringResource(R.string.home_search_empty_title, state.query),
-                body = stringResource(R.string.home_search_empty_body),
-                modifier = slotModifier,
-                illustration = { SearchEmptyIllustration() },
-            )
-        }
-        return
-    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(

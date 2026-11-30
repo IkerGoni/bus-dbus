@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -46,13 +48,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +87,7 @@ import eus.busdonostia.app.ui.components.SharedOrigins
 import eus.busdonostia.app.ui.components.SkeletonList
 import eus.busdonostia.app.ui.components.motionAnimateItem
 import eus.busdonostia.app.ui.components.optionalSharedElement
+import eus.busdonostia.app.ui.components.topSystemChromeInsets
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
@@ -165,43 +173,127 @@ internal fun StopsContentView(
     val rootInsets = LocalRootInsets.current
     val bottomInset = rootInsets.bottomContentWithIme
     val imeBottom = rootInsets.imeBottom
-    Column(modifier.fillMaxSize()) {
-        ScreenHeader(title = stringResource(R.string.stops_title)) {
-            IconButton(onClick = onRefreshLocation) {
-                Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.stops_refresh_location))
-            }
-        }
-        SearchPill(
-            query = state.query,
-            onQueryChange = onQueryChange,
-            placeholder = stringResource(R.string.stops_search_hint),
-            modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
-        )
-        if (state.query.isBlank()) {
-            TabChips(state.tab, onTabChange)
-        } else {
-            Spacer(Modifier.padding(top = DesignTokens.spacingSm))
-        }
-        when (state.catalogReady) {
-            null -> SkeletonList()
-            false -> StopsEmptySlot(bottomInset = bottomInset, imeBottom = imeBottom) { slotModifier ->
-                EmptyState(
-                    title = stringResource(R.string.catalog_error_title),
-                    body = stringResource(R.string.catalog_error_body),
-                    modifier = slotModifier,
-                    illustration = { ErrorSignalIllustration() },
-                )
-            }
-            true -> StopsListContent(
-                state = state,
-                bottomInset = bottomInset,
-                imeBottom = imeBottom,
-                onOpenStop = onOpenStop,
-                onStar = onToggleStar,
-                askLocation = onAskLocation,
-                retryLocation = onRetryLocation,
-                onTab = onTabChange,
+    val density = LocalDensity.current
+    val topChrome = topSystemChromeInsets()
+    val searchPill = remember {
+        movableContentOf<String, (String) -> Unit> { currentQuery, onChange ->
+            SearchPill(
+                query = currentQuery,
+                onQueryChange = onChange,
+                placeholder = stringResource(R.string.stops_search_hint),
+                modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
             )
+        }
+    }
+    val isNonLazyEmpty = state.catalogReady == false || (
+        state.catalogReady == true && (
+            (state.query.isNotBlank() && state.rows.isEmpty()) ||
+                (state.query.isBlank() && (state.tab == StopsTab.FAVORITES || state.tab == StopsTab.RECENTS) && state.rows.isEmpty())
+            )
+        )
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val availableAboveBottom = (maxHeight - bottomInset).coerceAtLeast(0.dp)
+        val viewportBottomPadding = imeBottom.coerceAtMost(bottomInset).coerceAtLeast(0.dp)
+        val scrollBottomPadding = (bottomInset - viewportBottomPadding).coerceAtLeast(0.dp)
+        val compactImeHeader = imeBottom > 0.dp && availableAboveBottom < rootInsets.topBar + DesignTokens.headerMinHeight * 3
+
+        if (isNonLazyEmpty) {
+            var topSectionHeightPx by remember { mutableIntStateOf(0) }
+            val fallbackTopHeight = rootInsets.topBar + DesignTokens.headerMinHeight + DesignTokens.touchTargetMin + DesignTokens.spacingSm
+            val topSectionHeight = if (topSectionHeightPx > 0) with(density) { topSectionHeightPx.toDp() } else fallbackTopHeight
+            val emptyMinHeight = (availableAboveBottom - topSectionHeight).coerceAtLeast(0.dp)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = viewportBottomPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = scrollBottomPadding),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { topSectionHeightPx = it.height },
+                ) {
+                    ScreenHeader(title = stringResource(R.string.stops_title)) {
+                        IconButton(onClick = onRefreshLocation) {
+                            Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.stops_refresh_location))
+                        }
+                    }
+                    searchPill(state.query, onQueryChange)
+                    if (state.query.isBlank()) {
+                        TabChips(state.tab, onTabChange)
+                    } else {
+                        Spacer(Modifier.padding(top = DesignTokens.spacingSm))
+                    }
+                }
+                when {
+                    state.catalogReady == false -> EmptyState(
+                        title = stringResource(R.string.catalog_error_title),
+                        body = stringResource(R.string.catalog_error_body),
+                        modifier = Modifier.heightIn(min = emptyMinHeight),
+                        illustration = { ErrorSignalIllustration() },
+                    )
+                    state.query.isNotBlank() -> EmptyState(
+                        title = stringResource(R.string.stops_no_results_title, state.query),
+                        body = stringResource(R.string.stops_no_results_body),
+                        modifier = Modifier.heightIn(min = emptyMinHeight),
+                        illustration = { SearchEmptyIllustration() },
+                    )
+                    state.tab == StopsTab.FAVORITES -> EmptyState(
+                        title = stringResource(R.string.stops_favorites_empty_title),
+                        body = stringResource(R.string.stops_favorites_empty_body),
+                        actions = listOf(EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onTabChange(StopsTab.NEARBY) }),
+                        modifier = Modifier.heightIn(min = emptyMinHeight),
+                        illustration = { EmptyStopsIllustration() },
+                    )
+                    else -> EmptyState(
+                        title = stringResource(R.string.stops_recents_empty_title),
+                        body = stringResource(R.string.stops_recents_empty_body, state.recentStopsLimit),
+                        actions = listOf(EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onTabChange(StopsTab.NEARBY) }),
+                        modifier = Modifier.heightIn(min = emptyMinHeight),
+                        illustration = { EmptyStopsIllustration() },
+                    )
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                if (compactImeHeader) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(topChrome)
+                            .consumeWindowInsets(topChrome)
+                            .padding(top = DesignTokens.spacingXs),
+                    ) {
+                        searchPill(state.query, onQueryChange)
+                    }
+                } else {
+                    ScreenHeader(title = stringResource(R.string.stops_title)) {
+                        IconButton(onClick = onRefreshLocation) {
+                            Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.stops_refresh_location))
+                        }
+                    }
+                    searchPill(state.query, onQueryChange)
+                }
+                if (state.query.isBlank()) {
+                    TabChips(state.tab, onTabChange)
+                } else {
+                    Spacer(Modifier.padding(top = DesignTokens.spacingSm))
+                }
+                when (state.catalogReady) {
+                    null -> SkeletonList()
+                    else -> StopsListContent(
+                        state = state,
+                        bottomInset = bottomInset,
+                        onOpenStop = onOpenStop,
+                        onStar = onToggleStar,
+                        askLocation = onAskLocation,
+                        retryLocation = onRetryLocation,
+                    )
+                }
+            }
         }
     }
 }
@@ -252,28 +344,15 @@ private fun TabChips(selected: StopsTab, onSelect: (StopsTab) -> Unit) {
 private fun StopsListContent(
     state: StopsUiState,
     bottomInset: Dp,
-    imeBottom: Dp,
     onOpenStop: (String, String?, String?) -> Unit,
     onStar: (StopRow) -> Unit,
     askLocation: () -> Unit,
     retryLocation: () -> Unit,
-    onTab: (StopsTab) -> Unit,
 ) {
     if (state.query.isNotBlank()) {
-        if (state.rows.isEmpty()) {
-            StopsEmptySlot(bottomInset = bottomInset, imeBottom = imeBottom) { slotModifier ->
-                EmptyState(
-                    title = stringResource(R.string.stops_no_results_title, state.query),
-                    body = stringResource(R.string.stops_no_results_body),
-                    modifier = slotModifier,
-                    illustration = { SearchEmptyIllustration() },
-                )
-            }
-        } else {
-            StopList(bottomInset = bottomInset) {
-                section(R.string.stops_section_results)
-                rows(state.rows, state, "query", onOpenStop, onStar)
-            }
+        StopList(bottomInset = bottomInset) {
+            section(R.string.stops_section_results)
+            rows(state.rows, state, "query", onOpenStop, onStar)
         }
         return
     }
@@ -311,56 +390,9 @@ private fun StopsListContent(
             }
         }
         StopsTab.FAVORITES ->
-            if (state.rows.isEmpty()) {
-                StopsEmptySlot(bottomInset = bottomInset, imeBottom = imeBottom) { slotModifier ->
-                    EmptyState(
-                        title = stringResource(R.string.stops_favorites_empty_title),
-                        body = stringResource(R.string.stops_favorites_empty_body),
-                        actions = listOf(EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onTab(StopsTab.NEARBY) }),
-                        modifier = slotModifier,
-                        illustration = { EmptyStopsIllustration() },
-                    )
-                }
-            } else {
-                StopList(bottomInset = bottomInset) { rows(state.rows, state, state.tab.name, onOpenStop, onStar) }
-            }
+            StopList(bottomInset = bottomInset) { rows(state.rows, state, state.tab.name, onOpenStop, onStar) }
         StopsTab.RECENTS ->
-            if (state.rows.isEmpty()) {
-                StopsEmptySlot(bottomInset = bottomInset, imeBottom = imeBottom) { slotModifier ->
-                    EmptyState(
-                        title = stringResource(R.string.stops_recents_empty_title),
-                        body = stringResource(R.string.stops_recents_empty_body, state.recentStopsLimit),
-                        actions = listOf(EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onTab(StopsTab.NEARBY) }),
-                        modifier = slotModifier,
-                        illustration = { EmptyStopsIllustration() },
-                    )
-                }
-            } else {
-                StopList(bottomInset = bottomInset) { rows(state.rows, state, state.tab.name, onOpenStop, onStar) }
-            }
-    }
-}
-
-@Composable
-private fun StopsEmptySlot(
-    bottomInset: Dp,
-    imeBottom: Dp,
-    modifier: Modifier = Modifier,
-    content: @Composable (Modifier) -> Unit,
-) {
-    val viewportBottomPadding = imeBottom.coerceAtMost(bottomInset).coerceAtLeast(0.dp)
-    val scrollBottomPadding = (bottomInset - viewportBottomPadding).coerceAtLeast(0.dp)
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val minContentHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = viewportBottomPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = scrollBottomPadding),
-        ) {
-            content(Modifier.heightIn(min = minContentHeight))
-        }
+            StopList(bottomInset = bottomInset) { rows(state.rows, state, state.tab.name, onOpenStop, onStar) }
     }
 }
 

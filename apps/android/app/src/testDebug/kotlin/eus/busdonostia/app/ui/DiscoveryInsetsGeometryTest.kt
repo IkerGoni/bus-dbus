@@ -20,15 +20,21 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.Arrival
@@ -173,14 +179,15 @@ class DiscoveryInsetsGeometryTest {
     }
 
     @Test
-    fun `Inicio vacio en pantalla compacta con IME abierto permite desplazar CTAs sobre el teclado`() {
-        val viewportHeight = 560.dp
-        val imeHeight = 240.dp
+    fun `Inicio vacio en pantalla compacta con IME abierto mantiene foco y desplaza ambos CTAs completos sobre el teclado`() {
+        val viewportHeight = 360.dp
+        val imeHeight = 260.dp
         val imeTop = viewportHeight - imeHeight
 
         compose.setContent {
             InsetViewport(
                 height = viewportHeight,
+                topInset = 24.dp,
                 bottomInset = 48.dp,
                 imeInset = imeHeight,
             ) {
@@ -199,13 +206,180 @@ class DiscoveryInsetsGeometryTest {
             }
         }
 
+        val searchField = compose.onNode(hasSetTextAction())
+        searchField.performClick()
+        searchField.assertIsFocused()
+
+        val density = Density(1f)
+        val nearbyLabel = context.getString(R.string.home_cta_nearby)
         val linesLabel = context.getString(R.string.home_cta_lines)
-        compose.onNodeWithText(linesLabel).performScrollTo()
-        val linesBounds = compose.onNodeWithText(linesLabel).getBoundsInRoot()
-        assertTrue(
-            "En pantalla compacta con IME el CTA desplazado debe quedar sobre el teclado (${linesBounds.bottom} <= $imeTop)",
-            linesBounds.bottom <= imeTop,
+
+        listOf(nearbyLabel, linesLabel).forEach { label ->
+            val button = compose.onNode(hasClickAction() and hasText(label))
+            button.performScrollTo()
+            compose.waitForIdle()
+
+            val bounds = button.getBoundsInRoot()
+            val measuredHeight = with(density) { button.fetchSemanticsNode().size.height.toDp() }
+            assertTrue(
+                "El CTA '$label' debe empezar dentro del viewport visible (${bounds.top} >= 0.dp)",
+                bounds.top >= 0.dp,
+            )
+            assertTrue(
+                "El CTA '$label' debe quedar integro sobre el IME (${bounds.bottom} <= $imeTop)",
+                bounds.bottom <= imeTop,
+            )
+            assertEquals(
+                "El CTA '$label' no debe recortarse en getBoundsInRoot()",
+                measuredHeight.value,
+                bounds.height.value,
+                0.5f,
+            )
+        }
+
+        // El buscador sigue compuesto en el arbol no-lazy y conserva el foco al hacer scroll.
+        searchField.assertIsFocused()
+        searchField.performScrollTo()
+        compose.waitForIdle()
+        val searchBounds = searchField.getBoundsInRoot()
+        assertTrue("El buscador debe quedar dentro de [0, imeTop] tras volver arriba", searchBounds.top >= 0.dp && searchBounds.bottom <= imeTop)
+    }
+
+    @Test
+    fun `Inicio resultados con IME en viewport compacto compacta cabecera y conserva altura positiva en LazyColumn`() {
+        val viewportHeight = 360.dp
+        val imeHeight = 260.dp
+        val imeTop = viewportHeight - imeHeight
+        val stops = (1..8).map { idx ->
+            CatalogStop(
+                cod = "cs$idx",
+                desc = "Parada Compacta $idx",
+                lines = listOf("28"),
+                destinations = listOf("Centro"),
+            )
+        }
+
+        compose.setContent {
+            InsetViewport(
+                height = viewportHeight,
+                topInset = 24.dp,
+                bottomInset = 48.dp,
+                imeInset = imeHeight,
+            ) {
+                HomeContent(
+                    state = HomeUiState(
+                        catalogReady = true,
+                        alertsLoaded = true,
+                        query = "Parada",
+                        stopResults = stops,
+                    ),
+                    snackbar = remember { SnackbarHostState() },
+                    onNavigate = {},
+                    onOpenStop = { _, _, _ -> },
+                    onOpenLine = {},
+                    onOpenSettings = {},
+                    onQueryChange = {},
+                    onRefresh = {},
+                    onPause = {},
+                    onUnstar = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(context.getString(R.string.app_name)).assertDoesNotExist()
+        val searchField = compose.onNode(hasSetTextAction())
+        searchField.performClick()
+        searchField.assertIsFocused()
+
+        val listBounds = compose.onNode(hasVerticalScroll).getBoundsInRoot()
+        assertEquals(
+            "El LazyColumn en modo compacto debe seguir siendo edge-to-edge",
+            viewportHeight.value,
+            listBounds.bottom.value,
+            1f,
         )
+        assertTrue(
+            "El LazyColumn debe conservar altura visible positiva por encima del IME (${listBounds.top} < $imeTop)",
+            listBounds.top < imeTop,
+        )
+    }
+
+    @Test
+    fun `Paradas y Lineas vacios en viewport compacto con IME mantienen foco y desplazan CTAs completos sobre el teclado`() {
+        val viewportHeight = 360.dp
+        val imeHeight = 260.dp
+        val imeTop = viewportHeight - imeHeight
+        val density = Density(1f)
+        var showLines by mutableStateOf(false)
+
+        compose.setContent {
+            InsetViewport(
+                height = viewportHeight,
+                topInset = 24.dp,
+                bottomInset = 48.dp,
+                imeInset = imeHeight,
+            ) {
+                if (!showLines) {
+                    StopsContentView(
+                        state = StopsUiState(
+                            catalogReady = true,
+                            query = "",
+                            tab = StopsTab.FAVORITES,
+                            rows = emptyList(),
+                        ),
+                        onQueryChange = {},
+                        onTabChange = {},
+                        onRefreshLocation = {},
+                        onOpenStop = { _, _, _ -> },
+                        onToggleStar = {},
+                        onAskLocation = {},
+                        onRetryLocation = {},
+                    )
+                } else {
+                    LinesContentView(
+                        state = LinesUiState(
+                            catalogReady = true,
+                            query = "",
+                            filter = LinesFilter.FAVORITES,
+                            rows = emptyList(),
+                        ),
+                        onQueryChange = {},
+                        onFilterChange = {},
+                        onOpenLine = {},
+                        onToggleStar = {},
+                    )
+                }
+            }
+        }
+
+        val stopsSearch = compose.onNode(hasSetTextAction())
+        stopsSearch.performClick()
+        stopsSearch.assertIsFocused()
+
+        val stopsCta = compose.onNode(hasClickAction() and hasText(context.getString(R.string.home_cta_nearby)))
+        stopsCta.performScrollTo()
+        compose.waitForIdle()
+        val stopsCtaBounds = stopsCta.getBoundsInRoot()
+        val stopsMeasured = with(density) { stopsCta.fetchSemanticsNode().size.height.toDp() }
+        assertTrue("El CTA de Paradas vacias debe quedar integro en [0, imeTop]", stopsCtaBounds.top >= 0.dp && stopsCtaBounds.bottom <= imeTop)
+        assertEquals("El CTA de Paradas vacias no debe recortarse", stopsMeasured.value, stopsCtaBounds.height.value, 0.5f)
+        stopsSearch.assertIsFocused()
+
+        showLines = true
+        compose.waitForIdle()
+
+        val linesSearch = compose.onNode(hasSetTextAction())
+        linesSearch.performClick()
+        linesSearch.assertIsFocused()
+
+        val linesCta = compose.onNode(hasClickAction() and hasText(context.getString(R.string.lines_show_all)))
+        linesCta.performScrollTo()
+        compose.waitForIdle()
+        val linesCtaBounds = linesCta.getBoundsInRoot()
+        val linesMeasured = with(density) { linesCta.fetchSemanticsNode().size.height.toDp() }
+        assertTrue("El CTA de Lineas vacias debe quedar integro en [0, imeTop]", linesCtaBounds.top >= 0.dp && linesCtaBounds.bottom <= imeTop)
+        assertEquals("El CTA de Lineas vacias no debe recortarse", linesMeasured.value, linesCtaBounds.height.value, 0.5f)
+        linesSearch.assertIsFocused()
     }
 
     @Test
