@@ -1,13 +1,22 @@
 package eus.busdonostia.app.ui.home
 
+import android.content.Context
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import eus.busdonostia.app.R
+import eus.busdonostia.app.domain.AlertDetail
+import eus.busdonostia.app.domain.AlertItem
+import eus.busdonostia.app.domain.AlertMode
+import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.Arrival
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
+import eus.busdonostia.app.domain.ComputedAlertStatus
 import eus.busdonostia.app.domain.DegradedReason
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.stops.StopRow
@@ -24,6 +33,9 @@ import org.robolectric.annotation.Config
 class HomeArrivalsUiTest {
     @get:Rule
     val compose = createComposeRule()
+
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
 
     @Test
     fun `varias llegadas en FavoriteArrivals se apilan verticalmente sin solaparse`() {
@@ -58,5 +70,74 @@ class HomeArrivalsUiTest {
 
         assertTrue("La segunda fila debe quedar debajo de la primera", second.top >= first.bottom)
         assertTrue("La tercera fila debe quedar debajo de la segunda", third.top >= second.bottom)
+    }
+
+    @Test
+    fun `FavoriteArrivals formatea esperas de 60 minutos o mas en horas y minutos`() {
+        val now = 1_700_000_000_000L
+        val arrivals = listOf(
+            Arrival("28", "32", "Ospitaleak", 65, null, ArrivalSource.SCHEDULED, now, null),
+            Arrival("5", "5", "Benta Berri", 60, null, ArrivalSource.LIVE, now, null),
+        )
+        val card = FavoriteStopCard(
+            row = StopRow("1281", "Boulevard 15", listOf("28", "5"), starred = true),
+            view = ArrivalsView.Live(arrivals, notice = null, fetchedAtMs = now),
+            arrivals = arrivals,
+            rows = arrivals.mapIndexed { idx, a -> ArrivalRow("k-hr-$idx", a, a.minutesAtFetch) },
+        )
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    FavoriteArrivals(
+                        card = card,
+                        lineColors = emptyMap(),
+                        onRetry = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(context.getString(R.string.hours_minutes_short, 1, 5)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.hours_short, 1)).assertExists()
+    }
+
+    @Test
+    fun `NextAlertCard formatea esperas de 60 minutos o mas en horas y minutos`() {
+        val now = 1_700_000_000_000L
+        val rule65 = AlertRule("a65", "1281", "Boulevard 15", "28", "Ospitaleak", 5, true, now, AlertMode.NOTIFICATION)
+        val rule60 = AlertRule("a60", "1281", "Boulevard 15", "5", "Benta Berri", 5, true, now, AlertMode.NOTIFICATION)
+        val arrival65 = Arrival("28", "32", "Ospitaleak", 65, null, ArrivalSource.SCHEDULED, now, null)
+        val arrival60 = Arrival("5", "5", "Benta Berri", 60, null, ArrivalSource.LIVE, now, null)
+        val item65 = AlertItem(rule65, ComputedAlertStatus.ACTIVE, AlertDetail.NONE, arrival65, 65)
+        val item60 = AlertItem(rule60, ComputedAlertStatus.ACTIVE, AlertDetail.NONE, arrival60, 60)
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    Column {
+                        NextAlertCard(
+                            item = item65,
+                            view = ArrivalsView.Live(listOf(arrival65), notice = null, fetchedAtMs = now),
+                            colorArgb = null,
+                            onOpen = {},
+                            onPause = {},
+                        )
+                        NextAlertCard(
+                            item = item60,
+                            view = ArrivalsView.Live(listOf(arrival60), notice = null, fetchedAtMs = now),
+                            colorArgb = null,
+                            onOpen = {},
+                            onPause = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(context.getString(R.string.hours_minutes_short, 1, 5)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.hours_short, 1)).assertExists()
     }
 }

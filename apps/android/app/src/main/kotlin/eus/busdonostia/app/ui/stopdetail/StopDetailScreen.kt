@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -98,12 +98,14 @@ import eus.busdonostia.app.ui.components.SectionLabel
 import eus.busdonostia.app.ui.components.SharedKeys
 import eus.busdonostia.app.ui.components.SkeletonList
 import eus.busdonostia.app.ui.components.SkeletonVariant
+import eus.busdonostia.app.ui.components.arrivalMinutesText
 import eus.busdonostia.app.ui.components.bottomSystemChromeInsets
 import eus.busdonostia.app.ui.components.clockOf
 import eus.busdonostia.app.ui.components.lineColor
 import eus.busdonostia.app.ui.components.motionAnimateItem
 import eus.busdonostia.app.ui.components.optionalSharedElement
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
+import eus.busdonostia.app.ui.components.validatedClockTime
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
@@ -188,13 +190,21 @@ internal fun StopDetailContent(
             },
             navigation = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.back),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             },
         ) {
             if (hasDirections) {
                 IconButton(onClick = onOpenDirections) {
-                    Icon(Icons.Filled.Directions, contentDescription = stringResource(R.string.stop_directions))
+                    Icon(
+                        Icons.Filled.Directions,
+                        contentDescription = stringResource(R.string.stop_directions),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
             if (!state.notFound) {
@@ -257,6 +267,7 @@ internal fun StopDetailContent(
                         Spacer(Modifier.width(DesignTokens.spacingSm))
                         Text(
                             text = stringResource(if (state.lineStarred) R.string.stop_line_starred else R.string.stop_line_star, selected),
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -414,7 +425,7 @@ private fun LazyListScope.stopDetailItems(
                 item(key = "following-label", contentType = "section_label") {
                     SectionLabel(stringResource(R.string.stop_following_arrivals))
                 }
-                items(following, key = { it.key }, contentType = { "arrival_row" }) { row ->
+                itemsIndexed(following, key = { _, row -> row.key }, contentType = { _, _ -> "arrival_row" }) { index, row ->
                     val arrival = row.arrival
                     Column(modifier = motionAnimateItem()) {
                         ArrivalRow(
@@ -425,10 +436,12 @@ private fun LazyListScope.stopDetailItems(
                             starred = arrival.lineId in state.starredLines,
                             onStar = { onStar(arrival) },
                         ) { onBell(arrival) }
-                        HorizontalDivider(
-                            Modifier.padding(start = DesignTokens.arrivalDividerInset),
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
+                        if (index < following.lastIndex) {
+                            HorizontalDivider(
+                                Modifier.padding(horizontal = DesignTokens.spacingLg),
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -439,7 +452,7 @@ private fun LazyListScope.stopDetailItems(
         item(key = "stop-attribution", contentType = "attribution") {
             Text(
                 stringResource(R.string.osm_attribution, attribution),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingMd),
             )
@@ -467,7 +480,11 @@ private fun ArrivalsHeader(refreshing: Boolean, onRetry: () -> Unit) {
                 )
             } else {
                 IconButton(onClick = onRetry) {
-                    Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.refresh))
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = stringResource(R.string.refresh),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }
@@ -564,7 +581,7 @@ internal fun NextBusHeroBoard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    arrival.clockTime?.let { clock ->
+                    validatedClockTime(arrival.clockTime, arrival.fetchedAtMs, arrival.minutesAtFetch)?.let { clock ->
                         Text(
                             text = clock,
                             style = MonoClock,
@@ -583,7 +600,7 @@ internal fun NextBusHeroBoard(
             ) {
                 AnimatedMinutesText(
                     minutes = row.minutes,
-                    formattedText = if (row.minutes <= 0) stringResource(R.string.minutes_now) else stringResource(R.string.minutes_short, row.minutes),
+                    formattedText = arrivalMinutesText(row.minutes),
                     style = CountdownHero,
                     color = metricColor,
                 )
@@ -725,7 +742,7 @@ private fun ArrivalRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            arrival.clockTime?.let { clock ->
+            validatedClockTime(arrival.clockTime, arrival.fetchedAtMs, arrival.minutesAtFetch)?.let { clock ->
                 Text(
                     text = clock,
                     style = MonoClock,
@@ -749,6 +766,7 @@ private fun ArrivalRow(
                 Icon(
                     Icons.Outlined.NotificationAdd,
                     contentDescription = stringResource(R.string.a11y_alert_for_arrival, arrival.lineId, arrival.destination),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
