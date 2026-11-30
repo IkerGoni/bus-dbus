@@ -11,6 +11,8 @@
       "detailSlideOutMs": 220,
       "detailFadeOutMs": 180,
       "detailSlideFraction": 0.166,
+      "detailPushFraction": 1.0,
+      "detailParallaxFraction": 0.25,
       "detailExitScale": 0.96
     },
     "transitions": {

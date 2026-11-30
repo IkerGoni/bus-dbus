@@ -33,8 +33,23 @@ class MotionTokensTest {
         assertEquals(220, full.arrivalsStateFadeInMs)
         assertEquals(150, full.arrivalsStateFadeOutMs)
         assertEquals(150, full.bottomTabFadeInMs)
+        assertEquals(100, full.bottomTabFadeOutMs)
+        assertEquals(1f, full.detailPushFraction, 0f)
+        assertEquals(0.25f, full.detailParallaxFraction, 0f)
+        assertEquals(MotionTokens.Navigation.DETAIL_PUSH_FRACTION, full.detailPushFraction, 0f)
+        assertEquals(MotionTokens.Navigation.DETAIL_PARALLAX_FRACTION, full.detailParallaxFraction, 0f)
         assertEquals(200, full.dockVisibilityMs)
         assertEquals(1200, full.livePulseShimmerDurationMs)
+    }
+
+    @Test
+    fun zeroColapsaFraccionesDeNavegacionDeDetalle() {
+        val zero = MotionTokens.resolve(true)
+        assertEquals(0f, zero.detailPushFraction, 0f)
+        assertEquals(0f, zero.detailParallaxFraction, 0f)
+        assertEquals(0, zero.detailSlideInMs)
+        assertEquals(0, zero.detailSlideOutMs)
+        assertEquals(0, zero.dockVisibilityMs)
     }
 
     @Test

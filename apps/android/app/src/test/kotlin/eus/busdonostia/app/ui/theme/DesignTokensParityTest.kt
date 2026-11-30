@@ -78,6 +78,17 @@ class DesignTokensParityTest {
             MotionTokens.MAX_BLOCKING_DURATION_MS,
             root.getValue("motion").jsonObject.getValue("maxBlockingDurationMs").jsonPrimitive.int,
         )
+        val navJson = root.getValue("motion").jsonObject.getValue("navigation").jsonObject
+        assertEquals(
+            navJson.getValue("detailPushFraction").jsonPrimitive.float,
+            MotionTokens.Navigation.DETAIL_PUSH_FRACTION,
+            0f,
+        )
+        assertEquals(
+            navJson.getValue("detailParallaxFraction").jsonPrimitive.float,
+            MotionTokens.Navigation.DETAIL_PARALLAX_FRACTION,
+            0f,
+        )
     }
 
     @Test

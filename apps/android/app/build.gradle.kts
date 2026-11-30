@@ -116,7 +116,8 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
         requireKeys(
             nav, "motion.navigation",
             "bottomTabFadeInMs", "bottomTabFadeOutMs", "detailSlideInMs", "detailFadeInMs",
-            "detailSlideOutMs", "detailFadeOutMs", "detailSlideFraction", "detailExitScale",
+            "detailSlideOutMs", "detailFadeOutMs", "detailSlideFraction", "detailPushFraction",
+            "detailParallaxFraction", "detailExitScale",
         )
         requireKeys(
             trans, "motion.transitions",
@@ -175,7 +176,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             fail("'$path' = ${value.toInt()} ms supera maxBlockingDurationMs ($maxBlockingMs)")
                         }
                     }
-                    if ((path.endsWith("Alpha") || path.startsWith("style.layout.")) && (number < 0f || number > 1f)) {
+                    if ((path.endsWith("Alpha") || path.endsWith("Fraction") || path.startsWith("style.layout.")) && (number < 0f || number > 1f)) {
                         fail("'$path' debe estar en [0,1]")
                     }
                     if ((path.endsWith("Scale") || path.endsWith("ScaleFactor") || path.endsWith("Multiplier")) && number <= 0f) {
@@ -215,6 +216,8 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     const val DETAIL_SLIDE_OUT_MS = ${intVal(nav, "detailSlideOutMs")}
                     const val DETAIL_FADE_OUT_MS = ${intVal(nav, "detailFadeOutMs")}
                     const val DETAIL_SLIDE_FRACTION = ${floatLiteral(nav, "detailSlideFraction")}
+                    const val DETAIL_PUSH_FRACTION = ${floatLiteral(nav, "detailPushFraction")}
+                    const val DETAIL_PARALLAX_FRACTION = ${floatLiteral(nav, "detailParallaxFraction")}
                     const val DETAIL_EXIT_SCALE = ${floatLiteral(nav, "detailExitScale")}
                 }
 
@@ -279,6 +282,8 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val detailSlideOutMs: Int,
                     val detailFadeOutMs: Int,
                     val detailSlideFraction: Float,
+                    val detailPushFraction: Float,
+                    val detailParallaxFraction: Float,
                     val detailExitScale: Float,
                     val arrivalsStateFadeInMs: Int,
                     val arrivalsStateFadeOutMs: Int,
@@ -322,6 +327,8 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             detailSlideOutMs = Navigation.DETAIL_SLIDE_OUT_MS,
                             detailFadeOutMs = Navigation.DETAIL_FADE_OUT_MS,
                             detailSlideFraction = Navigation.DETAIL_SLIDE_FRACTION,
+                            detailPushFraction = Navigation.DETAIL_PUSH_FRACTION,
+                            detailParallaxFraction = Navigation.DETAIL_PARALLAX_FRACTION,
                             detailExitScale = Navigation.DETAIL_EXIT_SCALE,
                             arrivalsStateFadeInMs = Transitions.ARRIVALS_STATE_FADE_IN_MS,
                             arrivalsStateFadeOutMs = Transitions.ARRIVALS_STATE_FADE_OUT_MS,
@@ -365,6 +372,8 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             detailSlideOutMs = 0,
                             detailFadeOutMs = 0,
                             detailSlideFraction = 0f,
+                            detailPushFraction = 0f,
+                            detailParallaxFraction = 0f,
                             detailExitScale = 1f,
                             arrivalsStateFadeInMs = 0,
                             arrivalsStateFadeOutMs = 0,
