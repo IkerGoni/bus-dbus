@@ -9,22 +9,21 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -47,11 +46,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,7 +91,7 @@ import eus.busdonostia.app.ui.components.ErrorSignalIllustration
 import eus.busdonostia.app.ui.components.FavoriteStar
 import eus.busdonostia.app.ui.components.LineBadge
 import eus.busdonostia.app.ui.components.LiveRadarBeacon
-import eus.busdonostia.app.ui.components.LocalBottomDockInset
+import eus.busdonostia.app.ui.components.LocalRootInsets
 import eus.busdonostia.app.ui.components.MinutesLabel
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SearchEmptyIllustration
@@ -103,6 +106,7 @@ import eus.busdonostia.app.ui.components.lineColor
 import eus.busdonostia.app.ui.components.motionAnimateItem
 import eus.busdonostia.app.ui.components.optionalSharedElement
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
+import eus.busdonostia.app.ui.components.topSystemChromeInsets
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.stops.StopRow
@@ -178,62 +182,110 @@ internal fun HomeContent(
     onUnstar: (StopRow) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bottomDockInset = LocalBottomDockInset.current
+    val rootInsets = LocalRootInsets.current
+    val bottomInset = rootInsets.bottomContentWithIme
+    val imeBottom = rootInsets.imeBottom
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val topChrome = topSystemChromeInsets()
+    val topSafeInset = maxOf(rootInsets.topBar, with(density) { topChrome.getTop(density).toDp() })
+    val canRefresh = state.catalogReady == true && state.query.isBlank() && !state.loading && !state.isEmpty
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    var searchHeightPx by remember { mutableIntStateOf(0) }
 
-    Box(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            ScreenHeader(title = stringResource(R.string.app_name)) {
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_open))
-                }
-            }
-            SearchPill(
-                query = state.query,
-                onQueryChange = onQueryChange,
-                placeholder = stringResource(R.string.home_search_hint),
-                modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
-            )
-            Spacer(Modifier.height(DesignTokens.spacingXs))
-            when {
-                state.catalogReady == false -> EmptyState(
-                    title = stringResource(R.string.catalog_error_title),
-                    body = stringResource(R.string.catalog_error_body),
-                    illustration = { ErrorSignalIllustration() },
-                )
-                state.query.isNotBlank() -> SearchResults(state, onOpenStop, onOpenLine, bottomDockInset)
-                state.loading -> Column(Modifier.fillMaxSize()) {
-                    SkeletonList(rows = 1, variant = SkeletonVariant.HERO)
-                    SkeletonList(rows = 2, variant = SkeletonVariant.CARD)
-                }
-                state.isEmpty -> EmptyState(
-                    title = stringResource(R.string.home_empty_title),
-                    body = stringResource(R.string.home_empty_body),
-                    actions = listOf(
-                        EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onNavigate(Destination.STOPS) },
-                        EmptyAction(stringResource(R.string.home_cta_lines), primary = false) { onNavigate(Destination.LINES) },
-                    ),
-                    modifier = Modifier.padding(bottom = bottomDockInset),
-                    illustration = { EmptyStopsIllustration() },
-                )
-                else -> BrandPullToRefreshBox(
-                    isRefreshing = state.refreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = DesignTokens.spacingLg,
-                            end = DesignTokens.spacingLg,
-                            top = DesignTokens.spacingSm,
-                            bottom = DesignTokens.spacingLg + bottomDockInset,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .padding(top = topSafeInset)
+            .consumeWindowInsets(topChrome),
+    ) {
+        val viewportBottomPadding = imeBottom.coerceAtMost(bottomInset).coerceAtLeast(0.dp)
+        val scrollBottomPadding = (bottomInset - viewportBottomPadding).coerceAtLeast(0.dp)
+        val safeBandHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
+        val measuredTopHeight = with(density) { (headerHeightPx + searchHeightPx).toDp() }
+        val fallbackTopHeight = DesignTokens.headerMinHeight + DesignTokens.touchTargetMin + DesignTokens.spacingXs
+        val topItemsHeight = if (headerHeightPx > 0 && searchHeightPx > 0) measuredTopHeight else fallbackTopHeight
+        val emptyMinHeight = (safeBandHeight - topItemsHeight - DesignTokens.spacingLg).coerceAtLeast(0.dp)
+
+        BrandPullToRefreshBox(
+            isRefreshing = canRefresh && state.refreshing,
+            onRefresh = { if (canRefresh) onRefresh() },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = viewportBottomPadding),
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = DesignTokens.spacingLg + scrollBottomPadding),
+            ) {
+                item(key = "home-header", contentType = "screen_header") {
+                    ScreenHeader(
+                        title = stringResource(R.string.app_name),
+                        applyStatusBarPadding = false,
+                        modifier = Modifier.onSizeChanged { headerHeightPx = it.height },
                     ) {
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_open))
+                        }
+                    }
+                }
+                item(key = "home-search", contentType = "search_pill") {
+                    SearchPill(
+                        query = state.query,
+                        onQueryChange = onQueryChange,
+                        placeholder = stringResource(R.string.home_search_hint),
+                        modifier = Modifier
+                            .onSizeChanged { searchHeightPx = it.height }
+                            .padding(horizontal = DesignTokens.spacingLg)
+                            .padding(bottom = DesignTokens.spacingXs),
+                    )
+                }
+                when {
+                    state.catalogReady == false -> item(key = "home-catalog-error", contentType = "empty_state") {
+                        EmptyState(
+                            title = stringResource(R.string.catalog_error_title),
+                            body = stringResource(R.string.catalog_error_body),
+                            modifier = Modifier.heightIn(min = emptyMinHeight),
+                            illustration = { ErrorSignalIllustration() },
+                        )
+                    }
+                    state.query.isNotBlank() && state.stopResults.isEmpty() && state.lineResults.isEmpty() -> item(
+                        key = "home-search-empty",
+                        contentType = "empty_state",
+                    ) {
+                        EmptyState(
+                            title = stringResource(R.string.home_search_empty_title, state.query),
+                            body = stringResource(R.string.home_search_empty_body),
+                            modifier = Modifier.heightIn(min = emptyMinHeight),
+                            illustration = { SearchEmptyIllustration() },
+                        )
+                    }
+                    state.query.isNotBlank() -> searchResults(state, onOpenStop, onOpenLine)
+                    state.loading -> item(key = "home-loading", contentType = "skeleton") {
+                        Column(Modifier.fillMaxWidth()) {
+                            SkeletonList(rows = 1, variant = SkeletonVariant.HERO)
+                            SkeletonList(rows = 2, variant = SkeletonVariant.CARD)
+                        }
+                    }
+                    state.isEmpty -> item(key = "home-empty", contentType = "empty_state") {
+                        EmptyState(
+                            title = stringResource(R.string.home_empty_title),
+                            body = stringResource(R.string.home_empty_body),
+                            actions = listOf(
+                                EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onNavigate(Destination.STOPS) },
+                                EmptyAction(stringResource(R.string.home_cta_lines), primary = false) { onNavigate(Destination.LINES) },
+                            ),
+                            modifier = Modifier.heightIn(min = emptyMinHeight),
+                            illustration = { EmptyStopsIllustration() },
+                        )
+                    }
+                    else -> {
                         state.nextAlert?.let { next ->
                             item(key = "next-label", contentType = "section_label") {
-                                SectionLabel(stringResource(R.string.home_next_alert), horizontalPadding = 0.dp)
+                                SectionLabel(
+                                    text = stringResource(R.string.home_next_alert),
+                                    modifier = Modifier.padding(top = DesignTokens.spacingSm),
+                                )
                             }
                             item(key = "next", contentType = "next_alert") {
                                 NextAlertCard(
@@ -245,6 +297,9 @@ internal fun HomeContent(
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onPause(next.rule)
                                     },
+                                    modifier = Modifier
+                                        .padding(horizontal = DesignTokens.spacingLg)
+                                        .padding(bottom = if (state.favorites.isEmpty()) 0.dp else DesignTokens.spacingMd),
                                 )
                             }
                         }
@@ -257,87 +312,70 @@ internal fun HomeContent(
             hostState = snackbar,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(start = DesignTokens.spacingLg, end = DesignTokens.spacingLg, bottom = DesignTokens.spacingLg + bottomDockInset),
+                .padding(start = DesignTokens.spacingLg, end = DesignTokens.spacingLg, bottom = DesignTokens.spacingLg + bottomInset),
         )
     }
 }
 
-@Composable
-private fun SearchResults(
+private fun LazyListScope.searchResults(
     state: HomeUiState,
     onOpenStop: (String, String?, String?) -> Unit,
     onOpenLine: (String) -> Unit,
-    bottomDockInset: androidx.compose.ui.unit.Dp,
 ) {
-    if (state.stopResults.isEmpty() && state.lineResults.isEmpty()) {
-        EmptyState(
-            title = stringResource(R.string.home_search_empty_title, state.query),
-            body = stringResource(R.string.home_search_empty_body),
-            modifier = Modifier.imePadding().padding(bottom = bottomDockInset),
-            illustration = { SearchEmptyIllustration() },
-        )
-        return
-    }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().imePadding(),
-        contentPadding = PaddingValues(
-            start = DesignTokens.spacingLg,
-            end = DesignTokens.spacingLg,
-            top = DesignTokens.spacingXs,
-            bottom = DesignTokens.spacingLg + bottomDockInset,
-        ),
-        verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
-    ) {
-        if (state.stopResults.isNotEmpty()) {
-            item(key = "search-stops-label", contentType = "section_label") {
-                SectionLabel(stringResource(R.string.nav_stops), horizontalPadding = 0.dp)
-            }
-            items(state.stopResults, key = { "s-${it.cod}" }, contentType = { "stop_result" }) { stop ->
-                val origin = SharedOrigins.search(stop.cod)
-                ResultCardRow(
-                    onClick = { onOpenStop(stop.cod, null, origin) },
-                    modifier = motionAnimateItem(),
-                ) {
-                    Text(
-                        text = stop.desc,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .optionalSharedElement(SharedKeys.stopTitle(stop.cod, origin)),
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+    if (state.stopResults.isNotEmpty()) {
+        item(key = "search-stops-label", contentType = "section_label") {
+            SectionLabel(stringResource(R.string.nav_stops))
+        }
+        itemsIndexed(state.stopResults, key = { _, it -> "s-${it.cod}" }, contentType = { _, _ -> "stop_result" }) { index, stop ->
+            val origin = SharedOrigins.search(stop.cod)
+            val isLastOverall = index == state.stopResults.lastIndex && state.lineResults.isEmpty()
+            ResultCardRow(
+                onClick = { onOpenStop(stop.cod, null, origin) },
+                modifier = motionAnimateItem()
+                    .padding(horizontal = DesignTokens.spacingLg)
+                    .padding(bottom = if (isLastOverall) 0.dp else DesignTokens.spacingSm),
+            ) {
+                Text(
+                    text = stop.desc,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .optionalSharedElement(SharedKeys.stopTitle(stop.cod, origin)),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
-        if (state.lineResults.isNotEmpty()) {
-            item(key = "search-lines-label", contentType = "section_label") {
-                SectionLabel(stringResource(R.string.nav_lines), horizontalPadding = 0.dp)
-            }
-            items(state.lineResults, key = { "l-${it.cod}" }, contentType = { "line_result" }) { line ->
-                ResultCardRow(
-                    onClick = { onOpenLine(line.cod) },
-                    modifier = motionAnimateItem(),
-                ) {
-                    LineBadge(line.cod, state.lineColors[line.cod], size = DesignTokens.lineBadgeMinWidth)
-                    Text(
-                        text = line.destinations.joinToString(" · "),
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+    }
+    if (state.lineResults.isNotEmpty()) {
+        item(key = "search-lines-label", contentType = "section_label") {
+            SectionLabel(stringResource(R.string.nav_lines))
+        }
+        itemsIndexed(state.lineResults, key = { _, it -> "l-${it.cod}" }, contentType = { _, _ -> "line_result" }) { index, line ->
+            ResultCardRow(
+                onClick = { onOpenLine(line.cod) },
+                modifier = motionAnimateItem()
+                    .padding(horizontal = DesignTokens.spacingLg)
+                    .padding(bottom = if (index == state.lineResults.lastIndex) 0.dp else DesignTokens.spacingSm),
+            ) {
+                LineBadge(line.cod, state.lineColors[line.cod], size = DesignTokens.lineBadgeMinWidth)
+                Text(
+                    text = line.destinations.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -373,13 +411,14 @@ private fun NextAlertCard(
     colorArgb: Int?,
     onOpen: () -> Unit,
     onPause: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val rule = item.rule
     val arrival = item.nextArrival
     val colors = LocalStatusColors.current
     val accent = lineColor(colorArgb)
 
-    AccentRailCard(accentColor = accent, onClick = onOpen) {
+    AccentRailCard(accentColor = accent, modifier = modifier, onClick = onOpen) {
         Column(
             modifier = Modifier.padding(DesignTokens.spacingLg),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
@@ -528,14 +567,13 @@ private fun LazyListScope.favorites(
         SectionLabel(
             text = stringResource(R.string.home_favorites),
             trailing = state.favorites.size.toString(),
-            horizontalPadding = 0.dp,
         )
     }
-    items(
+    itemsIndexed(
         items = state.favorites,
-        key = { "fav-${it.row.stopId}-${it.row.favoriteLineId.orEmpty()}" },
-        contentType = { "favorite_stop" },
-    ) { card ->
+        key = { _, it -> "fav-${it.row.stopId}-${it.row.favoriteLineId.orEmpty()}" },
+        contentType = { _, _ -> "favorite_stop" },
+    ) { index, card ->
         val origin = SharedOrigins.favorite(card.row.stopId, card.row.favoriteLineId)
         FavoriteCard(
             card = card,
@@ -544,7 +582,9 @@ private fun LazyListScope.favorites(
             onOpen = { onOpenStop(card.row.stopId, card.row.favoriteLineId, origin) },
             onUnstar = { onUnstar(card.row) },
             onRetry = onRetry,
-            modifier = motionAnimateItem(),
+            modifier = motionAnimateItem()
+                .padding(horizontal = DesignTokens.spacingLg)
+                .padding(bottom = if (index == state.favorites.lastIndex) 0.dp else DesignTokens.spacingMd),
         )
     }
 }
