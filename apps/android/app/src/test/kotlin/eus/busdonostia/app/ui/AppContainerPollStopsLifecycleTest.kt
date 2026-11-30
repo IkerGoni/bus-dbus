@@ -22,9 +22,10 @@ import eus.busdonostia.app.ui.stopdetail.StopDetailViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
@@ -165,7 +166,7 @@ class AppContainerPollStopsLifecycleTest {
             expiredPoll.cancel()
             assertEquals(2, requests.get())
         } finally {
-            container.appScope.cancel()
+            container.appScope.coroutineContext.job.cancelAndJoin()
             container.database.close()
         }
     }
@@ -273,7 +274,7 @@ class AppContainerPollStopsLifecycleTest {
             detailStateJob.cancel()
         } finally {
             releaseSecondRequest.countDown()
-            container.appScope.cancel()
+            container.appScope.coroutineContext.job.cancelAndJoin()
             container.database.close()
         }
     }

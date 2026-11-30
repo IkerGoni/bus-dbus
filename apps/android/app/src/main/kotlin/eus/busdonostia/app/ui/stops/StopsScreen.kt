@@ -185,7 +185,8 @@ internal fun StopsContentView(
         val viewportBottomPadding = imeBottom.coerceAtMost(bottomInset).coerceAtLeast(0.dp)
         val scrollBottomPadding = (bottomInset - viewportBottomPadding).coerceAtLeast(0.dp)
         val safeBandHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
-        val compactViewport = safeBandHeight <= DesignTokens.alertSkeletonHeight
+        // Con letra ampliada, la tarjeta normal deja que los nombres y destinos se ajusten en varias líneas.
+        val compactViewport = safeBandHeight <= DesignTokens.alertSkeletonHeight && density.fontScale <= 1f
         val measuredTopHeight = with(density) { (headerHeightPx + searchHeightPx + controlsHeightPx).toDp() }
         val fallbackTopHeight = DesignTokens.headerMinHeight + DesignTokens.touchTargetMin + DesignTokens.spacingSm
         val topItemsHeight = if (headerHeightPx > 0 && searchHeightPx > 0) measuredTopHeight else fallbackTopHeight

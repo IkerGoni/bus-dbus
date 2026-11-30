@@ -999,7 +999,9 @@ class DiscoveryInsetsGeometryTest {
         )
 
         val attribution = context.getString(R.string.osm_attribution, "OpenStreetMap")
-        compose.onNode(hasVerticalScroll).performScrollToNode(hasText(attribution))
+        // Cabecera, buscador, pestañas y sección preceden a las filas. Lleva el pie al final del scroll.
+        val footnoteIndex = 4 + rows.size
+        compose.onNode(hasVerticalScroll).performScrollToIndex(footnoteIndex)
         compose.waitForIdle()
 
         val footnote = compose.onNodeWithText(attribution).getBoundsInRoot()
