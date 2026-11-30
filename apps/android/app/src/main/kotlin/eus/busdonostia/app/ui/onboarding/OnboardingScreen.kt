@@ -26,17 +26,17 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import eus.busdonostia.app.R
 import eus.busdonostia.app.ui.components.BorderedCard
@@ -82,12 +82,23 @@ internal fun OnboardingContentView(
             verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingLg, Alignment.CenterVertically),
         ) {
             OnboardingBeaconIllustration()
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center,
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
+            ) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = stringResource(R.string.settings_disclaimer),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
             BorderedCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(
                     modifier = Modifier.padding(DesignTokens.spacingLg),
@@ -108,16 +119,22 @@ internal fun OnboardingContentView(
         Spacer(Modifier.height(DesignTokens.spacingLg))
         Button(
             onClick = onAllow,
-            modifier = Modifier.fillMaxWidth().heightIn(min = DesignTokens.touchTargetMin),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = DesignTokens.touchTargetMin)
+                .testTag("onboarding-allow"),
         ) {
-            Text(stringResource(R.string.onboarding_allow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.onboarding_allow), textAlign = TextAlign.Center)
         }
         Spacer(Modifier.height(DesignTokens.spacingSm))
-        OutlinedButton(
+        TextButton(
             onClick = onSkip,
-            modifier = Modifier.fillMaxWidth().heightIn(min = DesignTokens.touchTargetMin),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = DesignTokens.touchTargetMin)
+                .testTag("onboarding-skip"),
         ) {
-            Text(stringResource(R.string.onboarding_skip), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.onboarding_skip), textAlign = TextAlign.Center)
         }
     }
 }
