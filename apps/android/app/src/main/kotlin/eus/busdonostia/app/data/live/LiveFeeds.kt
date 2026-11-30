@@ -46,7 +46,14 @@ fun feedView(
     stopId: String,
     nowMs: Long,
     freshnessConfig: FreshnessConfig = FreshnessConfig(),
+): ArrivalsView = feedView(feeds[stopId], nowMs, freshnessConfig)
+
+/** Vista de 5 estados para una entrada ya seleccionada de [LiveFeeds] (p. ej. detalle de parada). */
+fun feedView(
+    entry: StopFeeds?,
+    nowMs: Long,
+    freshnessConfig: FreshnessConfig = FreshnessConfig(),
 ): ArrivalsView {
-    val entry = feeds[stopId] ?: return ArrivalsView.Loading
+    if (entry == null) return ArrivalsView.Loading
     return stopArrivalsView(entry.latest, entry.lastValid, nowMs, freshnessConfig)
 }

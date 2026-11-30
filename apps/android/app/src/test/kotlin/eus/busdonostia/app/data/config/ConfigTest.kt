@@ -123,8 +123,16 @@ class ConfigTest {
         assertNull(ApiConfig.parse(variantInt("schemaVersion", 3)))
         assertNull(ApiConfig.parse("{\"schemaVersion\":2}"))
         assertNull(ApiConfig.parse("no json"))
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 9, staleMaxSec = 90)).validate().isNotEmpty())
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 10, staleMaxSec = 11)).validate().isEmpty())
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 300, staleMaxSec = 600)).validate().isEmpty())
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 301, staleMaxSec = 600)).validate().isNotEmpty())
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 45, staleMaxSec = 601)).validate().isNotEmpty())
         assertTrue(bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 90, staleMaxSec = 90)).validate().isNotEmpty())
         assertTrue(bundled.copy(freshness = bundled.freshness.copy(liveFeedHistorySize = 0)).validate().isNotEmpty())
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(liveFeedHistorySize = 21)).validate().isNotEmpty())
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(liveFeedHistorySize = 1)).validate().isEmpty())
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(liveFeedHistorySize = 20)).validate().isEmpty())
         assertTrue(bundled.copy(alerts = bundled.alerts.copy(minMinutesAhead = 35, maxMinutesAhead = 30)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(walkingSpeedKmh = 0.0)).validate().isNotEmpty())
         assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(homeFavoriteMaxArrivals = 0)).validate().isNotEmpty())
@@ -286,5 +294,28 @@ class ConfigTest {
         assertEquals(ConfigSource.DEFAULTS, r.configSource.value)
         assertEquals(1, warnings.size)
         assertEquals(bundled, r.config.value)
+    }
+
+    @Test
+    fun assetConFrescuraInvalidaCaeADefaultsYAvisa() = runTest {
+        val r = repo()
+        val invalid = bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 45, staleMaxSec = 900))
+        r.initializeFromDisk { invalid }
+        assertEquals(ConfigSource.DEFAULTS, r.configSource.value)
+        assertEquals(1, warnings.size)
+        assertEquals(bundled.freshness, r.freshnessConfig.value)
+    }
+
+    @Test
+    fun cacheConFrescuraInvalidaSeIgnoraYAvisa() = runTest {
+        val root = Json.parseToJsonElement(TestData.bundledConfigJson).jsonObject
+        val freshness = root.getValue("freshness").jsonObject
+        val invalidCfg = JsonObject(root + ("freshness" to JsonObject(freshness + ("staleMaxSec" to JsonPrimitive(900)))))
+        cacheFile.writeText(JsonObject(mapOf("lastAttemptMs" to JsonPrimitive(now), "config" to invalidCfg)).toString())
+        val r = repo()
+        r.initializeFromDisk()
+        assertEquals(ConfigSource.BUNDLED, r.configSource.value)
+        assertEquals(bundled.freshness, r.freshnessConfig.value)
+        assertEquals(1, warnings.size)
     }
 }

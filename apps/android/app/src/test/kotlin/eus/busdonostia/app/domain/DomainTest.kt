@@ -41,6 +41,19 @@ class DomainTest {
         assertEquals(FreshnessLevel.FRESH, computeFreshness(10_000, 0)) // futuro → edad 0
     }
 
+    @Test
+    fun freshnessDefensivoAnteConfigMalformada() {
+        // Umbral negativo se acota a 0 (un dato recién obtenido sigue siendo FRESH).
+        val negative = FreshnessConfig(freshMaxSec = -5, staleMaxSec = 10)
+        assertEquals(FreshnessLevel.FRESH, computeFreshness(0, 0, negative))
+        assertEquals(FreshnessLevel.STALE, computeFreshness(0, 1_000, negative))
+        assertEquals(FreshnessLevel.EXPIRED, computeFreshness(0, 11_000, negative))
+        // Umbrales invertidos no fallan ni dejan datos vivos para siempre.
+        val inverted = FreshnessConfig(freshMaxSec = 30, staleMaxSec = 10)
+        assertEquals(FreshnessLevel.FRESH, computeFreshness(0, 30_999, inverted))
+        assertEquals(FreshnessLevel.EXPIRED, computeFreshness(0, 31_000, inverted))
+    }
+
     // ── haversineMeters: misma fórmula que @dbus/core (packages/core/src/geo.ts) ──
 
     @Test

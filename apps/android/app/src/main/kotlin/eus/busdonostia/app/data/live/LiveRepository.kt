@@ -48,11 +48,17 @@ class LiveRepository(
     }
 
     /**
-     * Sondeo periódico de la UI: si alguien (el motor) consultó la parada hace menos de
-     * un intervalo (− `fetchSlackSec` de margen), reutiliza esa respuesta en vez de pedir otra (H16).
+     * Sondeo periódico de la UI: si alguien (el motor u otra pantalla) obtuvo una respuesta
+     * válida hace menos de un intervalo (− `fetchSlackSec` de margen), la reutiliza en vez de
+     * pedir otra (H16). Un `API_ERROR` reciente nunca se reutiliza para no bloquear la recuperación.
      */
     suspend fun pollStop(stopId: String): StopFeed =
-        reusableFeed(feeds.value[stopId]?.latest, nowMs(), pollIntervalMs(), pollingConfig()) ?: fetchStop(stopId)
+        reusableFeed(
+            known = feeds.value[stopId]?.latest?.takeIf { it.status != StopFeedStatus.API_ERROR },
+            nowMs = nowMs(),
+            intervalMs = pollIntervalMs(),
+            config = pollingConfig(),
+        ) ?: fetchStop(stopId)
 
     /** Consulta todas las [stops] en paralelo (una petición por parada, como el bot). */
     suspend fun fetchStops(stops: Set<String>) = coroutineScope {

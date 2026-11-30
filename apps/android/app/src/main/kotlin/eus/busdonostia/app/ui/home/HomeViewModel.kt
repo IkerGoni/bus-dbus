@@ -8,6 +8,7 @@ import eus.busdonostia.app.data.live.StopFeeds
 import eus.busdonostia.app.data.live.feedView
 import eus.busdonostia.app.domain.AlertItem
 import eus.busdonostia.app.domain.AlertRule
+import eus.busdonostia.app.domain.AlertsConfig
 import eus.busdonostia.app.domain.Arrival
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalsView
@@ -100,6 +101,40 @@ fun favoriteCards(
         )
     }
 
+/** Estado derivado de A01 a partir del feed vivo compartido (`LiveRepository.feeds`). */
+internal fun homeUiState(
+    catalogResult: Result<Catalog>?,
+    favorites: List<Favorite>,
+    alerts: List<AlertRule>?,
+    feeds: Map<String, StopFeeds>,
+    nowMs: Long,
+    freshnessConfig: FreshnessConfig = FreshnessConfig(),
+    alertsConfig: AlertsConfig = AlertsConfig(),
+    uiLimitsConfig: UiLimitsConfig = UiLimitsConfig(),
+    query: String = "",
+    refreshing: Boolean = false,
+    lineColors: Map<String, Int> = emptyMap(),
+): HomeUiState {
+    val catalog = catalogResult?.getOrNull()
+    if (catalog == null) {
+        return HomeUiState(catalogReady = catalogResult?.let { false }, query = query, lineColors = lineColors)
+    }
+    val next = alerts?.let { nextAlert(alertItems(it, feeds, nowMs, freshnessConfig, alertsConfig)) }
+    val searchLimit = uiLimitsConfig.homeSearchLimit
+    return HomeUiState(
+        catalogReady = true,
+        alertsLoaded = alerts != null,
+        nextAlert = next,
+        nextAlertView = next?.let { feedView(feeds, it.rule.stopId, nowMs, freshnessConfig) },
+        favorites = favoriteCards(catalog, favorites, feeds, nowMs, freshnessConfig, uiLimitsConfig),
+        query = query,
+        stopResults = searchStops(catalog, query, limit = searchLimit),
+        lineResults = searchLines(catalog, query, limit = searchLimit),
+        refreshing = refreshing,
+        lineColors = lineColors,
+    )
+}
+
 private data class Inputs(val favorites: List<Favorite>, val alerts: List<AlertRule>?, val query: String, val refreshing: Boolean)
 
 /** A01 · Inicio. */
@@ -119,21 +154,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         liveAndConfig,
         container.lineColors,
     ) { catalogResult, input, (feeds, nowMs, cfg), colors ->
-        val catalog = catalogResult?.getOrNull()
-        if (catalog == null) {
-            return@combine HomeUiState(catalogReady = catalogResult?.let { false }, query = input.query, lineColors = colors)
-        }
-        val next = input.alerts?.let { nextAlert(alertItems(it, feeds, nowMs, cfg.freshness, cfg.alerts)) }
-        val searchLimit = cfg.uiLimits.homeSearchLimit
-        HomeUiState(
-            catalogReady = true,
-            alertsLoaded = input.alerts != null,
-            nextAlert = next,
-            nextAlertView = next?.let { feedView(feeds, it.rule.stopId, nowMs, cfg.freshness) },
-            favorites = favoriteCards(catalog, input.favorites, feeds, nowMs, cfg.freshness, cfg.uiLimits),
+        homeUiState(
+            catalogResult = catalogResult,
+            favorites = input.favorites,
+            alerts = input.alerts,
+            feeds = feeds,
+            nowMs = nowMs,
+            freshnessConfig = cfg.freshness,
+            alertsConfig = cfg.alerts,
+            uiLimitsConfig = cfg.uiLimits,
             query = input.query,
-            stopResults = searchStops(catalog, input.query, limit = searchLimit),
-            lineResults = searchLines(catalog, input.query, limit = searchLimit),
             refreshing = input.refreshing,
             lineColors = colors,
         )
