@@ -77,7 +77,6 @@ class AlertMonitorService : Service() {
             onNotifyWatchExpired = { rule, maxHours -> notifyWatchExpired(this, rule, maxHours) },
             onUpdateMonitoring = { watching, intervalSec -> updateMonitoringNotification(this, watching, intervalSec) },
             unnotified = unnotifiedAlerts,
-            observeRuleSnapshots = { container.alerts.drop(1).filterNotNull() },
         )
     }
 

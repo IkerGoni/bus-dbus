@@ -145,9 +145,8 @@ fun hasWatchExpiryCandidate(
 
 /**
  * Reconciliación de reglas entre la lectura previa al fetch ([beforeFetch]) y la lectura
- * posterior ([afterFetch]). Solo [unchanged] (mismo snapshot completo y sin mutaciones
- * intermedias observadas en [mutatedIdsDuringFetch], p. ej. borrar + Deshacer) puede disparar
- * o agotar vigilancia en esta vuelta; [changedOrAdded] se reevalúa en la siguiente vuelta limpia.
+ * posterior ([afterFetch]). Solo [unchanged] (mismo snapshot completo) puede disparar o agotar
+ * vigilancia en esta vuelta; [changedOrAdded] se reevalúa en la siguiente vuelta con estado limpio.
  */
 data class ReconciledRules(
     val unchanged: List<AlertRule>,
@@ -157,13 +156,12 @@ data class ReconciledRules(
 fun reconcileRulesAfterFetch(
     beforeFetch: List<AlertRule>,
     afterFetch: List<AlertRule>,
-    mutatedIdsDuringFetch: Set<String> = emptySet(),
 ): ReconciledRules {
     val beforeById = beforeFetch.associateBy { it.id }
     val unchanged = mutableListOf<AlertRule>()
     val changedOrAdded = mutableListOf<AlertRule>()
     for (rule in afterFetch) {
-        if (rule.id !in mutatedIdsDuringFetch && beforeById[rule.id] == rule) {
+        if (beforeById[rule.id] == rule) {
             unchanged += rule
         } else {
             changedOrAdded += rule

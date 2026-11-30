@@ -20,11 +20,6 @@ import eus.busdonostia.app.domain.nextPollDelayMs
 import eus.busdonostia.app.domain.pruneUnnotifiedAlerts
 import eus.busdonostia.app.domain.reconcileRulesAfterFetch
 import eus.busdonostia.app.domain.stopsToPoll
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.launch
 
 /**
  * Registro en memoria (por proceso) de avisos agotados que no pudieron notificarse ni borrarse
@@ -99,8 +94,8 @@ internal fun isFreshValidFeedInTick(
  * 1. Filtra las reglas vigilables con canal disponible (excluyendo avisos agotados sin notificar).
  * 2. Consulta paradas vencidas ([isFeedFetchDue]) y paradas con candidatos a `watchExpired`
  *    (respetando `fetchSlackSec` ante `API_ERROR`).
- * 3. Observa emisiones intermedias de reglas durante `fetchStops` (p. ej. borrar + Deshacer) y
- *    reconcilia tras el fetch ([reconcileRulesAfterFetch]) para no disparar ni borrar reglas mutadas.
+ * 3. Relee y reconcilia reglas tras el fetch ([reconcileRulesAfterFetch]) para no disparar ni
+ *    borrar reglas editadas, pausadas, borradas o restauradas con nueva identidad en vuelo.
  * 4. Solo permite `watchExpired` sobre paradas con respuesta real no errónea obtenida en esa vuelta.
  * 5. Verifica estado en BD y canal, publica la notificación y solo entonces confirma el borrado
  *    dentro de la transacción ([consumeIfUnchanged]).
@@ -124,7 +119,6 @@ internal class AlertTickRunner(
     private val onNotifyWatchExpired: (AlertRule, Int) -> Unit,
     private val onUpdateMonitoring: (List<AlertRule>, Int) -> Unit,
     private val unnotified: UnnotifiedAlertRegistry,
-    private val observeRuleSnapshots: () -> Flow<List<AlertRule>> = { emptyFlow() },
 ) {
     suspend fun executeTick(baseMs: Long, troubleSinceMs: Long?): TickOutcome {
         val alertsCfg = alertsConfig()
@@ -154,36 +148,15 @@ internal class AlertTickRunner(
             }
         }
 
-        val mutatedIdsDuringFetch = mutableSetOf<String>()
         if (stopsDue.isNotEmpty()) {
-            val beforeById = eligibleBefore.associateBy { it.id }
-            val mutationLock = Any()
-            coroutineScope {
-                val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
-                    observeRuleSnapshots().collect { snapshot ->
-                        val snapById = snapshot.associateBy { it.id }
-                        synchronized(mutationLock) {
-                            for ((id, original) in beforeById) {
-                                if (snapById[id] != original) {
-                                    mutatedIdsDuringFetch += id
-                                }
-                            }
-                        }
-                    }
-                }
-                try {
-                    fetchStops(stopsDue)
-                } finally {
-                    watcher.cancel()
-                }
-            }
+            fetchStops(stopsDue)
         }
 
         val now = nowMs()
         val rawAfterFetch = if (stopsDue.isNotEmpty()) readRules() else rawBeforeFetch
         val suppressedAfter = unnotified.prune(rawAfterFetch, canNotifyAlert, canNotifyWatchExpired)
         val eligibleAfter = monitorableRules(rawAfterFetch, now, canNotifyAlert, suppressedAfter, alertsCfg)
-        val reconciled = reconcileRulesAfterFetch(eligibleBefore, eligibleAfter, mutatedIdsDuringFetch)
+        val reconciled = reconcileRulesAfterFetch(eligibleBefore, eligibleAfter)
 
         val feeds = readFeeds()
         val unchangedStops = stopsToPoll(reconciled.unchanged, now, alertsCfg)

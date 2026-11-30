@@ -465,18 +465,6 @@ class AlertEngineTest {
     }
 
     @Test
-    fun reconcileRulesAfterFetchMarcaComoCambiadaReglaConMutacionIntermedia() {
-        val rule = once("a", line = "5", minutesAhead = 5)
-        val reconciled = reconcileRulesAfterFetch(
-            beforeFetch = listOf(rule),
-            afterFetch = listOf(rule),
-            mutatedIdsDuringFetch = setOf("a"),
-        )
-        assertTrue(reconciled.unchanged.isEmpty())
-        assertEquals(listOf("a"), reconciled.changedOrAdded.map { it.id })
-    }
-
-    @Test
     fun pruneUnnotifiedAlertsRetienePublishFailedHastaEditarRegla() {
         val rule = once("a")
         val recorded = mapOf(rule.id to UnnotifiedAlert(rule, UnnotifiedReason.PUBLISH_FAILED))

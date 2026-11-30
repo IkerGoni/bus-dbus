@@ -27,13 +27,13 @@ import eus.busdonostia.app.domain.PollingConfig
 import eus.busdonostia.app.domain.StopFeed
 import eus.busdonostia.app.domain.StopFeedStatus
 import eus.busdonostia.app.domain.resumeAfterStop
+import eus.busdonostia.app.ui.alerts.restoreDeletedAlert
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -294,11 +294,19 @@ class AlertEngineResilienceTest {
     }
 
     @Test
-    fun `borrar y deshacer durante fetch detecta mutacion intermedia y no dispara ni borra`() = runTest {
-        val original = rule(id = "a", minutesAhead = 5, createdAtMs = now - 10_000L)
+    fun `borrar y deshacer durante fetch sobre Room real asigna nuevo id, conserva createdAtMs y no dispara ni borra`() = runTest {
+        val original = rule(
+            id = "a",
+            stopId = "340",
+            lineId = "5",
+            destination = "Amara",
+            minutesAhead = 5,
+            createdAtMs = now - 10_000L,
+            mode = AlertMode.ALARM,
+        )
         db.alerts().insert(original.toEntity())
 
-        val alertsStream = MutableStateFlow(listOf(original))
+        var restored: AlertRule? = null
         val feeds = mutableMapOf<String, StopFeeds>()
         val notified = mutableListOf<Firing>()
         var fetchCalls = 0
@@ -309,13 +317,9 @@ class AlertEngineResilienceTest {
             readFeeds = { feeds.toMap() },
             fetchStops = { stops ->
                 fetchCalls++
-                // Borrar + Deshacer (restoreAlert) durante el fetch: reaparece con campos idénticos.
+                // Borrar + Deshacer sobre DAO/Room real sin ninguna emisión intermedia observada.
                 db.alerts().delete(original.id)
-                alertsStream.value = emptyList()
-                kotlinx.coroutines.yield()
-                db.alerts().insert(original.toEntity())
-                alertsStream.value = listOf(original)
-                kotlinx.coroutines.yield()
+                restored = db.restoreDeletedAlert(original)
                 stops.forEach { stopId -> feeds[stopId] = liveFeed(now, arrival(lineId = "5", minutes = 3, fetchedAtMs = now)) }
             },
             alertsConfig = { AlertsConfig() },
@@ -328,22 +332,90 @@ class AlertEngineResilienceTest {
             onNotifyWatchExpired = { _, _ -> },
             onUpdateMonitoring = { _, _ -> },
             unnotified = UnnotifiedAlertRegistry(),
-            observeRuleSnapshots = { alertsStream.drop(1) },
         )
 
         val tick1 = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
-        assertTrue("Borrar + Deshacer en vuelo no debe disparar en la misma vuelta", notified.isEmpty())
-        assertEquals(original, db.alerts().findById("a")?.toDomain())
+        val restoredRule = checkNotNull(restored)
+        assertNotEquals("Al restaurar debe asignarse un id de instancia nuevo", original.id, restoredRule.id)
+        assertEquals("Debe conservarse intacto createdAtMs (TTL/maxWatchHours)", original.createdAtMs, restoredRule.createdAtMs)
+        assertEquals(original, restoredRule.copy(id = original.id))
+        assertTrue("El tick en vuelo no debe disparar la regla restaurada", notified.isEmpty())
+        assertNull(db.alerts().findById(original.id))
+        assertEquals(restoredRule, db.alerts().findById(restoredRule.id)?.toDomain())
         assertEquals(EngineAction.CONTINUE, tick1.action)
         assertTrue(tick1.immediateNextTick)
         assertEquals(1, fetchCalls)
 
-        // En la vuelta limpia siguiente, sin nuevas mutaciones, se evalúa con el feed ya disponible sin repetir HTTP.
+        // En la vuelta limpia siguiente, evalúa la nueva instancia con el feed ya disponible sin repetir HTTP.
         val tick2 = runner.executeTick(baseMs = 30_000L, troubleSinceMs = tick1.troubleSinceMs)
-        assertEquals(1, notified.size)
-        assertNull(db.alerts().findById("a"))
+        assertEquals(listOf(restoredRule.id), notified.map { it.rule.id })
+        assertNull(db.alerts().findById(restoredRule.id))
         assertEquals(EngineAction.STOP_IDLE, tick2.action)
         assertEquals(1, fetchCalls)
+    }
+
+    @Test
+    fun `borrar y deshacer justo antes del commit atomico no borra ni notifica la regla restaurada`() = runTest {
+        val original = rule(id = "a", minutesAhead = 5, createdAtMs = now - 10_000L)
+        db.alerts().insert(original.toEntity())
+
+        var restored: AlertRule? = null
+        val feeds = mutableMapOf("340" to liveFeed(now, arrival(lineId = "5", minutes = 3, fetchedAtMs = now)))
+        val notified = mutableListOf<Firing>()
+
+        val runner = AlertTickRunner(
+            readRules = { db.alerts().getAll().map { it.toDomain() } },
+            consumeIfUnchanged = { expected, canNotifyNow, publish ->
+                // Borrar + Deshacer sobre Room real justo antes de entrar en la transacción de consumo.
+                db.alerts().delete(original.id)
+                restored = db.restoreDeletedAlert(original)
+                consumeIfUnchanged(expected, canNotifyNow, publish)
+            },
+            readFeeds = { feeds.toMap() },
+            fetchStops = { },
+            alertsConfig = { AlertsConfig() },
+            pollingConfig = { PollingConfig() },
+            freshnessConfig = { FreshnessConfig() },
+            nowMs = { now },
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+            onNotifyArrival = { f, _, _ -> notified += f },
+            onNotifyWatchExpired = { _, _ -> },
+            onUpdateMonitoring = { _, _ -> },
+            unnotified = UnnotifiedAlertRegistry(),
+        )
+
+        val tick = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
+        val restoredRule = checkNotNull(restored)
+        assertNotEquals(original.id, restoredRule.id)
+        assertEquals(original.createdAtMs, restoredRule.createdAtMs)
+        assertTrue("No debe notificar el snapshot anterior tras borrar+Deshacer", notified.isEmpty())
+        assertEquals(restoredRule, db.alerts().findById(restoredRule.id)?.toDomain())
+        assertEquals(EngineAction.STOP_IDLE, tick.action)
+    }
+
+    @Test
+    fun `restoreDeletedAlert respeta dedup de parada y linea y no sobrescribe aviso concurrente`() = runTest {
+        val original = rule(id = "a", stopId = "340", lineId = "5", minutesAhead = 5, createdAtMs = now - 20_000L)
+        val concurrent = rule(id = "b", stopId = "340", lineId = "5", minutesAhead = 2, createdAtMs = now)
+        db.alerts().insert(original.toEntity())
+        db.alerts().delete(original.id)
+
+        // Si entretanto se creó otro aviso para la misma (parada, línea), restaurar no lo sobrescribe.
+        db.alerts().insert(concurrent.toEntity())
+        assertNull(db.restoreDeletedAlert(original))
+        assertEquals(listOf(concurrent), db.alerts().getAll().map { it.toDomain() })
+
+        // Sin conflicto: incluso si el generador colisiona con rule.id, resuelve un id distinto y preserva createdAtMs.
+        db.alerts().delete(concurrent.id)
+        val restored = checkNotNull(db.restoreDeletedAlert(original, newId = { original.id }))
+        assertNotEquals(original.id, restored.id)
+        assertEquals(original.createdAtMs, restored.createdAtMs)
+        assertEquals(listOf(restored), db.alerts().getAll().map { it.toDomain() })
+
+        // Un segundo Deshacer sobre el mismo borrado no duplica ni falla.
+        assertNull(db.restoreDeletedAlert(original))
+        assertEquals(listOf(restored), db.alerts().getAll().map { it.toDomain() })
     }
 
     @Test
