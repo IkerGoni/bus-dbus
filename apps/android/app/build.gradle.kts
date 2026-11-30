@@ -287,9 +287,6 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val staggerItemDelayMs: Int,
                     val staggerMaxAnimatedIndex: Int,
                     val particlesDurationMs: Int,
-                    val statusBarScrimHeightMultiplier: Float,
-                    val statusBarScrimTopAlpha: Float,
-                    val statusBarScrimMidAlpha: Float,
                 ) {
                     companion object {
                         val FULL = ResolvedMotionTokens(
@@ -326,9 +323,6 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             staggerItemDelayMs = Stagger.ITEM_DELAY_MS,
                             staggerMaxAnimatedIndex = Stagger.MAX_ANIMATED_INDEX,
                             particlesDurationMs = Celebration.PARTICLES_DURATION_MS,
-                            statusBarScrimHeightMultiplier = StatusBarScrim.HEIGHT_MULTIPLIER,
-                            statusBarScrimTopAlpha = StatusBarScrim.TOP_ALPHA,
-                            statusBarScrimMidAlpha = StatusBarScrim.MID_ALPHA,
                         )
 
                         val ZERO = ResolvedMotionTokens(
@@ -365,9 +359,6 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             staggerItemDelayMs = 0,
                             staggerMaxAnimatedIndex = 0,
                             particlesDurationMs = 0,
-                            statusBarScrimHeightMultiplier = StatusBarScrim.HEIGHT_MULTIPLIER,
-                            statusBarScrimTopAlpha = 1f,
-                            statusBarScrimMidAlpha = 1f,
                         )
                     }
                 }
