@@ -47,6 +47,11 @@
     },
     "celebration": {
       "particlesDurationMs": 800
+    },
+    "statusBarScrim": {
+      "statusBarScrimHeightMultiplier": 1.15,
+      "statusBarScrimTopAlpha": 0.92,
+      "statusBarScrimMidAlpha": 0.55
     }
   },
   "style": {

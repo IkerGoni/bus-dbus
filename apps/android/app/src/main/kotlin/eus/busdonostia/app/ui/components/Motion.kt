@@ -71,8 +71,8 @@ val LocalReducedMotion = compositionLocalOf { false }
  * Contrato de insets raíz provisto por `AppShell` (API 26–36, un solo consumidor por eje/zona).
  *
  * - **Horizontal** (`horizontalConsumedByShell = true`): consumido una vez por `AppShell`
- *   (`windowInsetsPadding` + `consumeWindowInsets`). Las pantallas dentro de `AppShell` no deben
- *   reaplicar insets horizontales de barras del sistema ni cutouts laterales.
+ *   (`windowInsetsPadding`). Las pantallas dentro de `AppShell` no deben reaplicar insets
+ *   horizontales de barras del sistema ni cutouts laterales.
  * - **Superior**: no consumido por `AppShell` (permite fondos/lavados edge-to-edge bajo la barra
  *   de estado). Consumido una sola vez por `ScreenHeader` (`topSystemChromeInsets()`);
  *   `StatusBarScrim` solo dibuja protección visual.
@@ -103,7 +103,11 @@ val LocalRootInsets = compositionLocalOf { RootInsets() }
 
 /**
  * Espacio inferior reservado para el Floating Pill Dock en pestañas raíz (`0.dp` en detalles).
- * Interfaz compatible con las pantallas existentes hasta su migración en Ola 2 a [LocalRootInsets].
+ *
+ * Se mantiene con semántica previa intacta (sin descontar IME) para no romper consumidores hoja
+ * que no aplican `imePadding()` antes de migrar en Ola 2. Los casos con teclado (búsqueda inicial
+ * con foco y sin consulta, resultados con teclado, `SnackbarHost` sobre dock/IME y botón fijo
+ * «Guardar») se resuelven al migrar cada pantalla hoja a [LocalRootInsets] / [bottomChromeOrImeInsets].
  */
 val LocalBottomDockInset = compositionLocalOf { 0.dp }
 
@@ -150,19 +154,17 @@ internal fun resolveRootInsets(
 }
 
 /**
- * Valor compatible para [LocalBottomDockInset] mientras las pestañas sigan combinando
- * `Modifier.imePadding()` con `LocalBottomDockInset.current`: descuenta [imeBottomInset]
- * para evitar doble suma vertical cuando el teclado está abierto o animándose.
+ * Valor compatible para [LocalBottomDockInset] durante la transición Ola 1 → Ola 2.
+ * Conserva la reserva previa `dockClearance + bottomBar` en pestañas (y `0.dp` en detalles)
+ * sin descontar IME, para no alterar consumidores hoja que no aplican `imePadding()`.
  */
 internal fun compatibleBottomDockInset(
     routeShowsDock: Boolean,
     bottomBarInset: Dp,
-    imeBottomInset: Dp,
     dockClearance: Dp,
 ): Dp {
     if (!routeShowsDock) return 0.dp
-    val fullDock = dockClearance.coerceAtLeast(0.dp) + bottomBarInset.coerceAtLeast(0.dp)
-    return (fullDock - imeBottomInset.coerceAtLeast(0.dp)).coerceAtLeast(0.dp)
+    return dockClearance.coerceAtLeast(0.dp) + bottomBarInset.coerceAtLeast(0.dp)
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -447,7 +449,7 @@ fun StatusBarScrim(
     val density = LocalDensity.current
     val topPx = topInsets.getTop(density)
     if (topPx <= 0) return
-    val heightDp = with(density) { (topPx * 1.15f).toDp() }
+    val heightDp = with(density) { (topPx * MotionTokens.StatusBarScrim.HEIGHT_MULTIPLIER).toDp() }
     Spacer(
         modifier = modifier
             .fillMaxWidth()
@@ -455,8 +457,8 @@ fun StatusBarScrim(
             .drawWithCache {
                 val brush = Brush.verticalGradient(
                     colors = listOf(
-                        color.copy(alpha = 0.92f),
-                        color.copy(alpha = 0.55f),
+                        color.copy(alpha = MotionTokens.StatusBarScrim.TOP_ALPHA),
+                        color.copy(alpha = MotionTokens.StatusBarScrim.MID_ALPHA),
                         Color.Transparent,
                     ),
                 )

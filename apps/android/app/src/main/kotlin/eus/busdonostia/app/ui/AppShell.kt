@@ -22,13 +22,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.BadgedBox
@@ -316,7 +316,7 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
  * Contenedor raíz de insets del shell:
  * - Consume una sola vez el eje horizontal (`systemBars ∪ displayCutout`) sobre el contenido.
  * - Mantiene libre el eje superior para fondos edge-to-edge y dibuja `StatusBarScrim` a ancho completo.
- * - Expone `LocalRootInsets` y el compatible `LocalBottomDockInset` sin duplicar dock + IME.
+ * - Expone `LocalRootInsets` y conserva `LocalBottomDockInset` compatible sin descontar IME.
  */
 @Composable
 internal fun RootInsetsHost(
@@ -348,7 +348,6 @@ internal fun RootInsetsHost(
     val bottomDockInset = compatibleBottomDockInset(
         routeShowsDock = routeShowsDock,
         bottomBarInset = bottomBarInset,
-        imeBottomInset = imeBottomInset,
         dockClearance = dockClearance,
     )
 
@@ -364,8 +363,7 @@ internal fun RootInsetsHost(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(horizontalChrome)
-                    .consumeWindowInsets(horizontalChrome),
+                    .windowInsetsPadding(horizontalChrome),
             ) {
                 content()
             }
@@ -414,47 +412,40 @@ private fun FloatingNavDock(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     Box(
-        modifier = modifier
-            .windowInsetsPadding(horizontalChrome)
-            .windowInsetsPadding(bottomChrome)
-            .consumeWindowInsets(horizontalChrome)
-            .consumeWindowInsets(bottomChrome),
+        modifier = modifier.windowInsetsPadding(horizontalChrome.union(bottomChrome)),
     ) {
-        Box(
-            modifier = Modifier.onSizeChanged { size ->
-                onDockHeightMeasured(with(density) { size.height.toDp() })
-            },
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = DesignTokens.spacingXs,
+            modifier = Modifier
+                .onSizeChanged { size ->
+                    onDockHeightMeasured(with(density) { size.height.toDp() })
+                }
+                .padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm)
+                .fillMaxWidth()
+                .heightIn(min = DesignTokens.floatingDockHeight),
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shadowElevation = DesignTokens.spacingXs,
+            Row(
                 modifier = Modifier
-                    .padding(horizontal = DesignTokens.spacingMd, vertical = DesignTokens.spacingSm)
                     .fillMaxWidth()
-                    .heightIn(min = DesignTokens.floatingDockHeight),
+                    .padding(horizontal = DesignTokens.spacingXs, vertical = DesignTokens.spacingXs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = DesignTokens.spacingXs, vertical = DesignTokens.spacingXs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
-                ) {
-                    Destination.entries.forEach { dest ->
-                        val selected = currentTab == dest.route
-                        FloatingDockItem(
-                            destination = dest,
-                            selected = selected,
-                            alertBadge = alertBadge,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelect(dest)
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                Destination.entries.forEach { dest ->
+                    val selected = currentTab == dest.route
+                    FloatingDockItem(
+                        destination = dest,
+                        selected = selected,
+                        alertBadge = alertBadge,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(dest)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
