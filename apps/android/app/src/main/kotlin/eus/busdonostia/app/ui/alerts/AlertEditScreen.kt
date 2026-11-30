@@ -15,14 +15,15 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -79,11 +80,13 @@ import eus.busdonostia.app.ui.components.BorderedCard
 import eus.busdonostia.app.ui.components.ErrorSignalIllustration
 import eus.busdonostia.app.ui.components.InfoBanner
 import eus.busdonostia.app.ui.components.LineBadge
+import eus.busdonostia.app.ui.components.LocalRootInsets
 import eus.busdonostia.app.ui.components.MotionFilterChip
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SearchPill
 import eus.busdonostia.app.ui.components.SectionLabel
 import eus.busdonostia.app.ui.components.SkeletonList
+import eus.busdonostia.app.ui.components.bottomChromeOrImeInsets
 import eus.busdonostia.app.ui.components.lineColor
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
 import eus.busdonostia.app.ui.screens.EmptyAction
@@ -182,7 +185,9 @@ internal fun AlertEditContentView(
     onConfirmConflict: () -> Unit,
     onDismissConflict: () -> Unit,
     modifier: Modifier = Modifier,
+    bottomCtaInsets: WindowInsets = bottomChromeOrImeInsets(),
 ) {
+    val bottomContent = LocalRootInsets.current.bottomContent
     Column(modifier.fillMaxSize()) {
         ScreenHeader(
             title = stringResource(if (state.editing) R.string.alert_edit_title else R.string.alert_new_title),
@@ -197,19 +202,20 @@ internal fun AlertEditContentView(
             state.catalogError -> EmptyState(
                 title = stringResource(R.string.catalog_error_title),
                 body = stringResource(R.string.catalog_error_body),
+                modifier = Modifier.padding(bottom = bottomContent),
                 illustration = { ErrorSignalIllustration() },
             )
             state.notFound -> EmptyState(
                 title = stringResource(R.string.alert_not_found_title),
                 body = stringResource(R.string.alert_not_found_body),
                 actions = listOf(EmptyAction(stringResource(R.string.back), primary = true, onClick = onDone)),
+                modifier = Modifier.padding(bottom = bottomContent),
                 illustration = { ErrorSignalIllustration() },
             )
             else -> {
                 Column(
                     Modifier
                         .weight(1f)
-                        .imePadding()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = DesignTokens.spacingLg),
                     verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
@@ -267,7 +273,12 @@ internal fun AlertEditContentView(
                     Spacer(Modifier.size(DesignTokens.spacingSm))
                 }
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(bottomCtaInsets)
+                            .consumeWindowInsets(bottomCtaInsets),
+                    ) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Button(
                             onClick = onSave,

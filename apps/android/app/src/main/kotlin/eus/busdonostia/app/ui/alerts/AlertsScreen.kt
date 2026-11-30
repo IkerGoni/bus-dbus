@@ -73,7 +73,7 @@ import eus.busdonostia.app.ui.components.BrandPullToRefreshBox
 import eus.busdonostia.app.ui.components.EmptyAlertsIllustration
 import eus.busdonostia.app.ui.components.InfoBanner
 import eus.busdonostia.app.ui.components.LineBadge
-import eus.busdonostia.app.ui.components.LocalBottomDockInset
+import eus.busdonostia.app.ui.components.LocalRootInsets
 import eus.busdonostia.app.ui.components.MinutesLabel
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SectionLabel
@@ -168,8 +168,14 @@ internal fun AlertsContentView(
     onDelete: (AlertRule) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bottomDockInset = LocalBottomDockInset.current
+    val bottomContent = LocalRootInsets.current.bottomContent
     val haptic = LocalHapticFeedback.current
+    val showFab = !state.loading && !state.isEmpty
+    val snackbarBottomPadding = if (showFab) {
+        DesignTokens.floatingDockHeight + DesignTokens.spacingLg + bottomContent
+    } else {
+        DesignTokens.spacingLg + bottomContent
+    }
     val channelNotice = blockedChannelNoticeForAlerts(system, state.active.map { it.rule.mode })
     val channelsBannerVisible = channelNotice != BlockedChannelNotice.NONE
     val channelsBannerTextRes = when (channelNotice) {
@@ -195,7 +201,7 @@ internal fun AlertsContentView(
                     title = stringResource(R.string.alerts_empty_title),
                     body = stringResource(R.string.alerts_empty_body),
                     actions = listOf(EmptyAction(stringResource(R.string.alerts_empty_cta), primary = true, onClick = onChooseStop)),
-                    modifier = Modifier.padding(bottom = bottomDockInset),
+                    modifier = Modifier.padding(bottom = bottomContent),
                     illustration = { EmptyAlertsIllustration() },
                 )
                 else -> BrandPullToRefreshBox(
@@ -208,7 +214,7 @@ internal fun AlertsContentView(
                         contentPadding = PaddingValues(
                             start = DesignTokens.spacingLg,
                             end = DesignTokens.spacingLg,
-                            bottom = DesignTokens.bottomDockClearance + bottomDockInset,
+                            bottom = DesignTokens.bottomDockClearance + bottomContent,
                         ),
                         verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
                     ) {
@@ -273,14 +279,14 @@ internal fun AlertsContentView(
                 }
             }
         }
-        if (!state.loading && !state.isEmpty) {
+        if (showFab) {
             ExtendedFloatingActionButton(
                 onClick = onNewAlert,
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                 text = { Text(stringResource(R.string.alerts_new), maxLines = 1) },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = DesignTokens.spacingLg, bottom = DesignTokens.spacingLg + bottomDockInset),
+                    .padding(end = DesignTokens.spacingLg, bottom = DesignTokens.spacingLg + bottomContent),
             )
         }
         SnackbarHost(
@@ -290,7 +296,7 @@ internal fun AlertsContentView(
                 .padding(
                     start = DesignTokens.spacingLg,
                     end = DesignTokens.spacingLg,
-                    bottom = DesignTokens.floatingDockHeight + DesignTokens.spacingLg + bottomDockInset,
+                    bottom = snackbarBottomPadding,
                 ),
         )
     }
