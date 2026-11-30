@@ -1,7 +1,6 @@
 package eus.busdonostia.app.ui.components
 
 import android.provider.Settings
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -16,26 +15,15 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -44,12 +32,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
@@ -89,61 +74,7 @@ fun AnimatedMinutesText(
     style: TextStyle = LocalTextStyle.current,
     color: Color = Color.Unspecified,
 ) {
-    val reducedMotion = LocalReducedMotion.current
-    val motion = rememberEffectiveMotionTokens()
-    val tabularStyle = style.copy(fontFeatureSettings = "tnum")
-
-    if (reducedMotion) {
-        Text(
-            text = formattedText,
-            style = tabularStyle,
-            color = color,
-            modifier = modifier,
-            maxLines = 1,
-            softWrap = false,
-        )
-    } else {
-        AnimatedContent(
-            targetState = minutes to formattedText,
-            transitionSpec = {
-                val isDecreasing = targetState.first < initialState.first
-                val enterOffset: (Int) -> Int = { height -> if (isDecreasing) -height else height }
-                val exitOffset: (Int) -> Int = { height -> if (isDecreasing) height else -height }
-
-                (
-                    slideInVertically(
-                        animationSpec = tween(
-                            durationMillis = motion.minutesSlideInMs,
-                            easing = FastOutSlowInEasing,
-                        ),
-                        initialOffsetY = enterOffset,
-                    ) + fadeIn(
-                        animationSpec = tween(durationMillis = motion.minutesSlideInMs),
-                    )
-                    ).togetherWith(
-                    slideOutVertically(
-                        animationSpec = tween(
-                            durationMillis = motion.minutesSlideOutMs,
-                            easing = FastOutSlowInEasing,
-                        ),
-                        targetOffsetY = exitOffset,
-                    ) + fadeOut(
-                        animationSpec = tween(durationMillis = motion.minutesSlideOutMs),
-                    ),
-                )
-            },
-            label = "minutesSlide",
-            modifier = modifier,
-        ) { (_, text) ->
-            Text(
-                text = text,
-                style = tabularStyle,
-                color = color,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
-    }
+    TabularEtaCounter(minutes, modifier, style, color, format = { formattedText })
 }
 
 /**
@@ -333,33 +264,4 @@ fun LiveRadarBeacon(
                 .background(if (isLive) liveColor else scheduledColor, CircleShape),
         )
     }
-}
-
-/** Protección sutil superior para garantizar legibilidad de iconos de estado al hacer scroll. */
-@Composable
-fun StatusBarScrim(
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.background,
-) {
-    val density = LocalDensity.current
-    val topPx = WindowInsets.statusBars.getTop(density)
-    if (topPx <= 0) return
-    val heightDp = with(density) { (topPx * 1.15f).toDp() }
-    Spacer(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(heightDp)
-            .drawWithCache {
-                val brush = Brush.verticalGradient(
-                    colors = listOf(
-                        color.copy(alpha = 0.92f),
-                        color.copy(alpha = 0.55f),
-                        Color.Transparent,
-                    ),
-                )
-                onDrawBehind {
-                    drawRect(brush = brush)
-                }
-            },
-    )
 }

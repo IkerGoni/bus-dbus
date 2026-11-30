@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +26,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -66,8 +69,10 @@ import eus.busdonostia.app.ui.components.ErrorSignalIllustration
 import eus.busdonostia.app.ui.components.FavoriteStar
 import eus.busdonostia.app.ui.components.InfoBanner
 import eus.busdonostia.app.ui.components.LineBadge
+import eus.busdonostia.app.ui.ScreenChrome
+import eus.busdonostia.app.ui.StickySectionChrome
 import eus.busdonostia.app.ui.components.LocalBottomDockInset
-import eus.busdonostia.app.ui.components.MotionFilterChip
+import eus.busdonostia.app.ui.components.TransitSelectableChip
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SearchEmptyIllustration
 import eus.busdonostia.app.ui.components.SearchPill
@@ -77,6 +82,7 @@ import eus.busdonostia.app.ui.components.SharedOrigins
 import eus.busdonostia.app.ui.components.SkeletonList
 import eus.busdonostia.app.ui.components.motionAnimateItem
 import eus.busdonostia.app.ui.components.optionalSharedElement
+import eus.busdonostia.app.ui.components.walkingDistanceText
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
@@ -160,21 +166,23 @@ internal fun StopsContentView(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize()) {
-        ScreenHeader(title = stringResource(R.string.stops_title)) {
-            IconButton(onClick = onRefreshLocation) {
-                Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.stops_refresh_location))
+        ScreenChrome {
+            ScreenHeader(title = stringResource(R.string.stops_title)) {
+                IconButton(onClick = onRefreshLocation) {
+                    Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.stops_refresh_location))
+                }
             }
-        }
-        SearchPill(
-            query = state.query,
-            onQueryChange = onQueryChange,
-            placeholder = stringResource(R.string.stops_search_hint),
-            modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
-        )
-        if (state.query.isBlank()) {
-            TabChips(state.tab, onTabChange)
-        } else {
-            Spacer(Modifier.padding(top = DesignTokens.spacingSm))
+            SearchPill(
+                query = state.query,
+                onQueryChange = onQueryChange,
+                placeholder = stringResource(R.string.stops_search_hint),
+                modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
+            )
+            if (state.query.isBlank()) {
+                TabChips(state.tab, onTabChange)
+            } else {
+                Spacer(Modifier.padding(top = DesignTokens.spacingSm))
+            }
         }
         when (state.catalogReady) {
             null -> SkeletonList()
@@ -198,7 +206,7 @@ private fun TabChips(selected: StopsTab, onSelect: (StopsTab) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
     ) {
         StopsTab.entries.forEach { tab ->
-            MotionFilterChip(
+            TransitSelectableChip(
                 selected = tab == selected,
                 onClick = { onSelect(tab) },
                 label = {
@@ -249,8 +257,8 @@ private fun StopsListContent(
                 illustration = { SearchEmptyIllustration() },
             )
         } else {
-            StopList(bottomDockInset = bottomDockInset, imeAware = true) {
-                section(R.string.stops_section_results)
+            StopList(bottomDockInset = bottomDockInset, imeAware = true) { listState ->
+                section(listState, R.string.stops_section_results)
                 rows(state.rows, state, "query", onOpenStop, onStar)
             }
         }
@@ -259,14 +267,14 @@ private fun StopsListContent(
     when (state.tab) {
         StopsTab.NEARBY -> when (val location = state.location) {
             LocationState.Locating -> SkeletonList()
-            is LocationState.Located -> StopList(bottomDockInset = bottomDockInset) {
-                section(R.string.stops_section_nearby, R.string.stops_by_distance)
+            is LocationState.Located -> StopList(bottomDockInset = bottomDockInset) { listState ->
+                section(listState, R.string.stops_section_nearby, R.string.stops_by_distance)
                 rows(state.rows, state, state.tab.name, onOpenStop, onStar)
                 item(key = "nearby-footnote", contentType = "footnote") {
                     NearbyFootnote(state.coordinatesAttribution, state.walkMetersPerMin)
                 }
             }
-            LocationState.NoPermission, LocationState.Unavailable -> StopList(bottomDockInset = bottomDockInset) {
+            LocationState.NoPermission, LocationState.Unavailable -> StopList(bottomDockInset = bottomDockInset) { listState ->
                 item(key = "nearby-location", contentType = "info_banner") {
                     if (location == LocationState.NoPermission) {
                         LocationPrompt(askLocation)
@@ -284,7 +292,7 @@ private fun StopsListContent(
                     }
                 }
                 if (state.recentRows.isNotEmpty()) {
-                    section(R.string.stops_tab_recents)
+                    section(listState, R.string.stops_tab_recents)
                     rows(state.recentRows, state, "recent", onOpenStop, onStar)
                 }
             }
@@ -320,20 +328,24 @@ private fun StopsListContent(
 private fun StopList(
     bottomDockInset: Dp,
     imeAware: Boolean = false,
-    content: LazyListScope.() -> Unit,
+    content: LazyListScope.(LazyListState) -> Unit,
 ) {
+    val listState = rememberLazyListState()
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .consumeWindowInsets(PaddingValues(bottom = bottomDockInset))
             .then(if (imeAware) Modifier.imePadding() else Modifier),
         contentPadding = PaddingValues(bottom = DesignTokens.spacingLg + bottomDockInset),
-        content = content,
-    )
+        state = listState,
+    ) { content(listState) }
 }
 
-private fun LazyListScope.section(label: Int, trailing: Int? = null) {
-    item(key = "section-$label", contentType = "section_label") {
-        SectionLabel(stringResource(label), trailing = trailing?.let { stringResource(it) })
+private fun LazyListScope.section(state: LazyListState, label: Int, trailing: Int? = null) {
+    stickyHeader(key = "section-$label", contentType = "section_label") {
+        StickySectionChrome(state.canScrollBackward) {
+            SectionLabel(stringResource(label), trailing = trailing?.let { stringResource(it) })
+        }
     }
 }
 
@@ -348,7 +360,6 @@ private fun LazyListScope.rows(
         val origin = SharedOrigins.stopRow(originTag, row.stopId, row.favoriteLineId)
         StopCard(
             row = row,
-            lineColors = state.lineColors,
             origin = origin,
             onClick = { onOpenStop(row.stopId, row.favoriteLineId, origin) },
             onStar = { onStar(row) },
@@ -412,16 +423,10 @@ private fun NearbyFootnote(attribution: String?, walkMetersPerMin: Int) {
     }
 }
 
-/** `140 m` / `1,2 km`. */
-@Composable
-fun distanceText(meters: Long): String =
-    if (meters < 1_000) stringResource(R.string.distance_m, meters) else stringResource(R.string.distance_km, meters / 1_000.0)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StopCard(
     row: StopRow,
-    lineColors: Map<String, Int>,
     origin: String,
     onClick: () -> Unit,
     onStar: () -> Unit,
@@ -472,7 +477,6 @@ private fun StopCard(
                         row.lineIds.forEach { line ->
                             LineBadge(
                                 lineId = line,
-                                colorArgb = lineColors[line],
                                 modifier = Modifier.optionalSharedElement(SharedKeys.line(row.stopId, line, origin)),
                             )
                         }
@@ -488,14 +492,15 @@ private fun StopCard(
                         )
                     }
                 }
-                if (row.meters != null && row.walkMinutes != null) {
+                val distance = row.meters?.let { walkingDistanceText(it, row.walkMinutes) }
+                if (distance != null) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(DesignTokens.cornerRadiusPill),
                         modifier = Modifier.padding(start = DesignTokens.spacingSm),
                     ) {
                         Text(
-                            text = stringResource(R.string.stops_distance_walk, distanceText(row.meters), row.walkMinutes),
+                            text = distance,
                             style = MonoClock,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -525,8 +530,8 @@ private fun StopsNearbyPreview() {
         tab = StopsTab.NEARBY,
         location = LocationState.Located(43.32, -1.98),
         rows = listOf(
-            StopRow("1281", "Boulevard 15", listOf("5", "28", "13"), meters = 140, walkMinutes = 2, mainDestination = "Hacia Ospitaleak", starred = true),
-            StopRow("340", "Pío Baroja 10", listOf("16", "24"), meters = 420, walkMinutes = 5, mainDestination = "Hacia Centro", starred = false),
+            StopRow("1281", "Boulevard 15", listOf("5", "28", "13"), meters = 140, walkMinutes = 2, mainDestination = "Ospitaleak", starred = true),
+            StopRow("340", "Pío Baroja 10", listOf("16", "24"), meters = 420, walkMinutes = 5, mainDestination = "Centro", starred = false),
         ),
     )
     BusDonostiaTheme {

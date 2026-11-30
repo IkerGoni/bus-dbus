@@ -71,6 +71,11 @@ class DesignTokensParityTest {
         val leaves = flatten("", root.getValue("style").jsonObject)
         // `Dp` es value class: los getters están manglados en JVM, comparamos los valores directamente.
         val actual = mapOf(
+            "opacity.chromeHeaderTrailingAlpha" to DesignTokens.chromeHeaderTrailingAlpha,
+            "opacity.stickyHeaderAlpha" to DesignTokens.stickyHeaderAlpha,
+            "opacity.modalScrimAlpha" to DesignTokens.modalScrimAlpha,
+            "opacity.lineBadgeBorderAlpha" to DesignTokens.lineBadgeBorderAlpha,
+            "layout.stopPickerHeightFraction" to DesignTokens.stopPickerHeightFraction,
             "spacingDp.xxs" to DesignTokens.spacingXxs.value,
             "spacingDp.xs" to DesignTokens.spacingXs.value,
             "spacingDp.sm" to DesignTokens.spacingSm.value,
@@ -87,12 +92,14 @@ class DesignTokensParityTest {
             "componentsDp.timelineTerminalNode" to DesignTokens.timelineTerminalNode.value,
             "componentsDp.timelineIntermediateNode" to DesignTokens.timelineIntermediateNode.value,
             "componentsDp.liveSignalDot" to DesignTokens.liveSignalDotSize.value,
+            "componentsDp.arrivalLiveDot" to DesignTokens.Components.ARRIVAL_LIVE_DOT.value,
             "componentsDp.lineBadgeMinWidth" to DesignTokens.lineBadgeMinWidth.value,
             "componentsDp.lineBadgeSize" to DesignTokens.lineBadgeSize.value,
             "componentsDp.lineBadgeLarge" to DesignTokens.lineBadgeLarge.value,
             "componentsDp.chipVisualHeight" to DesignTokens.chipVisualHeight.value,
             "componentsDp.touchTargetMin" to DesignTokens.touchTargetMin.value,
             "componentsDp.headerMinHeight" to DesignTokens.headerMinHeight.value,
+            "componentsDp.stopDiagnosticHeight" to DesignTokens.stopDiagnosticHeight.value,
             "componentsDp.skeletonRowHeight" to DesignTokens.skeletonRowHeight.value,
             "componentsDp.heroSkeletonHeight" to DesignTokens.heroSkeletonHeight.value,
             "componentsDp.alertSkeletonHeight" to DesignTokens.alertSkeletonHeight.value,

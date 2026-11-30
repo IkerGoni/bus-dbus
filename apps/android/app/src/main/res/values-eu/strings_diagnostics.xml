@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stop_diagnostic_updated">Eguneratuta · %1$s</string>
+    <string name="stop_diagnostic_stale">Eguneratu gabe · %1$s</string>
+    <string name="stop_diagnostic_error">Eguneratu gabe</string>
+    <string name="alert_not_monitored">Zaintzarik gabe</string>
+    <string name="alert_resume">Berrekin</string>
+    <string name="alerts_monitoring_time_limit">Androidek atzeko planoko denbora mugatu du, eta ezin izan dira abisuak zaindu.</string>
+    <string name="alerts_monitoring_lost">Abisuen atzeko planoko zaintza eten da.</string>
+    <string name="alerts_monitoring_no_service">Zaintza gelditu da Dbusek erantzuteari edo zerbitzua emateari utzi diolako.</string>
+    <string name="alerts_battery_restricted">Bateriaren optimizazioak abisuak atzera ditzake.</string>
+    <string name="alerts_battery_guide">Ikusi gida</string>
+    <string name="battery_guide_title">Bateria eta atzeko planoko abisuak</string>
+    <string name="battery_guide_step_select">1. Ireki bateriaren ezarpenak eta bilatu Badator! aplikazioen zerrendan.</string>
+    <string name="battery_guide_step_unrestricted">2. Aukeratu «Murrizketarik gabe» edo desgaitu Badator! aplikazioaren optimizazioa.</string>
+    <string name="battery_guide_step_xiaomi">2. MIUI edo HyperOS sisteman, ireki «Bateria aurreztea» eta aukeratu «Murrizketarik gabe».</string>
+    <string name="battery_guide_step_samsung">2. One UI sisteman, ireki «Bateria» eta aukeratu «Murrizketarik gabe».</string>
+    <string name="battery_guide_open">Ireki bateriaren ezarpenak</string>
+</resources>

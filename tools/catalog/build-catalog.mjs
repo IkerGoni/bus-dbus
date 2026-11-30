@@ -18,6 +18,7 @@
  * DBUS_MAX_LINE_ID; el rango real se guarda en `coverage`.
  *
  * Uso: node tools/catalog/build-catalog.mjs
+ *      node tools/catalog/build-catalog.mjs --refresh-line-colors
  *      DBUS_BASE_URL=... node tools/catalog/build-catalog.mjs
  */
 import fs from 'node:fs/promises';
@@ -40,6 +41,24 @@ const outFile = path.resolve(
   dir,
   '../../packages/contracts/data/dbus-catalog.json'
 );
+const LINE_COLOR_SOURCE =
+  'https://dbus.eus/dbus-en-mugitzea/lineas-y-horarios/';
+
+async function getBrandingPage(url) {
+  let error;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await response.text();
+    } catch (cause) {
+      error = cause;
+    }
+  }
+  throw new Error(`[catalog] ${url}: ${String(error)}`);
+}
 
 async function getJson(pathname) {
   const url = `${BASE}${pathname}`;
@@ -77,6 +96,39 @@ async function mapLimit(items, limit, fn) {
   return results;
 }
 
+/** Colores de marca de los recorridos publicados por Dbus, sin geometría ni horarios. */
+async function withLineColors(lines) {
+  const list = await getBrandingPage(LINE_COLOR_SOURCE);
+  const pages = new Map(
+    Array.from(
+      list.matchAll(/<a href="(https:\/\/dbus\.eus\/[^"]+)">\s*(B?\d+)\s*\|/g),
+      ([, url, code]) => [code.replace(/^0+/, ''), url]
+    )
+  );
+  return mapLimit(lines, CONCURRENCY, async (line) => {
+    const url = pages.get(line.cod);
+    if (!url)
+      throw new Error(`[catalog] sin ficha de color para la línea ${line.cod}`);
+    const page = await getBrandingPage(url);
+    const colorCounts = new Map();
+    const polylines =
+      /var WPGM_PathLineData_\d+\s*=\s*\[([^\]]*)\];\s*var WPGM_PathLine_\d+\s*=\s*new google\.maps\.Polyline\(\{[^}]*strokeColor:\s*"#([0-9a-f]{6})"/gi;
+    for (const [, points, hex] of page.matchAll(polylines)) {
+      if (!points.includes('LatLng(')) continue;
+      const color = hex.toUpperCase();
+      colorCounts.set(color, (colorCounts.get(color) ?? 0) + 1);
+    }
+    const ordered = [...colorCounts].sort((left, right) => right[1] - left[1]);
+    const [color, count] = ordered[0] ?? [];
+    if (!color || ordered[1]?.[1] === count) {
+      throw new Error(
+        `[catalog] color de marca no inequívoco para la línea ${line.cod}`
+      );
+    }
+    return { ...line, colorArgb: 0xff000000 | Number.parseInt(color, 16) };
+  });
+}
+
 /** Descubre el rango de ids y devuelve todas las respuestas de línea. */
 async function discoverLines() {
   const responses = new Map();
@@ -106,6 +158,19 @@ async function discoverLines() {
   }
 
   return { responses: [...responses.values()], scanned, lastWithData };
+}
+
+if (process.argv.includes('--refresh-line-colors')) {
+  const previous = JSON.parse(await fs.readFile(outFile, 'utf8'));
+  const lines = await withLineColors(previous.lines);
+  await fs.writeFile(
+    outFile,
+    `${JSON.stringify({ ...previous, lines }, null, 2)}\n`
+  );
+  console.log(
+    `[catalog] ${lines.length} colores oficiales actualizados → ${outFile}`
+  );
+  process.exit(0);
 }
 
 const discovered = await discoverLines();
@@ -186,7 +251,7 @@ const catalog = {
     lastLineIdWithData: discovered.lastWithData,
     emptyTail: discovered.scanned - discovered.lastWithData,
   },
-  lines,
+  lines: await withLineColors(lines),
   itineraries,
   stops: [...stopsByCod.values()].sort((a, b) =>
     a.cod.localeCompare(b.cod, 'es', { numeric: true })

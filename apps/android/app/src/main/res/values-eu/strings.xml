@@ -49,7 +49,6 @@
     <string name="stops_section_nearby">Zure inguruan</string>
     <string name="stops_section_results">Emaitzak</string>
     <string name="stops_by_distance">Distantziaren arabera</string>
-    <string name="stops_distance_walk">%1$s · %2$d min</string>
     <string name="stops_walk_estimate_note">Distantzia lerro zuzenean. Oinezko minutuak %1$d m/min-ko aurreikuntza dira.</string>
     <string name="stops_location_title">Ikusi geltoki hurbilenak</string>
     <string name="stops_location_body">Zure kokapena mugikorrean bakarrik erabiltzen dugu geltokiak distantziaren arabera ordenatzeko. Ez da gordetzen ez bidaltzen.</string>
@@ -70,8 +69,6 @@
     <string name="stop_next_bus">Hurrengo autobusa</string>
     <string name="stop_next_arrivals">Hurrengo iritsierak</string>
     <string name="stop_following_arrivals">Ondorengo irteerak</string>
-    <string name="stop_line_star">Babestu %1$s linea geltoki honetan</string>
-    <string name="stop_line_starred">%1$s linea geltoki honetan gordeta</string>
     <string name="stop_notice">Dbus-en oharra: %1$s</string>
     <string name="stop_empty_title">Ez dago iritsiera hurbilik</string>
     <string name="stop_line_empty">Ez dago %1$s linearen iritsiera hurbilik</string>
@@ -79,7 +76,6 @@
     <string name="stop_no_service_body">Dbus-ek adierazten du orain ez dela autobusik pasatzen geltoki honetatik.</string>
     <string name="stop_stale">Ezin izan da eguneratu. %1$s-(e)ko datuak.</string>
     <string name="stop_error_title">Errorea Dbus kontsultatzean</string>
-    <string name="stop_error_body">Egiaztatu zure konexioa eta saiatu berriro.</string>
 
     <!-- A03 · Lineak eta A03b · Ibilbidea -->
     <string name="lines_title">Lineak</string>
@@ -121,7 +117,6 @@
     <string name="home_search_empty_body">Saiatu geltoki batekin, kale batekin, linea-zenbaki batekin edo helmuga batekin.</string>
     <string name="home_next_alert">Zure hurrengo abisua</string>
     <string name="home_favorites">Geltoki gogokoak</string>
-    <string name="home_next_source">%1$s · %2$s</string>
     <string name="home_next_no_arrivals">Ez dago iritsiera hurbilik · %1$s</string>
 
     <!-- A04 · Nire abisuak -->
@@ -132,32 +127,22 @@
     <string name="alerts_section_paused">Pausatuak</string>
     <string name="alerts_new">Abisu berria</string>
     <string name="alert_deleted">Abisua ezabatu da</string>
-    <string name="alert_paused">Abisua pausatu da</string>
-    <string name="alert_pause">Pausatu</string>
-    <string name="alert_edit">Editatu abisua</string>
     <string name="alert_delete">Ezabatu abisua</string>
-    <string name="alert_active_switch">Abisu aktiboa</string>
     <string name="alert_subtitle">%1$s · %2$d\'-ko abisua</string>
     <string name="alert_ahead_short">%1$d\'-ko abisua</string>
     <string name="alert_feed_error">Ezin izan da Dbus ikusi</string>
     <string name="alert_feed_no_service">Zerbitzurik ez une honetan</string>
     <string name="alert_any_destination">Edozein helmuga</string>
-    <string name="alert_status_triggered">Iristen</string>
-    <string name="alert_status_active">Aktiboa</string>
     <string name="alert_status_expired">Iraungita</string>
-    <string name="alert_status_paused">Pausatuta</string>
 
     <!-- A06 · Abisua konfiguratu -->
     <string name="alert_new_title">Abisu berria</string>
-    <string name="alert_edit_title">Editatu abisua</string>
-    <string name="alert_not_found_title">Abisu hau ez da existitzen jada</string>
-    <string name="alert_not_found_body">Agian ezabatu duzu. Itzuli Nire abisuak atalera.</string>
     <string name="alert_step_stop">Geltokia eta linea</string>
     <string name="alert_change_stop">Aldatu</string>
     <string name="alert_stop_no_lines">Geltoki honek ez du linearik katalogoan.</string>
     <string name="alert_destination_label">Helmuga</string>
-    <string name="alert_step_minutes">Aurrerapena</string>
-    <string name="alert_minutes_before_suffix">min lehenago</string>
+    <string name="alert_step_minutes">Aurrerapen-minutuak</string>
+    <string name="alert_minutes_readout">%1$d min lehenago</string>
     <string name="alert_minutes_chip">%1$d\'</string>
     <string name="alert_minutes_slider">Aurrerapen-minutuak</string>
     <string name="alert_step_mode">Nola abisatu</string>

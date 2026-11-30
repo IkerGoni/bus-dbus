@@ -1,5 +1,6 @@
 package eus.busdonostia.app.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,38 +23,28 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Alarm
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -76,20 +68,20 @@ import eus.busdonostia.app.domain.NextAlertSource
 import eus.busdonostia.app.domain.nextAlertSource
 import eus.busdonostia.app.domain.remainingMinutes
 import eus.busdonostia.app.ui.Destination
-import eus.busdonostia.app.ui.alerts.AlertStatusLabel
+import eus.busdonostia.app.ui.alerts.AlertEditorSheet
 import eus.busdonostia.app.ui.alerts.alertDestination
 import eus.busdonostia.app.ui.appViewModel
 import eus.busdonostia.app.ui.components.AccentRailCard
-import eus.busdonostia.app.ui.components.AnimatedMinutesText
+import eus.busdonostia.app.ui.components.ArrivalDisplayFormatter
+import eus.busdonostia.app.ui.components.ArrivalEtaCell
 import eus.busdonostia.app.ui.components.BorderedCard
 import eus.busdonostia.app.ui.components.BrandPullToRefreshBox
 import eus.busdonostia.app.ui.components.EmptyStopsIllustration
 import eus.busdonostia.app.ui.components.ErrorSignalIllustration
-import eus.busdonostia.app.ui.components.FavoriteStar
+import eus.busdonostia.app.ui.components.ExpandableCard
 import eus.busdonostia.app.ui.components.LineBadge
-import eus.busdonostia.app.ui.components.LiveRadarBeacon
+import eus.busdonostia.app.ui.ScreenChrome
 import eus.busdonostia.app.ui.components.LocalBottomDockInset
-import eus.busdonostia.app.ui.components.MinutesLabel
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SearchEmptyIllustration
 import eus.busdonostia.app.ui.components.SearchPill
@@ -107,7 +99,6 @@ import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.stops.StopRow
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
-import eus.busdonostia.app.ui.theme.CountdownHero
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
 import kotlinx.coroutines.CancellationException
@@ -123,23 +114,28 @@ fun HomeScreen(
 ) {
     val vm = appViewModel { HomeViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(vm, lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.pollWhileVisible() }
-    }
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val pausedText = stringResource(R.string.alert_paused)
-    val undoText = stringResource(R.string.undo)
-    val onPause: (AlertRule) -> Unit = { rule ->
-        vm.pause(rule)
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            if (snackbar.showSnackbar(pausedText, undoText, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
-                vm.undoPause(rule)
-            }
+    var expandedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var expansionInitialized by rememberSaveable { mutableStateOf(false) }
+    val expandedCard = state.favorites.firstOrNull { it.key == expandedKey }
+    val expandedStopId = expandedCard?.row?.stopId?.takeIf { state.query.isBlank() }
+    val favorites = state.favorites
+    LaunchedEffect(expansionInitialized, favorites.size) {
+        if (!expansionInitialized && favorites.isNotEmpty()) {
+            if (favorites.size <= DEFAULT_EXPANDED_FAVORITES_MAX) expandedKey = favorites.first().key
+            expansionInitialized = true
         }
     }
+    BackHandler(enabled = expandedStopId != null) { expandedKey = null }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var expandedWalkMinutes by remember(expandedStopId) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(vm, lifecycleOwner, expandedStopId) {
+        val stopId = expandedStopId ?: return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch { expandedWalkMinutes = vm.walkingMinutesTo(stopId) }
+            vm.pollWhileVisible(stopId)
+        }
+    }
+    var quickAlert by remember { mutableStateOf<FavoriteQuickAlert?>(null) }
 
     PredictiveBackHandler(enabled = state.query.isNotBlank()) { progress ->
         try {
@@ -151,50 +147,76 @@ fun HomeScreen(
 
     HomeContent(
         state = state,
-        snackbar = snackbar,
         onNavigate = onNavigate,
         onOpenStop = onOpenStop,
         onOpenLine = onOpenLine,
         onOpenSettings = onOpenSettings,
         onQueryChange = vm::onQueryChange,
-        onRefresh = vm::refresh,
-        onPause = onPause,
-        onUnstar = vm::unstar,
+        expandedKey = expandedKey,
+        onToggleFavorite = { key ->
+            expansionInitialized = true
+            expandedKey = key.takeUnless { it == expandedKey }
+        },
+        onRefresh = { vm.refresh(expandedStopId) },
+        onQuickAlert = { quickAlert = it },
+        expandedWalkMinutes = expandedWalkMinutes,
     )
+
+    quickAlert?.let { request ->
+        val target = request.target
+        val arrival = target.arrival
+        AlertEditorSheet(
+            stopId = request.stopId,
+            lineId = arrival.lineId,
+            destination = arrival.destination.ifBlank { null },
+            arrivalAtMs = ArrivalDisplayFormatter.arrivalAtMs(arrival),
+            arrivalMinutes = target.minutes,
+            onDismiss = { quickAlert = null },
+            earliestArrivalAtMs = request.earliestArrivalAtMs,
+        )
+    }
 }
+
+internal data class FavoriteQuickAlert(
+    val stopId: String,
+    val target: ArrivalRow,
+    val earliestArrivalAtMs: Long?,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeContent(
     state: HomeUiState,
-    snackbar: SnackbarHostState,
     onNavigate: (Destination) -> Unit,
     onOpenStop: (stopId: String, lineId: String?, from: String?) -> Unit,
     onOpenLine: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onQueryChange: (String) -> Unit,
+    expandedKey: String?,
+    onToggleFavorite: (String) -> Unit,
     onRefresh: () -> Unit,
-    onPause: (AlertRule) -> Unit,
-    onUnstar: (StopRow) -> Unit,
+    onQuickAlert: (FavoriteQuickAlert) -> Unit,
     modifier: Modifier = Modifier,
+    expandedWalkMinutes: Int? = null,
 ) {
     val bottomDockInset = LocalBottomDockInset.current
-    val haptic = LocalHapticFeedback.current
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader(title = stringResource(R.string.app_name)) {
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_open))
+            ScreenChrome {
+                ScreenHeader(title = stringResource(R.string.app_name)) {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_open))
+                    }
                 }
+                SearchPill(
+                    query = state.query,
+                    onQueryChange = onQueryChange,
+                    placeholder = stringResource(R.string.home_search_hint),
+                    modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
+                )
+                Spacer(Modifier.height(DesignTokens.spacingXs))
             }
-            SearchPill(
-                query = state.query,
-                onQueryChange = onQueryChange,
-                placeholder = stringResource(R.string.home_search_hint),
-                modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
-            )
-            Spacer(Modifier.height(DesignTokens.spacingXs))
             when {
                 state.catalogReady == false -> EmptyState(
                     title = stringResource(R.string.catalog_error_title),
@@ -222,7 +244,7 @@ internal fun HomeContent(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     LazyColumn(
-                        Modifier.fillMaxSize(),
+                        Modifier.fillMaxSize().consumeWindowInsets(PaddingValues(bottom = bottomDockInset)),
                         contentPadding = PaddingValues(
                             start = DesignTokens.spacingLg,
                             end = DesignTokens.spacingLg,
@@ -239,26 +261,16 @@ internal fun HomeContent(
                                 NextAlertCard(
                                     item = next,
                                     view = state.nextAlertView,
-                                    colorArgb = state.lineColors[next.rule.lineId],
+                                    frozenAtMs = state.nextAlertFrozenAtMs,
                                     onOpen = { onOpenStop(next.rule.stopId, next.rule.lineId, SharedOrigins.NEXT_ALERT) },
-                                    onPause = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onPause(next.rule)
-                                    },
                                 )
                             }
                         }
-                        favorites(state, onOpenStop, onUnstar, onRefresh)
+                        favorites(state.favorites, expandedKey, expandedWalkMinutes, onToggleFavorite, onOpenStop, onQuickAlert, onRefresh)
                     }
                 }
             }
         }
-        SnackbarHost(
-            hostState = snackbar,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(start = DesignTokens.spacingLg, end = DesignTokens.spacingLg, bottom = DesignTokens.spacingLg + bottomDockInset),
-        )
     }
 }
 
@@ -279,7 +291,7 @@ private fun SearchResults(
         return
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().imePadding(),
+        modifier = Modifier.fillMaxSize().consumeWindowInsets(PaddingValues(bottom = bottomDockInset)).imePadding(),
         contentPadding = PaddingValues(
             start = DesignTokens.spacingLg,
             end = DesignTokens.spacingLg,
@@ -324,7 +336,7 @@ private fun SearchResults(
                     onClick = { onOpenLine(line.cod) },
                     modifier = motionAnimateItem(),
                 ) {
-                    LineBadge(line.cod, state.lineColors[line.cod], size = DesignTokens.lineBadgeMinWidth)
+                    LineBadge(line.cod, size = DesignTokens.lineBadgeMinWidth)
                     Text(
                         text = line.destinations.joinToString(" · "),
                         style = MaterialTheme.typography.bodyLarge,
@@ -362,154 +374,67 @@ private fun ResultCardRow(
     }
 }
 
-/**
- * Signature Moment 1 (`TU PRÓXIMO AVISO`): tablero Hero con raíl oficial de línea,
- * baliza radar GPS / icono reloj, cuenta atrás `42.sp` `tnum` y acción rápida `Pausar`.
- */
+/** Resumen del próximo aviso activo encima de las favoritas. */
 @Composable
 private fun NextAlertCard(
     item: AlertItem,
     view: ArrivalsView?,
-    colorArgb: Int?,
+    frozenAtMs: Long?,
     onOpen: () -> Unit,
-    onPause: () -> Unit,
 ) {
     val rule = item.rule
     val arrival = item.nextArrival
-    val colors = LocalStatusColors.current
-    val accent = lineColor(colorArgb)
-
-    AccentRailCard(accentColor = accent, onClick = onOpen) {
-        Column(
+    AccentRailCard(accentColor = lineColor(rule.lineId), onClick = onOpen) {
+        Row(
             modifier = Modifier.padding(DesignTokens.spacingLg),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
-            ) {
-                LineBadge(
-                    lineId = rule.lineId,
-                    colorArgb = colorArgb,
-                    size = DesignTokens.lineBadgeLarge,
-                    modifier = Modifier.optionalSharedElement(
-                        SharedKeys.line(rule.stopId, rule.lineId, SharedOrigins.NEXT_ALERT),
-                    ),
+            LineBadge(
+                lineId = rule.lineId,
+                size = DesignTokens.lineBadgeMinWidth,
+                modifier = Modifier.optionalSharedElement(
+                    SharedKeys.line(rule.stopId, rule.lineId, SharedOrigins.NEXT_ALERT),
+                ),
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
+                Text(
+                    text = alertDestination(rule),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
-                    Text(
-                        text = alertDestination(rule),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = rule.stopName.ifBlank { stringResource(R.string.stop_unnamed) },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.optionalSharedElement(
-                            SharedKeys.stopTitle(rule.stopId, SharedOrigins.NEXT_ALERT),
-                        ),
-                    )
-                }
-            }
-
-            if (arrival != null) {
-                val minutes = item.remainingMin ?: remainingMinutes(arrival, arrival.fetchedAtMs)
-                val isLive = arrival.source == ArrivalSource.LIVE
-                val metricColor = if (isLive) colors.live else colors.scheduled
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXxs),
-                ) {
-                    if (isLive) {
-                        LiveRadarBeacon(
-                            isLive = true,
-                            liveColor = colors.live,
-                            scheduledColor = colors.scheduled,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Schedule,
-                            contentDescription = null,
-                            tint = colors.scheduled,
-                            modifier = Modifier.size(DesignTokens.iconMedium),
-                        )
-                    }
-                    AnimatedMinutesText(
-                        minutes = minutes,
-                        formattedText = if (minutes <= 0) stringResource(R.string.minutes_now) else stringResource(R.string.minutes_short, minutes),
-                        style = CountdownHero,
-                        color = metricColor,
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
-            ) {
-                AlertStatusLabel(item)
-                if (rule.mode == AlertMode.ALARM) {
-                    Surface(
-                        color = colors.alarmContainer,
-                        shape = RoundedCornerShape(DesignTokens.cornerRadiusPill),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
-                            modifier = Modifier.padding(horizontal = DesignTokens.spacingSm, vertical = DesignTokens.spacingXs),
-                        ) {
-                            Icon(
-                                Icons.Outlined.Alarm,
-                                contentDescription = stringResource(R.string.alert_mode_alarm),
-                                modifier = Modifier.size(DesignTokens.iconSmall),
-                                tint = colors.onAlarmContainer,
-                            )
-                            Text(
-                                text = stringResource(R.string.alert_mode_alarm),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onAlarmContainer,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = rule.stopName.ifBlank { stringResource(R.string.stop_unnamed) },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.optionalSharedElement(SharedKeys.stopTitle(rule.stopId, SharedOrigins.NEXT_ALERT)),
+                )
                 Text(
                     text = nextAlertSourceText(item, view),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
                 )
             }
-
-            OutlinedButton(
-                onClick = onPause,
-                modifier = Modifier.fillMaxWidth().heightIn(min = DesignTokens.touchTargetMin),
-            ) {
-                Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(DesignTokens.iconMedium))
-                Spacer(Modifier.width(DesignTokens.spacingSm))
-                Text(stringResource(R.string.alert_pause), maxLines = 1)
+            if (arrival != null && item.remainingMin != null) {
+                val minutes = frozenAtMs?.let { remainingMinutes(arrival, it) } ?: item.remainingMin
+                ArrivalEtaCell(
+                    ArrivalRow(rule.id, arrival, minutes),
+                    next = null,
+                    frozenAtMs = frozenAtMs,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
             }
         }
     }
 }
 
-/** `En vivo · Aviso 5'`, `Horario · Aviso 5'` o qué pasa con la parada (sin servicio, error, cargando). */
+/** La antelación del aviso o el estado de servicio de su parada. */
 @Composable
 private fun nextAlertSourceText(item: AlertItem, view: ArrivalsView?): String {
     val ahead = stringResource(R.string.alert_ahead_short, item.rule.minutesAhead)
     return when (val source = nextAlertSource(item, view)) {
-        is NextAlertSource.Known -> stringResource(
-            R.string.home_next_source,
-            stringResource(if (source.source == ArrivalSource.LIVE) R.string.source_live else R.string.source_scheduled),
-            ahead,
-        )
+        is NextAlertSource.Known -> ahead
         NextAlertSource.Waiting -> ahead
         NextAlertSource.FeedError -> stringResource(R.string.alert_feed_error)
         NextAlertSource.NoService -> stringResource(R.string.alert_feed_no_service)
@@ -518,31 +443,30 @@ private fun nextAlertSourceText(item: AlertItem, view: ArrivalsView?): String {
 }
 
 private fun LazyListScope.favorites(
-    state: HomeUiState,
+    favorites: List<FavoriteStopCard>,
+    expandedKey: String?,
+    expandedWalkMinutes: Int?,
+    onToggleFavorite: (String) -> Unit,
     onOpenStop: (String, String?, String?) -> Unit,
-    onUnstar: (StopRow) -> Unit,
+    onQuickAlert: (FavoriteQuickAlert) -> Unit,
     onRetry: () -> Unit,
 ) {
-    if (state.favorites.isEmpty()) return
+    if (favorites.isEmpty()) return
     item(key = "fav-label", contentType = "section_label") {
         SectionLabel(
             text = stringResource(R.string.home_favorites),
-            trailing = state.favorites.size.toString(),
+            trailing = favorites.size.toString(),
             horizontalPadding = 0.dp,
         )
     }
-    items(
-        items = state.favorites,
-        key = { "fav-${it.row.stopId}-${it.row.favoriteLineId.orEmpty()}" },
-        contentType = { "favorite_stop" },
-    ) { card ->
-        val origin = SharedOrigins.favorite(card.row.stopId, card.row.favoriteLineId)
+    items(items = favorites, key = { it.key }, contentType = { "favorite_stop" }) { card ->
         FavoriteCard(
             card = card,
-            lineColors = state.lineColors,
-            origin = origin,
-            onOpen = { onOpenStop(card.row.stopId, card.row.favoriteLineId, origin) },
-            onUnstar = { onUnstar(card.row) },
+            expanded = expandedKey == card.key,
+            walkMinutes = expandedWalkMinutes.takeIf { expandedKey == card.key },
+            onToggle = { onToggleFavorite(card.key) },
+            onOpen = { onOpenStop(card.row.stopId, card.row.favoriteLineId, card.key) },
+            onQuickAlert = onQuickAlert,
             onRetry = onRetry,
             modifier = motionAnimateItem(),
         )
@@ -552,63 +476,30 @@ private fun LazyListScope.favorites(
 @Composable
 private fun FavoriteCard(
     card: FavoriteStopCard,
-    lineColors: Map<String, Int>,
-    origin: String,
+    expanded: Boolean,
+    walkMinutes: Int?,
+    onToggle: () -> Unit,
     onOpen: () -> Unit,
-    onUnstar: () -> Unit,
+    onQuickAlert: (FavoriteQuickAlert) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val row = card.row
-    BorderedCard(modifier = modifier, onClick = onOpen) {
-        Column(
-            modifier = Modifier.padding(
-                start = DesignTokens.spacingLg,
-                end = DesignTokens.spacingXs,
-                top = DesignTokens.spacingXs,
-                bottom = DesignTokens.spacingMd,
-            ),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
-            ) {
-                Text(
-                    text = row.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .optionalSharedElement(SharedKeys.stopTitle(row.stopId, origin)),
-                )
-                row.favoriteLineId?.let { lineId ->
-                    LineBadge(
-                        lineId = lineId,
-                        colorArgb = lineColors[lineId],
-                        size = DesignTokens.lineBadgeChipSize,
-                        modifier = Modifier.optionalSharedElement(SharedKeys.line(row.stopId, lineId, origin)),
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                FavoriteStar(
-                    checked = true,
-                    onToggle = onUnstar,
-                    description = if (row.favoriteLineId != null) {
-                        stringResource(R.string.a11y_favorite_stop_line, row.favoriteLineId, row.name)
-                    } else {
-                        stringResource(R.string.a11y_favorite_stop, row.name)
-                    },
-                )
-            }
-            Column(
-                modifier = Modifier.padding(end = DesignTokens.spacingMd),
-                verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXxs),
-            ) {
-                FavoriteArrivals(card = card, lineColors = lineColors, onRetry = onRetry)
-            }
+    ExpandableCard(
+        expanded = expanded,
+        onToggle = onToggle,
+        modifier = modifier,
+        header = {
+            Text(
+                text = row.name,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.optionalSharedElement(SharedKeys.stopTitle(row.stopId, card.key)),
+            )
+        },
+    ) { footerModifier ->
+        FavoriteArrivals(card = card, onRetry = onRetry, onQuickAlert = onQuickAlert, walkMinutes = walkMinutes)
+        TextButton(onClick = onOpen, modifier = footerModifier.heightIn(min = DesignTokens.touchTargetMin)) {
+            Text(stringResource(R.string.home_open_stop))
         }
     }
 }
@@ -621,9 +512,10 @@ private fun FavoriteCard(
 @Composable
 internal fun FavoriteArrivals(
     card: FavoriteStopCard,
-    lineColors: Map<String, Int>,
     onRetry: () -> Unit,
+    onQuickAlert: (FavoriteQuickAlert) -> Unit = {},
     modifier: Modifier = Modifier,
+    walkMinutes: Int? = null,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val motion = rememberEffectiveMotionTokens()
@@ -676,12 +568,14 @@ internal fun FavoriteArrivals(
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm)) {
-                    if (view is ArrivalsView.Degraded) {
-                        Text(
-                            text = stringResource(R.string.stop_stale, clockOf(view.fetchedAtMs)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = LocalStatusColors.current.warning,
-                        )
+                    if (card.frozenAtMs != null) {
+                        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin)) {
+                            Text(
+                                text = stringResource(R.string.home_arrivals_retry, clockOf(card.frozenAtMs)),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LocalStatusColors.current.warning,
+                            )
+                        }
                     }
                     if (card.rows.isEmpty()) {
                         Text(
@@ -691,28 +585,17 @@ internal fun FavoriteArrivals(
                             color = muted,
                         )
                     } else {
-                        card.rows.forEach { arrivalRow ->
-                            val arrival = arrivalRow.arrival
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
-                            ) {
-                                LineBadge(
-                                    lineId = arrival.lineId,
-                                    colorArgb = lineColors[arrival.lineId],
-                                    size = DesignTokens.lineBadgeChipSize,
-                                )
-                                Text(
-                                    text = arrival.destination.ifEmpty { stringResource(R.string.destination_unknown) },
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                MinutesLabel(arrivalRow.minutes, arrival.source)
-                            }
+                        val directions = card.rows.groupBy { it.arrival.lineId to it.arrival.destination }
+                        val sharedLines = mutableSetOf<String>()
+                        directions.forEach { (direction, rows) ->
+                            FavoriteDepartureGroup(
+                                rows = rows,
+                                frozenAtMs = card.frozenAtMs,
+                                sharedOrigin = card.key.takeIf { sharedLines.add(direction.first) },
+                                stopId = card.row.stopId,
+                                onQuickAlert = onQuickAlert,
+                                walkMinutes = walkMinutes,
+                            )
                         }
                     }
                 }
@@ -720,6 +603,77 @@ internal fun FavoriteArrivals(
         }
     }
 }
+
+@Composable
+private fun FavoriteDepartureGroup(
+    rows: List<ArrivalRow>,
+    frozenAtMs: Long?,
+    sharedOrigin: String?,
+    stopId: String,
+    onQuickAlert: (FavoriteQuickAlert) -> Unit,
+    walkMinutes: Int?,
+) {
+    val first = rows.first()
+    val arrival = first.arrival
+    val destination = arrival.destination.ifBlank { stringResource(R.string.destination_unknown) }
+    val target = if (frozenAtMs == null) {
+        ArrivalDisplayFormatter.alertTarget(first, null)
+            ?: rows.asSequence().drop(1).firstNotNullOfOrNull { ArrivalDisplayFormatter.alertTarget(first, it) }
+    } else {
+        null
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
+        ) {
+            LineBadge(
+                lineId = arrival.lineId,
+                size = DesignTokens.lineBadgeChipSize,
+                modifier = if (sharedOrigin == null) Modifier else Modifier.optionalSharedElement(
+                    SharedKeys.line(stopId, arrival.lineId, sharedOrigin),
+                ),
+            )
+            Text(
+                text = destination,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            ArrivalEtaCell(
+                row = first,
+                next = rows.getOrNull(1),
+                frozenAtMs = frozenAtMs,
+                walkMinutes = walkMinutes,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                enabled = target != null,
+                onClick = {
+                    if (target != null) {
+                        onQuickAlert(FavoriteQuickAlert(stopId, target, ArrivalDisplayFormatter.earliestArrivalAtMs(rows, target)))
+                    }
+                },
+                modifier = Modifier.size(DesignTokens.touchTargetMin),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.NotificationsNone,
+                    contentDescription = stringResource(R.string.a11y_alert_for_arrival, arrival.lineId, destination),
+                )
+            }
+        }
+        rows.drop(1).forEach { row ->
+            ArrivalEtaCell(
+                row = row,
+                next = null,
+                frozenAtMs = frozenAtMs,
+                modifier = Modifier.align(Alignment.End).padding(end = DesignTokens.touchTargetMin + DesignTokens.spacingSm),
+            )
+        }
+    }
+}
+
+private const val DEFAULT_EXPANDED_FAVORITES_MAX = 3
 
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
@@ -748,15 +702,15 @@ private fun HomeLivePreview() {
     BusDonostiaTheme {
         HomeContent(
             state = sample,
-            snackbar = remember { SnackbarHostState() },
             onNavigate = {},
             onOpenStop = { _, _, _ -> },
             onOpenLine = {},
             onOpenSettings = {},
             onQueryChange = {},
             onRefresh = {},
-            onPause = {},
-            onUnstar = {},
+            onToggleFavorite = {},
+            onQuickAlert = {},
+            expandedKey = sample.favorites.first().key,
         )
     }
 }
@@ -767,15 +721,15 @@ private fun HomeEmptyPreview() {
     BusDonostiaTheme {
         HomeContent(
             state = HomeUiState(catalogReady = true, alertsLoaded = true),
-            snackbar = remember { SnackbarHostState() },
             onNavigate = {},
             onOpenStop = { _, _, _ -> },
             onOpenLine = {},
             onOpenSettings = {},
             onQueryChange = {},
             onRefresh = {},
-            onPause = {},
-            onUnstar = {},
+            onToggleFavorite = {},
+            onQuickAlert = {},
+            expandedKey = null,
         )
     }
 }

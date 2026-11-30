@@ -17,9 +17,9 @@
     <string name="notif_body">%1$s · %2$s</string>
 
     <string name="notif_stopped_title">Alerts not monitored</string>
-    <string name="notif_stopped_no_service">Dbus has had no service or response for %1$d min. Open the app to resume monitoring.</string>
+    <string name="notif_stopped_no_service">Dbus has had no service or response for %1$d min. Tap “Resume” in My alerts.</string>
     <string name="notif_watch_expired">L%1$s: no matching bus found in %2$d h. Monitoring stopped and alert deleted; create it again if needed.</string>
-    <string name="notif_stopped_time_limit">Android has limited background monitoring time. Open the app to resume monitoring.</string>
+    <string name="notif_stopped_time_limit">Android has limited background monitoring time. Tap “Resume” in My alerts.</string>
 
     <string name="alerts_notifications_off">Notifications off: your alerts won\'t sound.</string>
     <string name="alerts_channels_blocked">Alert channels blocked: your alerts won\'t sound.</string>

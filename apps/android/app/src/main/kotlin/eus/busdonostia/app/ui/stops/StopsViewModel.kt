@@ -5,12 +5,14 @@ import androidx.lifecycle.viewModelScope
 import eus.busdonostia.app.AppContainer
 import eus.busdonostia.app.data.db.toggle
 import eus.busdonostia.app.domain.Catalog
+import eus.busdonostia.app.domain.CatalogIndex
 import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.Favorite
 import eus.busdonostia.app.domain.FavoriteType
 import eus.busdonostia.app.domain.GeoConfig
 import eus.busdonostia.app.domain.UiLimitsConfig
 import eus.busdonostia.app.domain.nearbyStops
+import eus.busdonostia.app.domain.searchKey
 import eus.busdonostia.app.domain.searchStops
 import eus.busdonostia.app.domain.stopByCode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,7 +60,6 @@ data class StopsUiState(
     val rows: List<StopRow> = emptyList(),
     /** Recientes, para Cercanas sin ubicación (nunca bloquea). */
     val recentRows: List<StopRow> = emptyList(),
-    val lineColors: Map<String, Int> = emptyMap(),
     /** `© OpenStreetMap contributors, ODbL` del catálogo, visible cuando se usan coordenadas. */
     val coordinatesAttribution: String? = null,
     /** Metros por minuto a pie derivados de `geo.walkingSpeedKmh` (nota de estimación, A5-10). */
@@ -90,14 +91,14 @@ class StopsViewModel(private val container: AppContainer) : ViewModel() {
     val state: StateFlow<StopsUiState> = combine(
         inputs,
         container.database.recentStops().observe(),
-        container.lineColors,
         container.configRepository.config,
-    ) { input, recents, colors, cfg ->
+    ) { input, recents, cfg ->
         val catalog = input.catalog?.getOrNull()
         if (catalog == null) {
             return@combine StopsUiState(catalogReady = input.catalog?.let { false }, query = input.query, tab = input.tab)
         }
         val starredStops = input.favorites.filter { it.type == FavoriteType.STOP }.mapNotNull { it.stopId }.toSet()
+        val index = container.catalogIndex
         fun row(stop: CatalogStop, meters: Long? = null, walk: Int? = null) =
             StopRow(
                 stopId = stop.cod,
@@ -105,7 +106,7 @@ class StopsViewModel(private val container: AppContainer) : ViewModel() {
                 lineIds = stop.lines,
                 meters = meters,
                 walkMinutes = walk,
-                mainDestination = stop.destinations.firstOrNull(),
+                mainDestination = stopSubtitle(stop, hasHomonym = index?.hasStopNameHomonym(stop) == true),
                 starred = stop.cod in starredStops,
             )
 
@@ -123,7 +124,7 @@ class StopsViewModel(private val container: AppContainer) : ViewModel() {
                     ).map { n -> row(n.stop, n.meters, n.walkMinutes) }
                 }
                 .orEmpty()
-            input.tab == StopsTab.FAVORITES -> favoriteRows(catalog, input.favorites)
+            input.tab == StopsTab.FAVORITES -> favoriteRows(catalog, input.favorites, index)
             else -> recentRows
         }
         StopsUiState(
@@ -133,7 +134,6 @@ class StopsViewModel(private val container: AppContainer) : ViewModel() {
             location = input.location,
             rows = rows,
             recentRows = recentRows,
-            lineColors = colors,
             coordinatesAttribution = catalog.coordinates.attribution,
             walkMetersPerMin = (cfg.geo.walkingSpeedKmh * 1_000 / 60).toInt(),
             recentStopsLimit = cfg.uiLimits.recentStopsLimit,
@@ -181,11 +181,11 @@ class StopsViewModel(private val container: AppContainer) : ViewModel() {
 /** Favoritas: paradas (STOP) y parada+línea (STOP_LINE), más recientes primero; sin las que no estén en el catálogo.
  * Deduplica por (stopId, favoriteLineId): si existen varios favoritos idénticos se queda solo el más reciente,
  * evitando tarjetas repetidas en HomeScreen. */
-fun favoriteRows(catalog: Catalog, favorites: List<Favorite>): List<StopRow> =
+fun favoriteRows(catalog: Catalog, favorites: List<Favorite>, index: CatalogIndex? = null): List<StopRow> =
     favorites.sortedByDescending { it.createdAtMs }.mapNotNull { fav ->
         val stopId = fav.stopId ?: return@mapNotNull null
         val stop = catalog.stopByCode(stopId) ?: return@mapNotNull null
-        val mainDest = stop.destinations.firstOrNull()
+        val mainDest = stopSubtitle(stop, hasHomonym = index?.hasStopNameHomonym(stop) == true)
         when (fav.type) {
             FavoriteType.STOP -> StopRow(
                 stopId = stop.cod,
@@ -205,3 +205,15 @@ fun favoriteRows(catalog: Catalog, favorites: List<Favorite>): List<StopRow> =
             FavoriteType.LINE -> null
         }
     }.distinctBy { it.stopId to it.favoriteLineId }
+
+private val streetNumberSuffix = Regex(" +\\d+[a-z]?$")
+
+/** Evita repetir el nombre de la parada. En las homónimas, el destino identifica el sentido. */
+internal fun stopSubtitle(stop: CatalogStop, hasHomonym: Boolean): String? {
+    val name = searchKey(stop.desc)
+    val street = name.replace(streetNumberSuffix, "")
+    return stop.destinations.asSequence().map(String::trim).firstOrNull { destination ->
+        val key = searchKey(destination)
+        key.isNotEmpty() && (hasHomonym || (key != name && key != street))
+    }
+}

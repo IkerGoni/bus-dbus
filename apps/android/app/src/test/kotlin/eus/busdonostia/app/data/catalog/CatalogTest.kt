@@ -1,7 +1,9 @@
 package eus.busdonostia.app.data.catalog
 
 import eus.busdonostia.app.TestData
+import eus.busdonostia.app.domain.CatalogIndex
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,5 +44,18 @@ class CatalogTest {
         // Toda parada de un itinerario existe en el catálogo.
         val cods = catalog.stops.map { it.cod }.toSet()
         catalog.itineraries.forEach { it2 -> assertTrue(it2.id, cods.containsAll(it2.stops)) }
+    }
+
+    @Test
+    fun indiceDeDetalleConservaNombresAliasYOrdenDeItinerarios() {
+        val index = CatalogIndex(catalog)
+        assertEquals("Pío Baroja 10", index.stop("340")?.desc)
+        assertNull(index.stop("???"))
+        assertEquals("32", index.line("32")?.cod)
+        assertEquals("B9", index.line("b09")?.cod)
+        catalog.lines.forEach { line ->
+            assertEquals(line, index.line(line.cod))
+            assertEquals(catalog.itineraries.filter { it.lineId == line.id }, index.itineraries(line))
+        }
     }
 }

@@ -71,7 +71,7 @@ fun nextPollDelayMs(
     val baseMs = config.baseBackgroundSec * 1_000L
     return watching.minOfOrNull { rule ->
         val arrivals = usableArrivals(views[rule.stopId] ?: ArrivalsView.Loading)
-        val next = nextArrivalFor(arrivals, rule.lineId, rule.destination, nowMs)
+        val next = nextArrivalFor(rule, arrivals, nowMs)
         pollDelayMs(next?.let { remainingMinutes(it, nowMs) - rule.minutesAhead }, config)
     } ?: baseMs
 }
@@ -85,7 +85,7 @@ fun nextPollDelayMs(
 ): Long =
     watching.minOfOrNull { rule ->
         val arrivals = usableArrivals(views[rule.stopId] ?: ArrivalsView.Loading)
-        val next = nextArrivalFor(arrivals, rule.lineId, rule.destination, nowMs)
+        val next = nextArrivalFor(rule, arrivals, nowMs)
         pollDelayMs(next?.let { remainingMinutes(it, nowMs) - rule.minutesAhead }, baseMs, config)
     } ?: baseMs
 
@@ -157,7 +157,7 @@ fun evaluateTick(
     val maxWatchMs = alertsConfig.maxWatchHours * 3_600_000L
     val (watchExpired, watching) = candidates.partition { rule ->
         nowMs - rule.createdAtMs >= maxWatchMs &&
-            nextArrivalFor(usableArrivals(views[rule.stopId] ?: ArrivalsView.Loading), rule.lineId, rule.destination, nowMs) == null
+            nextArrivalFor(rule, usableArrivals(views[rule.stopId] ?: ArrivalsView.Loading), nowMs) == null
     }
 
     val polled = stopsToPoll(rules, nowMs, alertsConfig).mapNotNull { views[it] }.filter { it != ArrivalsView.Loading }

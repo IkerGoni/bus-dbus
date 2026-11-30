@@ -6,7 +6,7 @@ package eus.busdonostia.app.domain
  */
 
 /** Chips rápidos de antelación, sincronizados con el slider. */
-val QUICK_MINUTES = listOf(2, 3, 5, 8, 10, 15)
+val QUICK_MINUTES = listOf(2, 5, 8, 10, 15)
 
 data class AlertDraft(
     val stopId: String? = null,

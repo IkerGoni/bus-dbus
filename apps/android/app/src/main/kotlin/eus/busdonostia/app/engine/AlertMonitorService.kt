@@ -34,6 +34,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -49,54 +50,79 @@ class AlertMonitorService : Service() {
     /** Despierta la vuelta antes de tiempo (nuevo arranque o cambio en los avisos). */
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
-    @Volatile
     private var lastStartId = 0
+    private var stopping = false
 
     private val container: AppContainer get() = (application as BusDonostiaApp).container
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onCreate() {
-        super.onCreate()
-        running = true
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val now = System.currentTimeMillis()
         val cfg = container.configRepository.config.value
         val watching = container.alerts.value.orEmpty().filter { isWatching(it, now, cfg.alerts) }
-        ServiceCompat.startForeground(
-            this,
-            MONITORING_NOTIFICATION_ID,
-            monitoringNotification(this, watching, pollIntervalSec()),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-        )
+        val store = container.monitoringStore
+        try {
+            ServiceCompat.startForeground(
+                this,
+                MONITORING_NOTIFICATION_ID,
+                monitoringNotification(this, watching, cfg.polling.baseBackgroundSec),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } catch (e: RuntimeException) {
+            if (e !is IllegalStateException && e !is SecurityException) throw e
+            Log.w(TAG, "No se pudo iniciar el servicio de vigilancia", e)
+            val previous = (store.status.value as? MonitoringStatus.Starting)?.previousStop
+            stopInterrupted(previous ?: MonitoringStopReason.SERVICE_LOST)
+            return START_NOT_STICKY
+        }
         cancelStopped(this)
+        val keepLoop = !stopping && loop?.isActive == true
+        stopping = false
         lastStartId = startId
-        running = true
-        if (loop?.isActive == true) {
+        if (keepLoop) {
+            store.foregroundAlreadyWatching()
             wake.trySend(Unit)
         } else {
-            loop = scope.launch { runUntilStopped() }
+            loop = scope.launch {
+                try {
+                    store.foregroundReady()
+                    runUntilStopped()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Se interrumpió la vigilancia en segundo plano", e)
+                    withContext(Dispatchers.Main.immediate) {
+                        if (!stopping) stopInterrupted(MonitoringStopReason.SERVICE_LOST)
+                    }
+                }
+            }
         }
         return START_NOT_STICKY
     }
 
-    /** Android 15+: `dataSync` tiene 6 h cada 24 h. Con el tope de `maxWatchHours` (3 h por defecto) no debería pasar; si pasa, se avisa. */
-    override fun onTimeout(startId: Int, fgsType: Int) {
+    override fun onTimeout(startId: Int) = stopForTimeLimit()
+
+    override fun onTimeout(startId: Int, fgsType: Int) = stopForTimeLimit()
+
+    private fun stopForTimeLimit() {
+        if (stopping) return
+        stopInterrupted(MonitoringStopReason.TIME_LIMIT)
         notifyStopped(this, R.string.notif_stopped_time_limit)
+    }
+
+    private fun stopInterrupted(reason: MonitoringStopReason) {
+        stopping = true
+        container.monitoringStore.interrupted(reason)
         loop?.cancel()
-        running = false
         stopSelf()
     }
 
     override fun onDestroy() {
-        running = false
+        if (!stopping) container.monitoringStore.interrupted(MonitoringStopReason.SERVICE_LOST)
         scope.cancel()
         super.onDestroy()
     }
-
-    private fun pollIntervalSec(): Int = container.configRepository.config.value.polling.baseBackgroundSec
 
     private suspend fun runUntilStopped() {
         val ruleChanges = scope.launch { container.alerts.filterNotNull().drop(1).collect { wake.trySend(Unit) } }
@@ -104,28 +130,38 @@ class AlertMonitorService : Service() {
             while (true) {
                 val watch = watchUntilDone()
                 if (watch.action == EngineAction.STOP_NO_SERVICE) {
-                    val stopMin = container.configRepository.config.value.polling.noServiceStopMin
-                    notifyStopped(this, R.string.notif_stopped_no_service, stopMin)
+                    withContext(Dispatchers.Main.immediate) {
+                        val stopMin = container.configRepository.config.value.polling.noServiceStopMin
+                        stopInterrupted(MonitoringStopReason.NO_SERVICE)
+                        notifyStopped(this@AlertMonitorService, R.string.notif_stopped_no_service, stopMin)
+                    }
+                    return
                 }
-                val stopId = lastStartId
-                running = false
-                val alertsCfg = container.configRepository.config.value.alerts
-                // Un aviso guardado antes de soltar `running` no arrancó el servicio (lo veía vivo): se relee la BD.
-                if (resumeAfterStop(
+
+                val stopped = withContext(Dispatchers.Main.immediate) {
+                    val stopId = lastStartId
+                    val store = container.monitoringStore
+                    store.checkingForNewRules()
+                    val alertsCfg = container.configRepository.config.value.alerts
+                    val needsMoreWatching = resumeAfterStop(
                         action = watch.action,
                         rules = savedRules(),
                         nowMs = System.currentTimeMillis(),
-                        canNotify = { canNotifyAlert(this, it.mode) },
+                        canNotify = { canNotifyAlert(this@AlertMonitorService, it.mode) },
                         skipRuleIds = watch.unnotifiedRuleIds,
                         alertsConfig = alertsCfg,
                     )
-                ) {
-                    running = true
-                    continue
+                    if (!needsMoreWatching && stopSelfResult(stopId)) {
+                        stopping = true
+                        store.idle()
+                        true
+                    } else {
+                        store.continueWatching()
+                        false
+                    }
                 }
-                // Uno guardado después sí pidió arranque: entonces stopSelfResult falla y se sigue vigilando.
-                if (stopSelfResult(stopId)) return
-                running = true
+                // Un startId que llegó durante la lectura de Room mantiene el bucle vivo.
+                if (stopped) return
             }
         } finally {
             ruleChanges.cancel()
@@ -219,17 +255,14 @@ class AlertMonitorService : Service() {
     companion object {
         private const val TAG = "AlertMonitorService"
 
-        /** El servicio está vivo (o arrancando): no hace falta volver a arrancarlo. */
-        @Volatile
-        var running = false
-            private set
-
         /** Arranca la vigilancia. En Android 12+ solo con la app visible; devuelve false si el sistema lo impide. */
-        fun start(context: Context): Boolean = try {
+        internal fun start(context: Context): Boolean = try {
             ContextCompat.startForegroundService(context, Intent(context, AlertMonitorService::class.java))
             true
         } catch (_: IllegalStateException) {
             // ForegroundServiceStartNotAllowedException (12+) o arranque en segundo plano (8+).
+            false
+        } catch (_: SecurityException) {
             false
         }
     }

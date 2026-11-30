@@ -50,6 +50,14 @@ fun usableArrivals(view: ArrivalsView): List<Arrival> = when (view) {
     else -> emptyList()
 }
 
+internal fun eligibleArrivals(rule: AlertRule, arrivals: List<Arrival>): List<Arrival> {
+    val earliest = rule.earliestArrivalAtMs ?: return arrivals
+    return arrivals.filter { estimatedArrivalAtMs(it) >= earliest }
+}
+
+internal fun nextArrivalFor(rule: AlertRule, arrivals: List<Arrival>, nowMs: Long): Arrival? =
+    nextArrivalFor(eligibleArrivals(rule, arrivals), rule.lineId, rule.destination, nowMs)
+
 fun alertItem(
     rule: AlertRule,
     arrivals: List<Arrival>,
@@ -57,13 +65,14 @@ fun alertItem(
     config: AlertsConfig = AlertsConfig(),
 ): AlertItem {
     val notifyEarlyMs = config.triggerBufferSec * 1_000L
-    val matching = findMatchingArrival(arrivals, rule.lineId, rule.destination, rule.minutesAhead, nowMs + notifyEarlyMs)
+    val eligible = eligibleArrivals(rule, arrivals)
+    val matching = findMatchingArrival(eligible, rule.lineId, rule.destination, rule.minutesAhead, nowMs + notifyEarlyMs)
     val status = computeAlertStatus(rule, nowMs, matching, config)
     val detail = when (status) {
         ComputedAlertStatus.INACTIVE -> if (rule.active) AlertDetail.EXPIRED else AlertDetail.PAUSED
         else -> AlertDetail.NONE
     }
-    val next = matching ?: nextArrivalFor(arrivals, rule.lineId, rule.destination, nowMs)
+    val next = matching ?: nextArrivalFor(eligible, rule.lineId, rule.destination, nowMs)
     val evalNowMs = if (status == ComputedAlertStatus.TRIGGERED) nowMs + notifyEarlyMs else nowMs
     return AlertItem(rule, status, detail, next, next?.let { remainingMinutes(it, evalNowMs) })
 }

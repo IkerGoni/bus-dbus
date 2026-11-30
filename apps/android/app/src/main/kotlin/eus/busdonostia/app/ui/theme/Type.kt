@@ -25,7 +25,7 @@ private fun variableFamily(resId: Int, weights: List<Int>): FontFamily =
     )
 
 val SansFamily = variableFamily(R.font.plus_jakarta_sans, listOf(400, 500, 600, 700, 800))
-val MonoFamily = variableFamily(R.font.jetbrains_mono, listOf(600, 700, 800))
+val MonoFamily = variableFamily(R.font.jetbrains_mono, listOf(400, 600, 700, 800))
 
 /** Cifras monumentales en Hero Boards y Dial de antelación (`tnum`). */
 val CountdownHero = TextStyle(
@@ -63,6 +63,10 @@ val MonoClock = TextStyle(
     lineHeight = 18.sp,
     fontFeatureSettings = "tnum",
 )
+
+val ArrivalImminent = CountdownCard.copy(fontWeight = FontWeight.Bold)
+val ArrivalActionable = CountdownCard.copy(fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 24.sp)
+val ArrivalClock = MonoClock.copy(fontWeight = FontWeight.Normal, fontSize = 18.sp, lineHeight = 22.sp)
 
 private fun sans(size: Int, weight: Int, line: Int, tracking: Float = 0f) = TextStyle(
     fontFamily = SansFamily,

@@ -53,6 +53,18 @@ describe('contratos de línea', () => {
       })
     ).not.toThrow();
   });
+
+  it('conserva el color ARGB con signo de una línea de catálogo', () => {
+    expect(
+      CatalogLineSchema.parse({
+        id: '28',
+        cod: '26',
+        destinations: ['Martutene'],
+        stops: ['34'],
+        colorArgb: -6842084,
+      }).colorArgb
+    ).toBe(-6842084);
+  });
 });
 
 describe('contratos de llegada y aviso', () => {

@@ -3,20 +3,19 @@ package eus.busdonostia.app.ui.lines
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,13 +49,15 @@ import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.CatalogItinerary
 import eus.busdonostia.app.domain.CatalogLine
 import eus.busdonostia.app.ui.appViewModel
+import eus.busdonostia.app.ui.appSavedStateViewModel
 import eus.busdonostia.app.ui.components.AccentRailCard
 import eus.busdonostia.app.ui.components.EmptyStopsIllustration
 import eus.busdonostia.app.ui.components.ErrorSignalIllustration
 import eus.busdonostia.app.ui.components.FavoriteStar
 import eus.busdonostia.app.ui.components.LineBadge
+import eus.busdonostia.app.ui.ScreenChrome
 import eus.busdonostia.app.ui.components.LocalBottomDockInset
-import eus.busdonostia.app.ui.components.MotionFilterChip
+import eus.busdonostia.app.ui.components.TransitSelectableChip
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SearchEmptyIllustration
 import eus.busdonostia.app.ui.components.SearchPill
@@ -112,41 +113,43 @@ internal fun LinesContentView(
     val bottomDockInset = LocalBottomDockInset.current
 
     Column(modifier.fillMaxSize()) {
-        ScreenHeader(
-            title = stringResource(R.string.lines_title),
-            subtitle = if (state.total > 0) pluralStringResource(R.plurals.lines_count, state.total, state.total) else null,
-        )
-        SearchPill(
-            query = state.query,
-            onQueryChange = onQueryChange,
-            placeholder = stringResource(R.string.lines_search_hint),
-            modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingSm),
-            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
-        ) {
-            LinesFilter.entries.forEach { filter ->
-                MotionFilterChip(
-                    selected = state.filter == filter,
-                    onClick = { onFilterChange(filter) },
-                    label = {
-                        Text(
-                            stringResource(
-                                when (filter) {
-                                    LinesFilter.ALL -> R.string.filter_all
-                                    LinesFilter.FAVORITES -> R.string.lines_filter_favorites
-                                    LinesFilter.NIGHT -> R.string.lines_filter_night
-                                },
-                            ),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    },
-                )
+        ScreenChrome {
+            ScreenHeader(
+                title = stringResource(R.string.lines_title),
+                subtitle = if (state.total > 0) pluralStringResource(R.plurals.lines_count, state.total, state.total) else null,
+            )
+            SearchPill(
+                query = state.query,
+                onQueryChange = onQueryChange,
+                placeholder = stringResource(R.string.lines_search_hint),
+                modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingSm),
+                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
+            ) {
+                LinesFilter.entries.forEach { filter ->
+                    TransitSelectableChip(
+                        selected = state.filter == filter,
+                        onClick = { onFilterChange(filter) },
+                        label = {
+                            Text(
+                                stringResource(
+                                    when (filter) {
+                                        LinesFilter.ALL -> R.string.filter_all
+                                        LinesFilter.FAVORITES -> R.string.lines_filter_favorites
+                                        LinesFilter.NIGHT -> R.string.lines_filter_night
+                                    },
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                    )
+                }
             }
         }
         when {
@@ -172,7 +175,7 @@ internal fun LinesContentView(
             else -> {
                 val entrance = rememberStaggerEntrance(state.filter)
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().imePadding(),
+                    modifier = Modifier.fillMaxSize().consumeWindowInsets(PaddingValues(bottom = bottomDockInset)).imePadding(),
                     contentPadding = PaddingValues(
                         start = DesignTokens.spacingLg,
                         end = DesignTokens.spacingLg,
@@ -183,7 +186,6 @@ internal fun LinesContentView(
                     itemsIndexed(state.rows, key = { _, it -> it.lineId }, contentType = { _, _ -> "line_card" }) { index, row ->
                         LineCard(
                             row = row,
-                            colorArgb = state.lineColors[row.lineId],
                             onClick = { onOpenLine(row.lineId) },
                             onStar = { onToggleStar(row.lineId) },
                             modifier = motionAnimateItem()
@@ -199,12 +201,11 @@ internal fun LinesContentView(
 @Composable
 private fun LineCard(
     row: LineRow,
-    colorArgb: Int?,
     onClick: () -> Unit,
     onStar: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = lineColor(colorArgb)
+    val accent = lineColor(row.lineId)
     AccentRailCard(accentColor = accent, modifier = modifier, onClick = onClick) {
         Row(
             modifier = Modifier.padding(
@@ -216,7 +217,7 @@ private fun LineCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
         ) {
-            LineBadge(row.lineId, colorArgb, size = DesignTokens.lineBadgeLarge)
+            LineBadge(row.lineId, size = DesignTokens.lineBadgeLarge)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -264,7 +265,9 @@ fun LineDetailScreen(
     onBack: () -> Unit,
     onOpenStop: (stopId: String, lineId: String, from: String) -> Unit,
 ) {
-    val vm = appViewModel(key = "line:$lineId") { LineDetailViewModel(it, lineId) }
+    val vm = appSavedStateViewModel(key = "line:$lineId") { app, savedState ->
+        LineDetailViewModel(app, savedState.get<String>("lineId") ?: lineId)
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     LineDetailContentView(
         lineId = lineId,
@@ -287,13 +290,13 @@ internal fun LineDetailContentView(
     modifier: Modifier = Modifier,
 ) {
     val line = state.line
-    val officialColor = lineColor(state.colorArgb)
-    val headerWash = if (line != null) officialColor.copy(alpha = 0.08f) else MaterialTheme.colorScheme.background
+    val officialColor = lineColor(line?.cod.orEmpty())
+    val bottomInset = LocalBottomDockInset.current
 
     Column(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().background(headerWash)) {
+        ScreenChrome {
             ScreenHeader(
-                title = stringResource(R.string.line_title, line?.cod ?: lineId),
+                title = line?.let { stringResource(R.string.line_title, it.cod) }.orEmpty(),
                 subtitle = state.itineraries.getOrNull(state.selected)?.let {
                     pluralStringResource(R.plurals.stops_count, it.stops.size, it.stops.size)
                 },
@@ -304,7 +307,7 @@ internal fun LineDetailContentView(
                 },
             ) {
                 if (line != null) {
-                    LineBadge(line.cod, state.colorArgb, size = DesignTokens.lineBadgeMinWidth)
+                    LineBadge(line.cod, size = DesignTokens.lineBadgeMinWidth)
                     FavoriteStar(state.starred, onToggleStar, stringResource(R.string.a11y_favorite_line, line.cod))
                 }
             }
@@ -317,7 +320,7 @@ internal fun LineDetailContentView(
                     horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
                 ) {
                     state.itineraries.forEachIndexed { index, itinerary ->
-                        MotionFilterChip(
+                        TransitSelectableChip(
                             selected = index == state.selected,
                             onClick = { onSelectDirection(index) },
                             label = { Text(stringResource(R.string.line_towards, itinerary.destination), maxLines = 1, softWrap = false) },
@@ -353,8 +356,8 @@ internal fun LineDetailContentView(
                 ) { (selectedIndex, stops) ->
                     val entrance = rememberStaggerEntrance(selectedIndex)
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-                        contentPadding = PaddingValues(top = DesignTokens.spacingSm, bottom = DesignTokens.spacingXl),
+                        modifier = Modifier.fillMaxSize().consumeWindowInsets(PaddingValues(bottom = bottomInset)),
+                        contentPadding = PaddingValues(top = DesignTokens.spacingMd, bottom = DesignTokens.spacingLg + bottomInset),
                     ) {
                         itemsIndexed(
                             stops,

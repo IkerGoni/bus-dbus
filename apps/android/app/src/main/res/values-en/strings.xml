@@ -49,7 +49,6 @@
     <string name="stops_section_nearby">Near you</string>
     <string name="stops_section_results">Results</string>
     <string name="stops_by_distance">By distance</string>
-    <string name="stops_distance_walk">%1$s · %2$d min walk</string>
     <string name="stops_walk_estimate_note">Straight-line distance. Walking minutes are an estimate at %1$d m/min.</string>
     <string name="stops_location_title">View nearest stops</string>
     <string name="stops_location_body">We use your location only on this device to sort stops by distance. It is not stored or sent anywhere.</string>
@@ -70,8 +69,6 @@
     <string name="stop_next_bus">Next bus</string>
     <string name="stop_next_arrivals">Next arrivals</string>
     <string name="stop_following_arrivals">Following departures</string>
-    <string name="stop_line_star">Save line %1$s at this stop</string>
-    <string name="stop_line_starred">Line %1$s saved at this stop</string>
     <string name="stop_notice">Dbus notice: %1$s</string>
     <string name="stop_empty_title">No upcoming arrivals</string>
     <string name="stop_line_empty">No upcoming arrivals for line %1$s</string>
@@ -79,7 +76,6 @@
     <string name="stop_no_service_body">Dbus indicates no bus is currently passing this stop.</string>
     <string name="stop_stale">Could not refresh. Data from %1$s.</string>
     <string name="stop_error_title">Error querying Dbus</string>
-    <string name="stop_error_body">Check your connection and try again.</string>
 
     <!-- A03 · Lines and A03b · Itinerary -->
     <string name="lines_title">Lines</string>
@@ -120,7 +116,6 @@
     <string name="home_search_empty_body">Try a stop, a street, a line number or a destination.</string>
     <string name="home_next_alert">Your next alert</string>
     <string name="home_favorites">Favorite stops</string>
-    <string name="home_next_source">%1$s · %2$s</string>
     <string name="home_next_no_arrivals">No upcoming arrivals · %1$s</string>
 
     <!-- A04 · My alerts -->
@@ -131,32 +126,22 @@
     <string name="alerts_section_paused">Paused</string>
     <string name="alerts_new">New alert</string>
     <string name="alert_deleted">Alert deleted</string>
-    <string name="alert_paused">Alert paused</string>
-    <string name="alert_pause">Pause</string>
-    <string name="alert_edit">Edit alert</string>
     <string name="alert_delete">Delete alert</string>
-    <string name="alert_active_switch">Alert active</string>
     <string name="alert_subtitle">%1$s · Alert %2$d\'</string>
     <string name="alert_ahead_short">Alert %1$d\'</string>
     <string name="alert_feed_error">Could not query Dbus</string>
     <string name="alert_feed_no_service">No service at the moment</string>
     <string name="alert_any_destination">Any destination</string>
-    <string name="alert_status_triggered">Arriving</string>
-    <string name="alert_status_active">Active</string>
     <string name="alert_status_expired">Expired</string>
-    <string name="alert_status_paused">Paused</string>
 
     <!-- A06 · Configure alert -->
     <string name="alert_new_title">New alert</string>
-    <string name="alert_edit_title">Edit alert</string>
-    <string name="alert_not_found_title">This alert no longer exists</string>
-    <string name="alert_not_found_body">You may have deleted it. Go back to My alerts.</string>
     <string name="alert_step_stop">Stop and line</string>
     <string name="alert_change_stop">Change</string>
     <string name="alert_stop_no_lines">This stop has no lines in the catalog.</string>
     <string name="alert_destination_label">Destination</string>
     <string name="alert_step_minutes">Advance notice</string>
-    <string name="alert_minutes_before_suffix">min before</string>
+    <string name="alert_minutes_readout">%1$d min before</string>
     <string name="alert_minutes_chip">%1$d\'</string>
     <string name="alert_minutes_slider">Minutes in advance</string>
     <string name="alert_step_mode">How to alert you</string>

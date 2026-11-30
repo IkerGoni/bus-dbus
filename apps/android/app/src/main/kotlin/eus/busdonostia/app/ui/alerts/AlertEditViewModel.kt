@@ -1,5 +1,6 @@
 package eus.busdonostia.app.ui.alerts
 
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
@@ -9,6 +10,7 @@ import eus.busdonostia.app.data.db.toEntity
 import eus.busdonostia.app.domain.AlertDraft
 import eus.busdonostia.app.domain.AlertMode
 import eus.busdonostia.app.domain.AlertsConfig
+import eus.busdonostia.app.domain.Catalog
 import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.DraftError
 import eus.busdonostia.app.domain.SavePlan
@@ -18,7 +20,6 @@ import eus.busdonostia.app.domain.planSave
 import eus.busdonostia.app.domain.searchStops
 import eus.busdonostia.app.domain.stopByCode
 import eus.busdonostia.app.domain.stopLineIds
-import eus.busdonostia.app.domain.toDraft
 import eus.busdonostia.app.domain.validateDraft
 import eus.busdonostia.app.domain.withMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,12 +32,9 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 data class AlertEditUiState(
-    /** Catálogo o aviso a editar aún cargando. */
+    /** Catálogo aún cargando. */
     val loading: Boolean = true,
     val catalogError: Boolean = false,
-    /** Se pidió editar un aviso que ya no existe. */
-    val notFound: Boolean = false,
-    val editing: Boolean = false,
     val draft: AlertDraft = AlertDraft(),
     /** Nombre real de la parada (catálogo o API); null si no hay parada elegida. */
     val stopName: String? = null,
@@ -44,7 +42,6 @@ data class AlertEditUiState(
     val stopLines: List<String> = emptyList(),
     /** Destinos reales de la línea elegida en esa parada. */
     val destinations: List<String> = emptyList(),
-    val lineColors: Map<String, Int> = emptyMap(),
     val errors: List<DraftError> = emptyList(),
     /** Los errores se enseñan tras intentar guardar, no mientras se rellena. */
     val showErrors: Boolean = false,
@@ -52,6 +49,7 @@ data class AlertEditUiState(
     val conflict: ConflictInfo? = null,
     val saving: Boolean = false,
     val saved: Boolean = false,
+    val saveFailed: Boolean = false,
     /** Buscador de parada abierto («Cambiar» / «Elegir parada»). */
     val pickingStop: Boolean = false,
     val stopQuery: String = "",
@@ -62,49 +60,62 @@ data class AlertEditUiState(
     val expirationDays: Int = AlertsConfig().expirationDays,
     /** Límite de tiempo sonando como alarma (`alerts.alarmTimeoutSec`), para textos de A06. */
     val alarmTimeoutSec: Int = AlertsConfig().alarmTimeoutSec,
-)
+) {
+    val canSave: Boolean
+        get() = !loading && !saving && draft.minutesAhead in minutesRange &&
+            hasAlertSelection(draft, stopName, stopLines)
+}
+
+internal fun isAdvancePresetSelected(minutesAhead: Int, preset: Int): Boolean = minutesAhead == preset
+
+private fun hasAlertSelection(
+    draft: AlertDraft,
+    stopName: String?,
+    stopLines: List<String>,
+): Boolean {
+    val lineId = draft.lineId?.takeIf { it.isNotBlank() } ?: return false
+    return !draft.stopId.isNullOrBlank() && !stopName.isNullOrBlank() &&
+        stopLines.any { normalizeLine(it) == lineId }
+}
 
 data class ConflictInfo(val lineId: String, val stopName: String)
 
 private data class FormState(
-    val draft: AlertDraft?,
-    val notFound: Boolean,
+    val draft: AlertDraft,
     val showErrors: Boolean,
     val conflict: ConflictInfo?,
     val saving: Boolean,
     val saved: Boolean,
+    val saveFailed: Boolean,
     val pickingStop: Boolean,
     val stopQuery: String,
 )
 
-/**
- * A06 · Configurar aviso. Nuevo (`alert/new?stopId=&lineId=&destination=`) o edición
- * (`alert/{id}/edit`). Sin motor todavía (Sprint 4): guarda en Room con dedup `(stopId, lineId)`.
- */
+/** Borrador y persistencia compartidos por el editor completo y la hoja de llegadas. */
 class AlertEditViewModel(
     private val container: AppContainer,
-    private val alertId: String?,
     stopId: String?,
     lineId: String?,
     destination: String?,
+    initialMinutesAhead: Int = AlertDraft().minutesAhead,
+    private val earliestArrivalAtMs: Long? = null,
 ) : ViewModel() {
     private val form = MutableStateFlow(
         FormState(
-            draft = if (alertId != null) {
-                null
-            } else {
-                AlertDraft(
-                    stopId = stopId?.takeIf { it.isNotBlank() },
-                    lineId = lineId?.takeIf { it.isNotBlank() }?.let(::normalizeLine),
-                    destination = destination?.takeIf { it.isNotBlank() },
-                )
-            },
-            notFound = false,
+            draft = AlertDraft(
+                stopId = stopId?.takeIf { it.isNotBlank() },
+                lineId = lineId?.takeIf { it.isNotBlank() }?.let(::normalizeLine),
+                destination = destination?.takeIf { it.isNotBlank() },
+                minutesAhead = initialMinutesAhead.coerceIn(
+                    container.configRepository.alertsConfig.value.let { it.minMinutesAhead..it.maxMinutesAhead },
+                ),
+            ),
             showErrors = false,
             conflict = null,
             saving = false,
             saved = false,
-            pickingStop = alertId == null && stopId.isNullOrBlank(),
+            saveFailed = false,
+            pickingStop = false,
             stopQuery = "",
         ),
     )
@@ -113,23 +124,17 @@ class AlertEditViewModel(
         form,
         container.catalog,
         container.live.feeds,
-        container.lineColors,
         container.configRepository.config,
-    ) { f, catalogResult, feeds, colors, cfg ->
+    ) { f, catalogResult, feeds, cfg ->
         val catalog = catalogResult?.getOrNull()
         val draft = f.draft
-        if (catalogResult == null || (draft == null && !f.notFound)) {
-            return@combine AlertEditUiState(loading = true, editing = alertId != null)
-        }
-        if (catalog == null || draft == null) {
-            return@combine AlertEditUiState(loading = false, catalogError = catalog == null, notFound = f.notFound, editing = alertId != null)
-        }
+        if (catalogResult == null) return@combine AlertEditUiState()
+        if (catalog == null) return@combine AlertEditUiState(loading = false, catalogError = true)
         val stop = draft.stopId
         val arrivals = stop?.let { feeds[it]?.lastValid?.arrivals }.orEmpty()
-        val resolved = withStopName(draft)
+        val resolved = withStopName(draft, catalog, stop?.let { feeds[it]?.lastValid?.stopName })
         AlertEditUiState(
             loading = false,
-            editing = alertId != null,
             draft = draft,
             stopName = resolved.stopName,
             stopLines = stop?.let { stopLineIds(catalog, it, arrivals) }.orEmpty(),
@@ -138,40 +143,44 @@ class AlertEditViewModel(
             } else {
                 emptyList()
             },
-            lineColors = colors,
             errors = validateDraft(resolved, cfg.alerts),
             showErrors = f.showErrors,
             conflict = f.conflict,
             saving = f.saving,
             saved = f.saved,
+            saveFailed = f.saveFailed,
             pickingStop = f.pickingStop,
             stopQuery = f.stopQuery,
-            stopResults = searchStops(catalog, f.stopQuery, limit = cfg.uiLimits.searchStopsLimit),
+            stopResults = if (f.pickingStop) searchStops(catalog, f.stopQuery, limit = cfg.uiLimits.searchStopsLimit) else emptyList(),
             minutesRange = cfg.alerts.minMinutesAhead..cfg.alerts.maxMinutesAhead,
             expirationDays = cfg.alerts.expirationDays,
             alarmTimeoutSec = cfg.alerts.alarmTimeoutSec,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), AlertEditUiState(editing = alertId != null))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), AlertEditUiState())
 
     init {
-        if (alertId != null) {
-            viewModelScope.launch {
-                val rule = container.database.alerts().findById(alertId)?.toDomain()
-                form.update { it.copy(draft = rule?.toDraft(), notFound = rule == null) }
-                rule?.let { ensureLive(it.stopId) }
-            }
-        } else {
-            stopId?.takeIf { it.isNotBlank() }?.let(::ensureLive)
-        }
+        stopId?.takeIf { it.isNotBlank() }?.let(::ensureLive)
     }
 
     /** Nombre real de la parada: el del catálogo; si no está, el de la API; si no, el guardado. */
-    private fun withStopName(draft: AlertDraft): AlertDraft {
+    private fun withStopName(draft: AlertDraft, catalog: Catalog?, liveName: String?): AlertDraft {
         val stop = draft.stopId ?: return draft
-        val name = container.catalog.value?.getOrNull()?.stopByCode(stop)?.desc
-            ?: container.live.feeds.value[stop]?.lastValid?.stopName
-            ?: draft.stopName
+        val name = catalog?.stopByCode(stop)?.desc ?: liveName ?: draft.stopName
         return draft.copy(stopName = name)
+    }
+
+    private fun validDraft(): AlertDraft? {
+        val draft = form.value.draft
+        val stopId = draft.stopId ?: return null
+        val catalog = container.catalog.value?.getOrNull() ?: return null
+        val feed = container.live.feeds.value[stopId]?.lastValid
+        val resolved = withStopName(draft, catalog, feed?.stopName)
+        val stopLines = stopLineIds(catalog, stopId, feed?.arrivals.orEmpty())
+        val cfg = container.configRepository.alertsConfig.value
+        return resolved.takeIf {
+            hasAlertSelection(it, it.stopName, stopLines) &&
+                validateDraft(it, cfg).isEmpty()
+        }
     }
 
     /** Si la parada no se ha consultado en esta sesión, una consulta para conocer sus líneas y destinos en vivo. */
@@ -181,7 +190,7 @@ class AlertEditViewModel(
     }
 
     private fun edit(change: (AlertDraft) -> AlertDraft) =
-        form.update { f -> f.copy(draft = f.draft?.let(change)) }
+        form.update { f -> f.copy(draft = change(f.draft)) }
 
     fun openStopPicker() = form.update { it.copy(pickingStop = true, stopQuery = "") }
 
@@ -215,34 +224,40 @@ class AlertEditViewModel(
     /** Marca los errores visibles y dice si se puede guardar (antes de pedir permisos). */
     fun validateForSave(): Boolean {
         form.update { it.copy(showErrors = true) }
-        val draft = form.value.draft ?: return false
-        return validateDraft(withStopName(draft), container.configRepository.alertsConfig.value).isEmpty()
+        return validDraft() != null
     }
 
     fun dismissConflict() = form.update { it.copy(conflict = null) }
 
     /** Guarda con dedup `(stopId, lineId)`; con [confirmed] actualiza el aviso que ya existía. */
     fun save(confirmed: Boolean = false) {
-        val draft = form.value.draft?.let(::withStopName) ?: return
+        val draft = validDraft() ?: return
         val alertsCfg = container.configRepository.alertsConfig.value
-        if (validateDraft(draft, alertsCfg).isNotEmpty() || form.value.saving) return
-        form.update { it.copy(saving = true, conflict = null) }
+        if (form.value.saving || form.value.saved) return
+        form.update { it.copy(saving = true, conflict = null, saveFailed = false) }
         viewModelScope.launch {
             try {
                 val db = container.database
                 val dao = db.alerts()
-                val conflict = dao.findByStopAndLine(checkNotNull(draft.stopId), normalizeLine(checkNotNull(draft.lineId)))?.toDomain()
-                when (val plan = planSave(draft, alertId, conflict, confirmed, UUID.randomUUID().toString(), System.currentTimeMillis(), alertsCfg)) {
+                val plan = db.withTransaction {
+                    val conflict = dao.findByStopAndLine(
+                        checkNotNull(draft.stopId),
+                        normalizeLine(checkNotNull(draft.lineId)),
+                    )?.toDomain()
+                    val result = planSave(draft, null, conflict, confirmed, UUID.randomUUID().toString(), System.currentTimeMillis(), alertsCfg)
+                    if (result is SavePlan.Write) {
+                        val entity = result.rule.copy(earliestArrivalAtMs = earliestArrivalAtMs).toEntity()
+                        if (result.insert) dao.insert(entity) else dao.update(entity)
+                    }
+                    result
+                }
+                when (plan) {
                     is SavePlan.NeedsConfirmation ->
                         form.update { it.copy(conflict = ConflictInfo(plan.existing.lineId, plan.existing.stopName)) }
-                    is SavePlan.Write -> {
-                        db.withTransaction {
-                            plan.deleteId?.let { dao.delete(it) }
-                            if (plan.insert) dao.insert(plan.rule.toEntity()) else dao.update(plan.rule.toEntity())
-                        }
-                        form.update { it.copy(saved = true) }
-                    }
+                    is SavePlan.Write -> form.update { it.copy(saved = true) }
                 }
+            } catch (_: SQLiteException) {
+                form.update { it.copy(saveFailed = true) }
             } finally {
                 form.update { it.copy(saving = false) }
             }

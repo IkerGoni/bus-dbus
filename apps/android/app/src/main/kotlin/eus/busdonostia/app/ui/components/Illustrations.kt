@@ -160,45 +160,6 @@ fun EmptyStopsIllustration(
 }
 
 @Composable
-fun EmptyAlertsIllustration(
-    modifier: Modifier = Modifier,
-    size: Dp = DesignTokens.illustrationSize,
-) {
-    val container = MaterialTheme.colorScheme.primaryContainer
-    val primary = MaterialTheme.colorScheme.primary
-    val live = LocalStatusColors.current.live
-    Box(
-        modifier = modifier
-            .size(size)
-            .drawWithCache {
-                val w = this.size.width
-                val h = this.size.height
-                val stroke = w * 0.048f
-                val bellPath = Path().apply {
-                    moveTo(w * 0.30f, h * 0.62f)
-                    lineTo(w * 0.35f, h * 0.38f)
-                    cubicTo(w * 0.37f, h * 0.24f, w * 0.63f, h * 0.24f, w * 0.65f, h * 0.38f)
-                    lineTo(w * 0.70f, h * 0.62f)
-                    close()
-                }
-                onDrawBehind {
-                    drawCircle(color = container, radius = w * 0.44f, center = Offset(w / 2f, h / 2f))
-                    drawPath(bellPath, color = primary)
-                    drawLine(
-                        color = primary,
-                        start = Offset(w * 0.24f, h * 0.62f),
-                        end = Offset(w * 0.76f, h * 0.62f),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round,
-                    )
-                    drawCircle(color = primary, radius = w * 0.055f, center = Offset(w * 0.50f, h * 0.71f))
-                    drawCircle(color = live, radius = w * 0.06f, center = Offset(w * 0.69f, h * 0.27f))
-                }
-            },
-    )
-}
-
-@Composable
 fun NoServiceIllustration(
     modifier: Modifier = Modifier,
     size: Dp = DesignTokens.illustrationSize,

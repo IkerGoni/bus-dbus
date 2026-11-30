@@ -36,6 +36,7 @@ data class CatalogLine(
     val cod: String,
     val destinations: List<String>,
     val stops: List<String>,
+    val colorArgb: Int? = null,
 )
 
 @Serializable

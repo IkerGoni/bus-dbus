@@ -1,39 +1,48 @@
 package eus.busdonostia.app.ui
 
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -54,6 +63,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -76,8 +86,8 @@ import eus.busdonostia.app.ui.alerts.AlertsScreen
 import eus.busdonostia.app.ui.components.AlertBadge
 import eus.busdonostia.app.ui.components.LocalAnimatedVisibilityScope
 import eus.busdonostia.app.ui.components.LocalBottomDockInset
+import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.components.LocalSharedTransitionScope
-import eus.busdonostia.app.ui.components.StatusBarScrim
 import eus.busdonostia.app.ui.components.pressScale
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
 import eus.busdonostia.app.ui.components.rememberMotionSpring
@@ -94,7 +104,6 @@ object DetailRoutes {
     const val STOP = "stop/{stopId}?line={line}&from={from}"
     const val LINE = "line/{lineId}"
     const val ALERT_NEW = "alert/new?stopId={stopId}&lineId={lineId}&destination={destination}"
-    const val ALERT_EDIT = "alert/{id}/edit"
     const val SETTINGS = "settings"
 
     /** Tap en la notificación de un aviso (manifest: scheme `dbus`, host `stop`). */
@@ -106,8 +115,6 @@ object DetailRoutes {
             lineId?.let { "lineId=${Uri.encode(it)}" },
             destination?.let { "destination=${Uri.encode(it)}" },
         ).joinToString("&")
-
-    fun alertEdit(id: String): String = "alert/${Uri.encode(id)}/edit"
 
     fun stop(stopId: String, lineId: String? = null, from: String? = null): String =
         "stop/${Uri.encode(stopId)}" + stopRouteQuery(lineId, from)
@@ -127,7 +134,7 @@ internal fun stopRouteQuery(lineId: String?, from: String?): String {
     return if (params.isEmpty()) "" else "?" + params.joinToString("&")
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun AppShell(navController: NavHostController = rememberNavController()) {
     var currentTab by rememberSaveable { mutableStateOf(Destination.HOME.route) }
@@ -159,26 +166,69 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
     val shell = appViewModel { ShellViewModel(it) }
     val badge by shell.alertBadge.collectAsStateWithLifecycle()
     val motion = rememberEffectiveMotionTokens()
-    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomDockInset = if (showBottomDock) DesignTokens.bottomDockClearance + navBarBottom else 0.dp
+    val reducedMotion = LocalReducedMotion.current
+    val imeVisible = WindowInsets.isImeVisible
+    val snackbar = remember { SnackbarHostState() }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+        snackbarHost = {
+            val aboveAddAlert = if (route == Destination.ALERTS.route) {
+                DesignTokens.floatingDockHeight + DesignTokens.spacingLg
+            } else {
+                0.dp
+            }
+            SnackbarHost(
+                hostState = snackbar,
+                modifier = Modifier.padding(
+                    start = DesignTokens.spacingLg,
+                    end = DesignTokens.spacingLg,
+                    bottom = aboveAddAlert,
+                ),
+            )
+        },
+        bottomBar = {
+            // Omite el slot cuando está oculto para que Scaffold reserve el inset del sistema.
+            if (showBottomDock && !imeVisible) {
+                Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    FloatingNavDock(
+                        currentTab = currentTab,
+                        alertBadge = badge,
+                        onSelect = navigateTo,
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        val layoutDirection = LocalLayoutDirection.current
+        val viewportPadding = PaddingValues(
+            start = innerPadding.calculateStartPadding(layoutDirection),
+            top = innerPadding.calculateTopPadding(),
+            end = innerPadding.calculateEndPadding(layoutDirection),
+        )
         SharedTransitionLayout {
             CompositionLocalProvider(
                 LocalSharedTransitionScope provides this,
-                LocalBottomDockInset provides bottomDockInset,
+                LocalBottomDockInset provides innerPadding.calculateBottomPadding(),
+                LocalAppSnackbarHostState provides snackbar,
             ) {
                 NavHost(
                     navController = navController,
                     startDestination = Destination.HOME.route,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(viewportPadding)
+                        .consumeWindowInsets(viewportPadding)
+                        .background(MaterialTheme.colorScheme.background),
                     enterTransition = {
                         val isTabSwitch = initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
-                        if (isTabSwitch) {
+                        if (reducedMotion) {
+                            EnterTransition.None
+                        } else if (isTabSwitch) {
                             fadeIn(tween(motion.bottomTabFadeInMs))
                         } else {
                             slideInHorizontally(
@@ -189,20 +239,28 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
                     },
                     exitTransition = {
                         val isTabSwitch = initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
-                        if (isTabSwitch) {
-                            fadeOut(tween(motion.bottomTabFadeOutMs))
+                        if (reducedMotion) {
+                            ExitTransition.None
+                        } else if (isTabSwitch) {
+                            ExitTransition.KeepUntilTransitionsFinished
                         } else {
-                            fadeOut(tween(motion.detailFadeOutMs))
+                            scaleOut(tween(motion.detailSlideInMs), targetScale = motion.detailExitScale)
                         }
                     },
                     popEnterTransition = {
-                        fadeIn(tween(motion.detailFadeInMs))
+                        val isTabSwitch = initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
+                        if (isTabSwitch && !reducedMotion) fadeIn(tween(motion.bottomTabFadeInMs)) else EnterTransition.None
                     },
                     popExitTransition = {
-                        slideOutHorizontally(
-                            animationSpec = tween(motion.detailSlideOutMs, easing = FastOutSlowInEasing),
-                            targetOffsetX = { (it * motion.detailSlideFraction).toInt() },
-                        ) + fadeOut(tween(motion.detailFadeOutMs))
+                        val isTabSwitch = initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
+                        when {
+                            reducedMotion -> ExitTransition.None
+                            isTabSwitch -> ExitTransition.KeepUntilTransitionsFinished
+                            else -> slideOutHorizontally(
+                                animationSpec = tween(motion.detailSlideOutMs, easing = FastOutSlowInEasing),
+                                targetOffsetX = { it },
+                            )
+                        }
                     },
                 ) {
                     composable(Destination.HOME.route) {
@@ -224,8 +282,8 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
                         CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
                             AlertsScreen(
                                 onNewAlert = { navController.navigate(DetailRoutes.alertNew()) },
-                                onEditAlert = { navController.navigate(DetailRoutes.alertEdit(it)) },
                                 onChooseStop = { navigateTo(Destination.STOPS) },
+                                onOpenFavoriteStop = { openStop(it, null, null) },
                                 onOpenSettings = openSettings,
                             )
                         }
@@ -242,19 +300,9 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
                     ) { entry ->
                         val args = checkNotNull(entry.arguments)
                         AlertEditScreen(
-                            alertId = null,
                             stopId = args.getString("stopId"),
                             lineId = args.getString("lineId"),
                             destination = args.getString("destination"),
-                            onDone = { navController.popBackStack() },
-                        )
-                    }
-                    composable(DetailRoutes.ALERT_EDIT, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
-                        AlertEditScreen(
-                            alertId = checkNotNull(checkNotNull(entry.arguments).getString("id")),
-                            stopId = null,
-                            lineId = null,
-                            destination = null,
                             onDone = { navController.popBackStack() },
                         )
                     }
@@ -300,26 +348,6 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
             }
         }
 
-        StatusBarScrim(modifier = Modifier.align(Alignment.TopCenter))
-
-        AnimatedVisibility(
-            visible = showBottomDock,
-            enter = slideInVertically(
-                animationSpec = tween(motion.dockVisibilityMs, easing = FastOutSlowInEasing),
-                initialOffsetY = { it },
-            ) + fadeIn(tween(motion.dockVisibilityMs)),
-            exit = slideOutVertically(
-                animationSpec = tween(motion.dockVisibilityMs, easing = FastOutSlowInEasing),
-                targetOffsetY = { it },
-            ) + fadeOut(tween(motion.dockVisibilityMs)),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            FloatingNavDock(
-                currentTab = currentTab,
-                alertBadge = badge,
-                onSelect = navigateTo,
-            )
-        }
     }
 }
 

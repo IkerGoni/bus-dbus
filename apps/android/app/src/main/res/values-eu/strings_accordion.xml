@@ -1,0 +1,10 @@
+<resources>
+    <string name="card_expanded">Zabalik</string>
+    <string name="card_collapsed">Tolestuta</string>
+    <string name="card_collapse">Tolestu</string>
+    <string name="card_expand">Zabaldu</string>
+    <string name="home_open_stop">Ireki geralekua</string>
+    <string name="home_arrivals_retry">Eguneratu gabe · %1$s · Saiatu berriro</string>
+    <string name="alert_active_switch_for">%1$s · %2$s linearen abisu aktiboa, %3$s aldera</string>
+    <string name="alert_waiting_for_bus">Autobusaren zain</string>
+</resources>

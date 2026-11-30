@@ -39,6 +39,8 @@ fun BusDonostiaTheme(
 
     CompositionLocalProvider(
         LocalStatusColors provides if (darkTheme) DarkStatusColors else LightStatusColors,
+        LocalSelectionTokens provides if (darkTheme) SelectionTokens.Dark else SelectionTokens.Light,
+        LocalDarkTheme provides darkTheme,
         // Accesibilidad real: conecta "Quitar animaciones" (ANIMATOR_DURATION_SCALE == 0) con todo el pipeline de motion.
         LocalReducedMotion provides rememberSystemReducedMotion(),
     ) {

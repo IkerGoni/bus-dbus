@@ -6,6 +6,9 @@ import eus.busdonostia.app.AppContainer
 import eus.busdonostia.app.data.db.toggle
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalsView
+import eus.busdonostia.app.domain.Catalog
+import eus.busdonostia.app.domain.Favorite
+import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.arrivalRows
 import eus.busdonostia.app.domain.FavoriteType
 import eus.busdonostia.app.domain.StopFeed
@@ -18,6 +21,7 @@ import eus.busdonostia.app.domain.stopByCode
 import eus.busdonostia.app.domain.stopLineIds
 import eus.busdonostia.app.domain.toPublicLineId
 import eus.busdonostia.app.domain.usableArrivals
+import eus.busdonostia.app.ui.components.recentWalkingMinutesTo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,11 +54,9 @@ data class StopDetailUiState(
     val rows: List<ArrivalRow> = emptyList(),
     val refreshing: Boolean = false,
     val starred: Boolean = false,
-    /** ★ parada+línea de [selectedLine]. */
-    val lineStarred: Boolean = false,
-    /** Líneas guardadas como favorita parada+línea en esta parada (★ de cada llegada). */
-    val starredLines: Set<String> = emptySet(),
-    val lineColors: Map<String, Int> = emptyMap(),
+    val frozenAtMs: Long? = null,
+    val lastUpdatedMs: Long? = null,
+    val walkMinutes: Int? = null,
     /** Atribución ODbL de las coordenadas (se usan en `Cómo llegar`). */
     val coordinatesAttribution: String? = null,
 )
@@ -75,6 +77,7 @@ class StopDetailViewModel(
     private val latest = MutableStateFlow<StopFeed?>(null)
     private val lastValid = MutableStateFlow<StopFeed?>(null)
     private val refreshing = MutableStateFlow(false)
+    private val walkMinutes = MutableStateFlow<Int?>(null)
     private val selectedLine = MutableStateFlow(highlightLine?.let(::normalizeLine))
     private val fetchLock = Mutex()
 
@@ -89,39 +92,69 @@ class StopDetailViewModel(
         feedState,
         timeAndConfig,
         container.favorites,
-        container.lineColors,
-    ) { catalogResult, feed, (nowMs, cfg), favorites, colors ->
-        val catalog = catalogResult?.getOrNull()
-        val stop = catalog?.stopByCode(stopId)
+        walkMinutes,
+    ) { catalogResult, feed, (nowMs, cfg), favorites, walk ->
+        buildState(catalogResult?.getOrNull(), feed, nowMs, cfg.freshness, favorites, walk)
+    }.distinctUntilChanged().stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(),
+        buildState(
+            catalog = container.catalog.value?.getOrNull(),
+            feed = FeedState(null, null, false, selectedLine.value),
+            nowMs = container.ticker.now.value,
+            freshness = container.configRepository.config.value.freshness,
+            favorites = container.favorites.value,
+        ),
+    )
+
+    private fun buildState(
+        catalog: Catalog?,
+        feed: FeedState,
+        nowMs: Long,
+        freshness: FreshnessConfig,
+        favorites: List<Favorite>,
+        walk: Int? = null,
+    ): StopDetailUiState {
+        val stop = container.catalogIndex?.stop(stopId)
         val valid = feed.lastValid
-        val ids = favorites.map { it.id }.toSet()
+        val starredLines = favorites
+            .filter { it.type == FavoriteType.STOP_LINE && it.stopId == stopId }
+            .mapNotNullTo(HashSet()) { it.lineId }
         val lineIds = catalog?.let { stopLineIds(it, stopId, valid?.arrivals.orEmpty()) }.orEmpty()
         // Deep link externo (A5-12): el resalte solo vale si es una línea real de esta parada.
         val selected = sanitizeHighlightLine(
             lineIds,
             feed.selectedLine?.let { line -> catalog?.toPublicLineId(line, stopId) ?: line },
         )
-        val view = stopArrivalsView(feed.latest, valid, nowMs, cfg.freshness)
-        StopDetailUiState(
+        val frozenAtMs = valid?.takeIf { it.status == StopFeedStatus.OK }?.fetchedAtMs
+            ?.takeIf { nowMs - it > freshness.staleMaxSec * 1_000L }
+        val liveView = stopArrivalsView(feed.latest, valid, nowMs, freshness)
+        val view = if (liveView == ArrivalsView.Error && frozenAtMs != null) {
+            // La caché caducada solo se conserva para mostrar horas congeladas en esta pantalla.
+            stopArrivalsView(valid, valid, nowMs, freshness)
+        } else {
+            liveView
+        }
+        val arrivals = arrivalRows(usableArrivals(view), selected, frozenAtMs ?: nowMs)
+        val following = arrivals.drop(1).sortedByDescending { it.arrival.lineId in starredLines }
+        return StopDetailUiState(
             stopId = stopId,
             notFound = catalog != null && stop == null,
             name = stop?.desc ?: valid?.stopName,
             lat = stop?.lat,
             lon = stop?.lon,
-            lineIds = lineIds,
+            lineIds = lineIds.sortedByDescending { it in starredLines },
             selectedLine = selected,
             view = view,
-            rows = arrivalRows(usableArrivals(view), selected, nowMs),
+            rows = arrivals.take(1) + following,
             refreshing = feed.refreshing,
-            starred = favoriteId(FavoriteType.STOP, stopId, null) in ids,
-            lineStarred = selected != null && favoriteId(FavoriteType.STOP_LINE, stopId, selected) in ids,
-            starredLines = favorites
-                .filter { it.type == FavoriteType.STOP_LINE && it.stopId == stopId }
-                .mapNotNullTo(HashSet()) { it.lineId },
-            lineColors = colors,
+            starred = favorites.any { it.id == favoriteId(FavoriteType.STOP, stopId, null) },
+            frozenAtMs = frozenAtMs,
+            lastUpdatedMs = valid?.fetchedAtMs,
+            walkMinutes = walk,
             coordinatesAttribution = catalog?.coordinates?.attribution,
         )
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), StopDetailUiState(stopId))
+    }
 
     init {
         container.appScope.launch {
@@ -139,6 +172,7 @@ class StopDetailViewModel(
             // Parada inexistente en el catálogo (A5-12): no consultar la API ni fingir un error de conexión.
             val catalogResult = container.catalog.value
             if (catalogResult?.isSuccess == true && catalogResult.getOrNull()?.stopByCode(stopId) == null) return
+            walkMinutes.value = container.recentWalkingMinutesTo(stopId)
             fetch(reuseRecent = true)
             delay(container.configRepository.pollingConfig.value.foregroundVisibleSec * 1_000L)
         }
@@ -168,18 +202,9 @@ class StopDetailViewModel(
         selectedLine.value = lineId
     }
 
-    fun toggleStopStar() = toggle(FavoriteType.STOP, null)
-
-    fun toggleLineStar() {
-        state.value.selectedLine?.let(::toggleLineStar)
-    }
-
-    /** ★ de una llegada: favorita parada+línea. */
-    fun toggleLineStar(lineId: String) = toggle(FavoriteType.STOP_LINE, lineId)
-
-    private fun toggle(type: FavoriteType, lineId: String?) {
+    fun toggleStopStar() {
         container.appScope.launch {
-            container.database.favorites().toggle(type, stopId, lineId, System.currentTimeMillis())
+            container.database.favorites().toggle(FavoriteType.STOP, stopId, null, System.currentTimeMillis())
         }
     }
 }

@@ -75,6 +75,8 @@ data class AlertRule(
     val active: Boolean = true,
     val createdAtMs: Long,
     val mode: AlertMode = AlertMode.NOTIFICATION,
+    /** Descarta estimaciones anteriores cuando se eligió saltar una salida inminente. */
+    val earliestArrivalAtMs: Long? = null,
 )
 
 enum class ComputedAlertStatus { INACTIVE, TRIGGERED, ACTIVE }

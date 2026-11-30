@@ -1,9 +1,14 @@
 package eus.busdonostia.app.ui.home
 
+import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.Arrival
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
@@ -13,6 +18,7 @@ import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.stops.StopRow
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,7 +51,6 @@ class HomeArrivalsUiTest {
                 CompositionLocalProvider(LocalReducedMotion provides true) {
                     FavoriteArrivals(
                         card = card,
-                        lineColors = emptyMap(),
                         onRetry = {},
                     )
                 }
@@ -59,4 +64,36 @@ class HomeArrivalsUiTest {
         assertTrue("La segunda fila debe quedar debajo de la primera", second.top >= first.bottom)
         assertTrue("La tercera fila debe quedar debajo de la segunda", third.top >= second.bottom)
     }
+
+    @Test
+    fun campanaEligeElPrimerBusAccionableDelSentido() {
+        val now = 1_700_000_000_000L
+        val arrivals = listOf(2, 4, 8).map {
+            Arrival("28", "32", "Ospitaleak", it, null, ArrivalSource.LIVE, now, null)
+        }
+        val card = FavoriteStopCard(
+            row = StopRow("1281", "Boulevard 15", listOf("28"), starred = true),
+            view = ArrivalsView.Live(arrivals, null, now),
+            arrivals = arrivals,
+            rows = arrivals.mapIndexed { idx, a -> ArrivalRow("k-$idx", a, a.minutesAtFetch) },
+        )
+        val requests = mutableListOf<FavoriteQuickAlert>()
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    FavoriteArrivals(card = card, onRetry = {}, onQuickAlert = { requests += it })
+                }
+            }
+        }
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val bell = context.getString(R.string.a11y_alert_for_arrival, "28", "Ospitaleak")
+        compose.onNodeWithContentDescription(bell).performClick()
+
+        assertEquals("1281", requests.single().stopId)
+        assertEquals(8, requests.single().target.minutes)
+        assertTrue(requests.single().earliestArrivalAtMs != null)
+    }
+
 }

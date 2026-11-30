@@ -1,7 +1,6 @@
 package eus.busdonostia.app.ui.alerts
 
 import android.Manifest
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -9,20 +8,25 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,14 +36,15 @@ import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,7 +57,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -72,21 +78,24 @@ import eus.busdonostia.app.domain.QUICK_MINUTES
 import eus.busdonostia.app.domain.destinationChoices
 import eus.busdonostia.app.engine.CHANNEL_ALARM
 import eus.busdonostia.app.engine.CHANNEL_ARRIVALS
+import eus.busdonostia.app.ui.ScreenChrome
 import eus.busdonostia.app.ui.appViewModel
 import eus.busdonostia.app.ui.components.AccentRailCard
-import eus.busdonostia.app.ui.components.AnimatedMinutesText
 import eus.busdonostia.app.ui.components.BorderedCard
 import eus.busdonostia.app.ui.components.ErrorSignalIllustration
 import eus.busdonostia.app.ui.components.InfoBanner
 import eus.busdonostia.app.ui.components.LineBadge
-import eus.busdonostia.app.ui.components.MotionFilterChip
+import eus.busdonostia.app.ui.components.LocalBottomDockInset
+import eus.busdonostia.app.ui.components.HapticTokens
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SearchPill
 import eus.busdonostia.app.ui.components.SectionLabel
 import eus.busdonostia.app.ui.components.SkeletonList
+import eus.busdonostia.app.ui.components.TabularEtaCounter
+import eus.busdonostia.app.ui.components.TransitSegmentedControl
+import eus.busdonostia.app.ui.components.TransitSelectableChip
 import eus.busdonostia.app.ui.components.lineColor
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
-import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.system.BlockedChannelNotice
 import eus.busdonostia.app.ui.system.blockedChannelNoticeForMode
@@ -99,20 +108,18 @@ import eus.busdonostia.app.ui.theme.CountdownHero
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
 import eus.busdonostia.app.ui.theme.MonoFamily
-import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
 
-/** A06 · Configurar aviso. [alertId] null = nuevo (con parada, línea y destino precargados si llegan). */
+/** A06 · Crear aviso, con parada, línea y destino precargados si llegan. */
 @Composable
 fun AlertEditScreen(
-    alertId: String?,
     stopId: String?,
     lineId: String?,
     destination: String?,
     onDone: () -> Unit,
 ) {
-    val vm = appViewModel(key = "alert:${alertId ?: "new:$stopId:$lineId:$destination"}") {
-        AlertEditViewModel(it, alertId, stopId, lineId, destination)
+    val vm = appViewModel(key = "alert:new:$stopId:$lineId:$destination") {
+        AlertEditViewModel(it, stopId, lineId, destination)
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -123,24 +130,7 @@ fun AlertEditScreen(
     }
     val modeChannelNotice = blockedChannelNoticeForMode(system, state.draft.mode)
     LaunchedEffect(state.saved) { if (state.saved) onDone() }
-    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.save() }
-    val onSave: () -> Unit = {
-        if (vm.validateForSave()) {
-            if (needsNotificationPermission(context)) {
-                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                vm.save()
-            }
-        }
-    }
-
-    PredictiveBackHandler(enabled = state.pickingStop && state.draft.stopId != null) { progress ->
-        try {
-            progress.collect { }
-            vm.closeStopPicker()
-        } catch (_: CancellationException) {
-        }
-    }
+    val onSave = rememberAlertSaveAction(vm)
 
     AlertEditContentView(
         state = state,
@@ -164,6 +154,7 @@ fun AlertEditScreen(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AlertEditContentView(
     state: AlertEditUiState,
@@ -184,25 +175,21 @@ internal fun AlertEditContentView(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize()) {
-        ScreenHeader(
-            title = stringResource(if (state.editing) R.string.alert_edit_title else R.string.alert_new_title),
-            navigation = {
-                IconButton(onClick = onDone) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-                }
-            },
-        )
+        ScreenChrome {
+            ScreenHeader(
+                title = stringResource(R.string.alert_new_title),
+                navigation = {
+                    IconButton(onClick = onDone) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    }
+                },
+            )
+        }
         when {
             state.loading -> SkeletonList(rows = 4)
             state.catalogError -> EmptyState(
                 title = stringResource(R.string.catalog_error_title),
                 body = stringResource(R.string.catalog_error_body),
-                illustration = { ErrorSignalIllustration() },
-            )
-            state.notFound -> EmptyState(
-                title = stringResource(R.string.alert_not_found_title),
-                body = stringResource(R.string.alert_not_found_body),
-                actions = listOf(EmptyAction(stringResource(R.string.back), primary = true, onClick = onDone)),
                 illustration = { ErrorSignalIllustration() },
             )
             else -> {
@@ -211,15 +198,13 @@ internal fun AlertEditContentView(
                         .weight(1f)
                         .imePadding()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = DesignTokens.spacingLg),
+                        .padding(horizontal = DesignTokens.spacingLg)
+                        .padding(bottom = DesignTokens.spacingSm),
                     verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
                 ) {
                     StopAndLine(
                         state = state,
                         onOpenStopPicker = onOpenStopPicker,
-                        onCloseStopPicker = onCloseStopPicker,
-                        onStopQuery = onStopQuery,
-                        onSelectStop = onSelectStop,
                         onSelectLine = onSelectLine,
                         onSelectDestination = onSelectDestination,
                     )
@@ -249,6 +234,7 @@ internal fun AlertEditContentView(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Preview(state)
+                    if (state.saveFailed) AlertSaveFailure()
                     if (state.showErrors && state.errors.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
                             state.errors.forEach { error ->
@@ -264,20 +250,23 @@ internal fun AlertEditContentView(
                             }
                         }
                     }
-                    Spacer(Modifier.size(DesignTokens.spacingSm))
                 }
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Button(
-                            onClick = onSave,
-                            enabled = !state.saving,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingSm)
-                                .heightIn(min = DesignTokens.touchTargetMin),
+                if (!WindowInsets.isImeVisible) {
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(bottom = LocalBottomDockInset.current),
                         ) {
-                            Text(stringResource(R.string.alert_save), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Button(
+                                onClick = onSave,
+                                enabled = state.canSave,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingSm)
+                                    .heightIn(min = DesignTokens.touchTargetMin),
+                            ) {
+                                Text(stringResource(R.string.alert_save))
+                            }
                         }
                     }
                 }
@@ -285,31 +274,57 @@ internal fun AlertEditContentView(
         }
     }
 
-    state.conflict?.let { conflict ->
-        AlertDialog(
-            onDismissRequest = onDismissConflict,
-            title = { Text(stringResource(R.string.alert_conflict_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.alert_conflict_body,
-                        conflict.lineId,
-                        conflict.stopName.ifBlank { stringResource(R.string.stop_unnamed) },
-                    ),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = onConfirmConflict, modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin)) {
-                    Text(stringResource(R.string.alert_conflict_update))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissConflict, modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin)) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        )
+    if (state.pickingStop && !state.loading && !state.catalogError) {
+        StopPickerSheet(state.stopQuery, state.stopResults, onStopQuery, onSelectStop, onCloseStopPicker)
     }
+    state.conflict?.let { AlertConflictDialog(it, onConfirmConflict, onDismissConflict) }
+}
+
+@Composable
+internal fun rememberAlertSaveAction(vm: AlertEditViewModel): () -> Unit {
+    val context = LocalContext.current
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.save() }
+    return {
+        if (vm.validateForSave()) {
+            if (needsNotificationPermission(context)) {
+                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                vm.save()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AlertSaveFailure() {
+    Text(stringResource(R.string.alert_save_failed), color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+internal fun AlertConflictDialog(conflict: ConflictInfo, onConfirmConflict: () -> Unit, onDismissConflict: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismissConflict,
+        title = { Text(stringResource(R.string.alert_conflict_title)) },
+        text = {
+            Text(
+                stringResource(
+                    R.string.alert_conflict_body,
+                    conflict.lineId,
+                    conflict.stopName.ifBlank { stringResource(R.string.stop_unnamed) },
+                ),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirmConflict, modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin)) {
+                Text(stringResource(R.string.alert_conflict_update))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismissConflict, modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin)) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
 }
 
 private fun DraftError.message(): Int = when (this) {
@@ -324,47 +339,13 @@ private fun DraftError.message(): Int = when (this) {
 private fun StopAndLine(
     state: AlertEditUiState,
     onOpenStopPicker: () -> Unit,
-    onCloseStopPicker: () -> Unit,
-    onStopQuery: (String) -> Unit,
-    onSelectStop: (CatalogStop) -> Unit,
     onSelectLine: (String) -> Unit,
     onSelectDestination: (String?) -> Unit,
 ) {
     SectionLabel(stringResource(R.string.alert_step_stop), horizontalPadding = 0.dp)
-    val stopId = state.draft.stopId
-    if (state.pickingStop || stopId == null) {
-        SearchPill(state.stopQuery, onStopQuery, stringResource(R.string.stops_search_hint))
-        Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
-            state.stopResults.forEach { stop ->
-                BorderedCard(onClick = { onSelectStop(stop) }) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = DesignTokens.touchTargetMin)
-                            .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingSm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(stop.desc, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-        if (state.stopQuery.isNotBlank() && state.stopResults.isEmpty()) {
-            Text(
-                stringResource(R.string.stops_no_results_title, state.stopQuery),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (stopId != null) {
-            TextButton(onClick = onCloseStopPicker, modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin)) {
-                Text(stringResource(R.string.cancel))
-            }
-        }
-        return
-    }
-    BorderedCard {
+    BorderedCard(onClick = onOpenStopPicker.takeIf { state.draft.stopId == null }) {
         Row(
-            Modifier.padding(
+            Modifier.heightIn(min = DesignTokens.touchTargetMin).padding(
                 start = DesignTokens.spacingLg,
                 end = DesignTokens.spacingXs,
                 top = DesignTokens.spacingXs,
@@ -372,18 +353,26 @@ private fun StopAndLine(
             ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            state.draft.lineId?.let { line ->
+                LineBadge(line, size = DesignTokens.lineBadgeChipSize, modifier = Modifier.padding(end = DesignTokens.spacingSm))
+            }
             Text(
-                state.stopName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.stop_unnamed),
+                state.stopName?.takeIf { it.isNotBlank() } ?: stringResource(
+                    if (state.draft.stopId == null) R.string.alert_pick_stop else R.string.stop_unnamed,
+                ),
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onOpenStopPicker, modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin)) {
-                Text(stringResource(R.string.alert_change_stop))
+            if (state.draft.stopId != null) {
+                TextButton(onClick = onOpenStopPicker, modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin)) {
+                    Text(stringResource(R.string.alert_change_stop))
+                }
             }
         }
     }
+    if (state.draft.stopId == null) return
     if (state.stopLines.isEmpty()) {
         Text(stringResource(R.string.alert_stop_no_lines), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
@@ -393,10 +382,11 @@ private fun StopAndLine(
         verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
     ) {
         state.stopLines.forEach { line ->
-            MotionFilterChip(
+            TransitSelectableChip(
                 selected = state.draft.lineId == line,
                 onClick = { onSelectLine(line) },
-                label = { LineBadge(line, state.lineColors[line], size = DesignTokens.lineBadgeChipSize) },
+                lineFilter = true,
+                label = { LineBadge(line, size = DesignTokens.lineBadgeChipSize) },
             )
         }
     }
@@ -408,13 +398,13 @@ private fun StopAndLine(
             horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
         ) {
-            MotionFilterChip(
+            TransitSelectableChip(
                 selected = chosen == null,
                 onClick = { onSelectDestination(null) },
                 label = { Text(stringResource(R.string.alert_any_destination), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
             destinationChoices(destinations, chosen).forEach { dest ->
-                MotionFilterChip(
+                TransitSelectableChip(
                     selected = chosen.equals(dest, ignoreCase = true),
                     onClick = { onSelectDestination(dest) },
                     label = { Text(dest, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -424,15 +414,62 @@ private fun StopAndLine(
     }
 }
 
-/**
- * Signature Moment 3 · Tactile Detent Time Dial: readout monumental `42.sp` `tnum`,
- * chips rápidos `MotionFilterChip` y slider con feedback háptico al cruzar cada minuto entero.
- */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StopPickerSheet(
+    query: String,
+    results: List<CatalogStop>,
+    onQueryChange: (String) -> Unit,
+    onSelect: (CatalogStop) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val focusRequester = remember { FocusRequester() }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = DesignTokens.modalScrimAlpha),
+    ) {
+        Column(
+            Modifier
+                .imePadding()
+                .fillMaxHeight(DesignTokens.stopPickerHeightFraction)
+                .padding(horizontal = DesignTokens.spacingLg),
+            verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
+        ) {
+            Text(stringResource(R.string.alert_pick_stop), style = MaterialTheme.typography.titleLarge)
+            SearchPill(query, onQueryChange, stringResource(R.string.stops_search_hint), Modifier.focusRequester(focusRequester))
+            LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
+            if (query.isNotBlank() && results.isEmpty()) {
+                Text(stringResource(R.string.stops_no_results_title, query), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
+                items(results, key = { it.cod }, contentType = { "stop" }) { stop ->
+                    BorderedCard(onClick = { onSelect(stop) }) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = DesignTokens.touchTargetMin)
+                                .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingSm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(stop.desc, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MinutesAhead(minutes: Int, range: IntRange, onChange: (Int) -> Unit) {
     val haptic = LocalHapticFeedback.current
+    val sliderInteraction = remember { MutableInteractionSource() }
+    val dragging by sliderInteraction.collectIsDraggedAsState()
     var lastDetent by remember { mutableIntStateOf(minutes) }
+    LaunchedEffect(minutes, dragging) {
+        if (!dragging) lastDetent = minutes
+    }
 
     SectionLabel(stringResource(R.string.alert_step_minutes), horizontalPadding = 0.dp)
     BorderedCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -440,53 +477,34 @@ private fun MinutesAhead(minutes: Int, range: IntRange, onChange: (Int) -> Unit)
             modifier = Modifier.padding(DesignTokens.spacingLg),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
         ) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
-            ) {
-                AnimatedMinutesText(
-                    minutes = minutes,
-                    formattedText = minutes.toString(),
-                    style = CountdownHero,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = stringResource(R.string.alert_minutes_before_suffix),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.padding(bottom = DesignTokens.spacingXs),
-                )
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
-                verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
-            ) {
-                QUICK_MINUTES.filter { it in range }.forEach { value ->
-                    MotionFilterChip(
-                        selected = minutes == value,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            lastDetent = value
-                            onChange(value)
-                        },
-                        label = { Text(stringResource(R.string.alert_minutes_chip, value), fontFamily = MonoFamily, maxLines = 1) },
-                        modifier = Modifier.widthIn(min = DesignTokens.touchTargetMin),
-                    )
-                }
-            }
+            TabularEtaCounter(
+                minutes = minutes,
+                style = CountdownHero,
+                unitStyle = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                isDragging = dragging,
+                format = { value -> stringResource(R.string.alert_minutes_readout, value) },
+            )
+            AlertAdvancePresets(minutes, range, onChange)
             val sliderLabel = stringResource(R.string.alert_minutes_slider)
             Slider(
                 value = minutes.toFloat(),
                 onValueChange = { raw ->
-                    val rounded = raw.roundToInt().coerceIn(range.first, range.last)
+                    val rounded = raw.roundToInt().coerceIn(range)
                     if (rounded != lastDetent) {
                         lastDetent = rounded
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptic.performHapticFeedback(HapticTokens.MinuteTick)
+                        onChange(rounded)
                     }
-                    onChange(rounded)
                 },
                 valueRange = range.first.toFloat()..range.last.toFloat(),
+                interactionSource = sliderInteraction,
+                // El área de gesto del Slider sigue el alto del pulgar medido.
+                thumb = {
+                    Box(Modifier.heightIn(min = DesignTokens.touchTargetMin), contentAlignment = Alignment.Center) {
+                        SliderDefaults.Thumb(interactionSource = sliderInteraction)
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = DesignTokens.touchTargetMin)
@@ -496,42 +514,66 @@ private fun MinutesAhead(minutes: Int, range: IntRange, onChange: (Int) -> Unit)
     }
 }
 
-/** Paso 3: selector de modo (Notificación o Alarma insistente) con firma estable para `AlertModeUiTest`. */
+@Composable
+internal fun AlertAdvancePresets(
+    minutes: Int,
+    range: IntRange,
+    onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
+    ) {
+        QUICK_MINUTES.forEach { value ->
+            TransitSelectableChip(
+                selected = isAdvancePresetSelected(minutes, value),
+                enabled = value in range,
+                onClick = {
+                    if (minutes != value) haptic.performHapticFeedback(HapticTokens.MinuteTick)
+                    onChange(value)
+                },
+                label = { Text(stringResource(R.string.alert_minutes_chip, value), fontFamily = MonoFamily, maxLines = 1) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AlertModeControl(
+    mode: AlertMode,
+    onChange: (AlertMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val modes = AlertMode.entries
+    TransitSegmentedControl(
+        labels = listOf(
+            stringResource(R.string.alert_mode_notification),
+            stringResource(R.string.alert_mode_alarm),
+        ),
+        selectedIndex = modes.indexOf(mode),
+        onSelected = { index ->
+            val selected = modes[index]
+            if (mode != selected) haptic.performHapticFeedback(HapticTokens.MinuteTick)
+            onChange(selected)
+        },
+        modifier = modifier,
+    )
+}
+
+/** Selector de modo y contexto de la notificación o alarma. */
 @Composable
 internal fun AlertModeSelector(
     mode: AlertMode,
     alarmTimeoutSec: Int,
     onChange: (AlertMode) -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
     val motion = rememberEffectiveMotionTokens()
     SectionLabel(stringResource(R.string.alert_step_mode), horizontalPadding = 0.dp)
-    val modes = listOf(
-        Triple(AlertMode.NOTIFICATION, R.string.alert_mode_notification, Icons.Outlined.Notifications),
-        Triple(AlertMode.ALARM, R.string.alert_mode_alarm, Icons.Outlined.Alarm),
-    )
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        modes.forEachIndexed { index, (m, labelRes, icon) ->
-            SegmentedButton(
-                selected = mode == m,
-                onClick = {
-                    if (mode != m) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onChange(m)
-                },
-                shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-                icon = {
-                    Icon(
-                        icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(DesignTokens.iconSmall),
-                    )
-                },
-                modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin),
-            ) {
-                Text(stringResource(labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
+    AlertModeControl(mode, onChange)
     AnimatedContent(
         targetState = mode,
         transitionSpec = {
@@ -562,7 +604,7 @@ internal fun Preview(state: AlertEditUiState) {
     if (draft.stopId == null) return
     val colors = LocalStatusColors.current
     val isAlarm = draft.mode == AlertMode.ALARM
-    val accent = if (isAlarm) colors.alarm else lineColor(state.lineColors[line])
+    val accent = if (isAlarm) colors.alarm else lineColor(line)
 
     SectionLabel(stringResource(R.string.alert_preview), horizontalPadding = 0.dp)
     AccentRailCard(accentColor = accent) {

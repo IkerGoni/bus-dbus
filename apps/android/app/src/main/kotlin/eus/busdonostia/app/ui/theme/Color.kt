@@ -21,7 +21,6 @@ data class StatusColors(
     val onAlarmContainer: Color,
     val favorite: Color,
     val border: Color,
-    val lineFallback: Color,
 )
 
 val LightStatusColors = StatusColors(
@@ -38,7 +37,6 @@ val LightStatusColors = StatusColors(
     onAlarmContainer = Color(0xFF991B1B),
     favorite = Color(0xFFD97706),
     border = Color(0xFFE2E8F0),
-    lineFallback = Color(0xFF334155),
 )
 
 val DarkStatusColors = StatusColors(
@@ -55,7 +53,6 @@ val DarkStatusColors = StatusColors(
     onAlarmContainer = Color(0xFFFECACA),
     favorite = Color(0xFFFBBF24),
     border = Color(0xFF263449),
-    lineFallback = Color(0xFF334155),
 )
 
 val LightScheme: ColorScheme = lightColorScheme(
@@ -86,7 +83,7 @@ val LightScheme: ColorScheme = lightColorScheme(
 )
 
 val DarkScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFF6EB2FF),
+    primary = hctColor(255.0, 50.0, 77.0),
     inversePrimary = Color(0xFF0052A8),
     onPrimary = Color(0xFF042347),
     primaryContainer = Color(0xFF17345A),
@@ -95,12 +92,12 @@ val DarkScheme: ColorScheme = darkColorScheme(
     onSecondary = Color(0xFF082F49),
     secondaryContainer = Color(0xFF17345A),
     onSecondaryContainer = Color(0xFFDBEAFE),
-    background = Color(0xFF070B12),
+    background = Color(0xFF05080E),
     onBackground = Color(0xFFF1F5F9),
     surface = Color(0xFF151F30),
     onSurface = Color(0xFFF1F5F9),
     surfaceVariant = Color(0xFF1D2A40),
-    onSurfaceVariant = Color(0xFF9DB0C9),
+    onSurfaceVariant = hctColor(245.0, 12.0, 78.0),
     surfaceContainerLowest = Color(0xFF0B111C),
     surfaceContainerLow = Color(0xFF101827),
     surfaceContainer = Color(0xFF151F30),

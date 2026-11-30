@@ -129,8 +129,26 @@ class AlertListTest {
         )
         assertEquals(listOf("340", "340", "1"), cards.map { it.row.stopId })
         assertEquals(listOf(4, 9, 14), cards[0].arrivals.map { it.minutesAtFetch }) // solo la línea 5, máx. 3
-        assertEquals(listOf(2, 4, 9), cards[1].arrivals.map { it.minutesAtFetch }) // toda la parada, máx. 3
+        assertEquals(listOf(2, 4, 9, 14), cards[1].arrivals.map { it.minutesAtFetch }) // toda la parada, máx. 3 por línea
         assertTrue(cards[2].view == ArrivalsView.Loading && cards[2].arrivals.isEmpty()) // aún sin consultar
+    }
+
+    @Test
+    fun favoritaMantieneHorasCongeladasSiFallaLaRedTrasCaducarElDato() {
+        val feeds = LiveFeeds()
+        val lastValid = listOf(arrival("5", 9))
+        feeds.record("340", StopFeed(StopFeedStatus.OK, lastValid, null, now))
+        feeds.record("340", StopFeed(StopFeedStatus.API_ERROR, emptyList(), null, now + 120_000))
+
+        val card = favoriteCards(
+            TestData.catalog,
+            listOf(Favorite(FavoriteType.STOP, "340", null, 0)),
+            feeds.feeds.value,
+            now + 120_000,
+        ).single()
+
+        assertEquals(now, card.frozenAtMs)
+        assertEquals(9, card.rows.single().minutes)
     }
 
     @Test

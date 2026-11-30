@@ -11,7 +11,6 @@ import eus.busdonostia.app.domain.AlertsConfig
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.alertItem
 import eus.busdonostia.app.domain.usableArrivals
-import eus.busdonostia.app.domain.withActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -54,22 +53,6 @@ suspend fun AppContainer.pollStops(stops: Flow<Set<String>>) {
             delay(configRepository.pollingConfig.value.foregroundVisibleSec * 1_000L)
         }
     }
-}
-
-/*
- * Mutaciones reales de avisos (guardrails §3). Van en `appScope` para que no se
- * cancelen al salir de la pantalla. Las que admiten «Deshacer» restauran la regla anterior.
- */
-
-fun AppContainer.updateAlert(rule: AlertRule) {
-    appScope.launch { database.alerts().update(rule.toEntity()) }
-}
-
-fun AppContainer.setAlertActive(rule: AlertRule, active: Boolean) =
-    updateAlert(rule.withActive(active, System.currentTimeMillis()))
-
-fun AppContainer.deleteAlert(rule: AlertRule) {
-    appScope.launch { database.alerts().delete(rule.id) }
 }
 
 /** Deshacer un borrado: vuelve a insertar la misma regla, salvo que ya exista otra para (parada, línea). */

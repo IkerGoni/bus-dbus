@@ -49,7 +49,6 @@
     <string name="stops_section_nearby">Cerca de ti</string>
     <string name="stops_section_results">Resultados</string>
     <string name="stops_by_distance">Por distancia</string>
-    <string name="stops_distance_walk">%1$s · %2$d min</string>
     <string name="stops_walk_estimate_note">Distancia en línea recta. Los minutos a pie son una estimación a %1$d m/min.</string>
     <string name="stops_location_title">Ver las paradas más cercanas</string>
     <string name="stops_location_body">Usamos tu ubicación solo en el móvil para ordenar las paradas por distancia. No se guarda ni se envía.</string>
@@ -70,8 +69,6 @@
     <string name="stop_next_bus">Próximo autobús</string>
     <string name="stop_next_arrivals">Próximas llegadas</string>
     <string name="stop_following_arrivals">Siguientes salidas</string>
-    <string name="stop_line_star">Guardar la línea %1$s en esta parada</string>
-    <string name="stop_line_starred">Línea %1$s guardada en esta parada</string>
     <string name="stop_notice">Aviso de Dbus: %1$s</string>
     <string name="stop_empty_title">No hay llegadas próximas</string>
     <string name="stop_line_empty">No hay llegadas próximas de la línea %1$s</string>
@@ -79,7 +76,6 @@
     <string name="stop_no_service_body">Dbus indica que ahora no pasa ningún autobús por esta parada.</string>
     <string name="stop_stale">No se pudo actualizar. Datos de las %1$s.</string>
     <string name="stop_error_title">Error al consultar Dbus</string>
-    <string name="stop_error_body">Comprueba tu conexión e inténtalo de nuevo.</string>
 
     <!-- A03 · Líneas y A03b · Itinerario -->
     <string name="lines_title">Líneas</string>
@@ -120,7 +116,6 @@
     <string name="home_search_empty_body">Prueba con una parada, una calle, un número de línea o un destino.</string>
     <string name="home_next_alert">Tu próximo aviso</string>
     <string name="home_favorites">Paradas favoritas</string>
-    <string name="home_next_source">%1$s · %2$s</string>
     <string name="home_next_no_arrivals">Sin llegadas próximas · %1$s</string>
 
     <!-- A04 · Mis avisos -->
@@ -131,32 +126,22 @@
     <string name="alerts_section_paused">Pausados</string>
     <string name="alerts_new">Nuevo aviso</string>
     <string name="alert_deleted">Aviso eliminado</string>
-    <string name="alert_paused">Aviso pausado</string>
-    <string name="alert_pause">Pausar</string>
-    <string name="alert_edit">Editar aviso</string>
     <string name="alert_delete">Eliminar aviso</string>
-    <string name="alert_active_switch">Aviso activo</string>
     <string name="alert_subtitle">%1$s · Aviso %2$d\'</string>
     <string name="alert_ahead_short">Aviso %1$d\'</string>
     <string name="alert_feed_error">No se pudo consultar Dbus</string>
     <string name="alert_feed_no_service">Sin servicio en este momento</string>
     <string name="alert_any_destination">Cualquier destino</string>
-    <string name="alert_status_triggered">Llegando</string>
-    <string name="alert_status_active">Activa</string>
     <string name="alert_status_expired">Caducada</string>
-    <string name="alert_status_paused">Pausada</string>
 
     <!-- A06 · Configurar aviso -->
     <string name="alert_new_title">Nuevo aviso</string>
-    <string name="alert_edit_title">Editar aviso</string>
-    <string name="alert_not_found_title">Este aviso ya no existe</string>
-    <string name="alert_not_found_body">Puede que lo hayas eliminado. Vuelve a Mis avisos.</string>
     <string name="alert_step_stop">Parada y línea</string>
     <string name="alert_change_stop">Cambiar</string>
     <string name="alert_stop_no_lines">Esta parada no tiene líneas en el catálogo.</string>
     <string name="alert_destination_label">Destino</string>
     <string name="alert_step_minutes">Antelación</string>
-    <string name="alert_minutes_before_suffix">min antes</string>
+    <string name="alert_minutes_readout">%1$d min antes</string>
     <string name="alert_minutes_chip">%1$d\'</string>
     <string name="alert_minutes_slider">Minutos de antelación</string>
     <string name="alert_step_mode">Cómo avisarte</string>

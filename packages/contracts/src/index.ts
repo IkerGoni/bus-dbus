@@ -65,6 +65,7 @@ export const CatalogLineSchema = z.object({
   cod: z.string().min(1),
   destinations: z.array(z.string()),
   stops: z.array(z.string()),
+  colorArgb: z.number().int().min(-2147483648).max(2147483647).optional(),
 });
 export type CatalogLine = z.infer<typeof CatalogLineSchema>;
 

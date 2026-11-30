@@ -1,0 +1,10 @@
+<resources>
+    <string name="card_expanded">Expanded</string>
+    <string name="card_collapsed">Collapsed</string>
+    <string name="card_collapse">Collapse</string>
+    <string name="card_expand">Expand</string>
+    <string name="home_open_stop">Open stop</string>
+    <string name="home_arrivals_retry">Not updated · %1$s · Retry</string>
+    <string name="alert_active_switch_for">%1$s · Active alert for line %2$s towards %3$s</string>
+    <string name="alert_waiting_for_bus">Waiting for a bus</string>
+</resources>
