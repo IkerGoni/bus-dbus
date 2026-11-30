@@ -159,10 +159,11 @@ fun AlertSummaryCard(
     val busStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
     val measurer = rememberTextMeasurer()
     val wordWidth = remember(measurer, title, titleStyle, bus, busStyle) {
-        fun longestWord(text: String, style: TextStyle): Int = text.split(TitleSeparators).maxOf { word ->
-            measurer.measure(word, style = style, softWrap = false).size.width
-        }
-        maxOf(longestWord(title, titleStyle), bus?.let { longestWord(it, busStyle) } ?: 0)
+        fun widestUnit(text: String, style: TextStyle): Int =
+            text.withTitleBreaks().split(TitleBreaks).maxOf { unit ->
+                measurer.measure(unit, style = style, softWrap = false).size.width
+            }
+        maxOf(widestUnit(title, titleStyle), bus?.let { widestUnit(it, busStyle) } ?: 0)
     }
 
     BorderedCard(
@@ -276,7 +277,11 @@ fun AlertSummaryCard(
     }
 }
 
-private val TitleSeparators = Regex("[\\s–/-]+")
+private val TitlePunctuation = Regex("[–—/-]")
+private val TitleBreaks = Regex("[\\s\u200B]+")
+
+/** La unidad que medimos y pintamos conserva el separador final, p. ej. «Intxaurrondo-». */
+private fun String.withTitleBreaks(): String = replace(TitlePunctuation) { it.value + "\u200B" }
 
 /** Mide los controles reales antes de asignar ancho al texto, sin estado entre medidas. */
 @Composable
@@ -347,9 +352,7 @@ private fun AlertCardTitle(
     color: Color,
     tag: String = "alert-card-title",
 ) {
-    val visualText = remember(text) {
-        text.replace("-", "-\u200B").replace("–", "–\u200B").replace("/", "/\u200B")
-    }
+    val visualText = remember(text) { text.withTitleBreaks() }
     Text(
         text = visualText,
         style = style,

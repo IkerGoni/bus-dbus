@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -23,7 +22,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -39,6 +37,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -420,6 +419,7 @@ class AlertEditorSheetUiTest {
         val width: Int,
         val home: Boolean = false,
         val eta: Boolean = false,
+        val notMonitored: Boolean = false,
     ) {
         val inContractMatrix get() = width in listOf(320, 360) && fontScale in listOf(1f, 1.3f)
     }
@@ -437,7 +437,6 @@ class AlertEditorSheetUiTest {
     private fun CatalogCards(
         case: CardScenario,
         destinations: List<String>,
-        onMeasurer: (TextMeasurer) -> Unit = {},
     ) {
         val resources = remember(case) { localizedContext(case) }
         val density = LocalDensity.current.density
@@ -447,8 +446,6 @@ class AlertEditorSheetUiTest {
             LocalDensity provides Density(density, case.fontScale),
         ) {
             BusDonostiaTheme {
-                val measurer = rememberTextMeasurer()
-                SideEffect { onMeasurer(measurer) }
                 Box(Modifier.requiredWidth(case.width.dp).padding(horizontal = DesignTokens.spacingLg)) {
                     // Cada tarjeta recibe las mismas restricciones que en la lista de producción.
                     for (destination in destinations) {
@@ -465,6 +462,7 @@ class AlertEditorSheetUiTest {
                             badgeModifier = Modifier.testTag("catalog-badge"),
                             onOpenStop = if (case.home) ({}) else null,
                             highlightNextAlert = case.home,
+                            notMonitored = case.notMonitored,
                             triggerPreview = if (case.eta) AlertTriggerPreview.Scheduled(cardTime, 7, 12)
                             else AlertTriggerPreview.NoEta,
                         )
@@ -500,6 +498,116 @@ class AlertEditorSheetUiTest {
         assertTrue(badge.right <= title.left && title.right <= toggle.left)
     }
 
+    private fun assertTitleBreaks(case: CardScenario, result: TextLayoutResult) {
+        val input = result.layoutInput
+        val text = input.text.text
+        fun attachedSeparator(c: Char) = c in "-–—/"
+        fun boundary(c: Char) = c.isWhitespace() || c == '\u200B' || attachedSeparator(c)
+        for (line in 1 until result.lineCount) {
+            val start = result.getLineStart(line)
+            val previous = text[start - 1]
+            val next = text[start]
+            val message = "$case: ${text.take(start)} | ${text.drop(start)}"
+            assertTrue("Separador separado de su palabra: $message", !attachedSeparator(next) || boundary(previous))
+            if (boundary(previous) || next.isWhitespace() || next == '\u200B') continue
+            // Fuera de la matriz se permite partir solo una palabra mayor que toda la tarjeta.
+            val word = text.take(start).takeLastWhile { !boundary(it) } +
+                text.drop(start).takeWhile { !boundary(it) }
+            val measurer = TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection)
+            val wordWidth = measurer.measure(word, style = input.style, softWrap = false).size.width
+            val cardWidth = with(input.density) { (case.width.dp - DesignTokens.spacingLg * 4).roundToPx() }
+            assertTrue("Corte dentro de palabra: $message", !case.inContractMatrix && wordWidth > cardWidth)
+        }
+    }
+
+    private fun checkDestination(case: CardScenario, destination: String, expectFullWidth: Boolean) {
+        val title = compose.onNodeWithTag("alert-card-title", true)
+        val local = localizedContext(case)
+        val resume = compose.onNodeWithText(local.getString(R.string.alert_resume), useUnmergedTree = true)
+        if (case.notMonitored) resume.assertExists() else resume.assertDoesNotExist()
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            it(layouts)
+            assertTitleBreaks(case, layouts.single())
+        }
+        val node = title.fetchSemanticsNode()
+        val badge = compose.onNodeWithTag("catalog-badge", true).fetchSemanticsNode()
+        assertEquals("$case: $destination", expectFullWidth, node.boundsInRoot.left == badge.boundsInRoot.left)
+    }
+
+    private fun checkAmaraConReanudar(eta: Boolean) {
+        val destination = "Amara-Intxaurrondo-Altza"
+        val case = CardScenario("es", 1f, 320, eta = eta, notMonitored = true)
+        compose.setContent { CatalogCards(case, listOf(destination)) }
+        checkDestination(case, destination, expectFullWidth = true)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun amaraIntxaurrondoAltzaConReanudarSinLlegadaConservaElGuion() = checkAmaraConReanudar(eta = false)
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun amaraIntxaurrondoAltzaConReanudarConLlegadaConservaElGuion() = checkAmaraConReanudar(eta = true)
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun trintxerpeAzkueneConResumeConservaElGuionEnIngles() {
+        val destination = "Trintxerpe-Azkuene"
+        val case = CardScenario("en", 1.3f, 320, notMonitored = true)
+        compose.setContent { CatalogCards(case, listOf(destination)) }
+        checkDestination(case, destination, expectFullWidth = true)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun grosConGuionEntreEspaciosConservaSuColumnaConReanudar() {
+        val destination = "Gros - Intxaurrondo"
+        val case = CardScenario("es", 1f, 320, notMonitored = true)
+        compose.setContent { CatalogCards(case, listOf(destination)) }
+        checkDestination(case, destination, expectFullWidth = false)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun destinosConGuionSinReanudarConservanSuColumna() {
+        val cases = listOf(
+            CardScenario("es", 1f, 320) to "Amara-Intxaurrondo-Altza",
+            CardScenario("es", 1f, 320) to "Gros - Intxaurrondo",
+            CardScenario("en", 1.3f, 320) to "Trintxerpe-Azkuene",
+        )
+        val selected = mutableStateOf(cases.first())
+        compose.setContent { CatalogCards(selected.value.first, listOf(selected.value.second)) }
+        for ((case, destination) in cases) {
+            compose.runOnIdle { selected.value = case to destination }
+            checkDestination(case, destination, expectFullWidth = false)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun textoYDescripcionAccesiblesConservanElDestinoConYSinReanudar() {
+        val destination = "Amara-Intxaurrondo-Altza"
+        val case = mutableStateOf(CardScenario("es", 1f, 320))
+        compose.setContent { CatalogCards(case.value, listOf(destination)) }
+        for (interrupted in listOf(false, true)) {
+            compose.runOnIdle { case.value = case.value.copy(notMonitored = interrupted) }
+            val title = compose.onNodeWithTag("alert-card-title", true).fetchSemanticsNode()
+            val toggle = compose.onNodeWithTag("alert-card-switch", true).fetchSemanticsNode()
+            assertEquals(destination, title.config[SemanticsProperties.Text].single().text)
+            assertEquals(
+                localizedContext(case.value).getString(R.string.alert_active_switch_for, "Boulevard 9", "28", destination),
+                toggle.config[SemanticsProperties.ContentDescription].single(),
+            )
+        }
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun tarjetasDeInicioYMisAvisosMantienenPalabrasEnteras() {
@@ -512,26 +620,29 @@ class AlertEditorSheetUiTest {
                 }
             }
         }
+        val interrupted = scenarios.filter { it.inContractMatrix && !it.home }.map { it.copy(notMonitored = true) }
         val scenario = mutableStateOf(scenarios.first())
-        lateinit var measurer: TextMeasurer
         val destinations = TestData.catalog.itineraries.map { it.destination }.distinct()
         assertTrue(destinations.isNotEmpty())
-        compose.setContent { CatalogCards(scenario.value, destinations) { measurer = it } }
+        compose.setContent { CatalogCards(scenario.value, destinations) }
 
         val fullWidthDestinations = mutableSetOf<String>()
         var contractLayouts = 0
         var measuredLayouts = 0
-        for (case in scenarios) {
+        var interruptedLayouts = 0
+        for (case in interrupted + scenarios) {
             compose.runOnIdle { scenario.value = case }
             val tags = if (case.home && case.eta) listOf("alert-card-title", "alert-card-bus")
             else listOf("alert-card-title")
             val switches = compose.onAllNodesWithTag("alert-card-switch", useUnmergedTree = true).fetchSemanticsNodes()
             val etas = compose.onAllNodesWithTag("alert-card-eta", useUnmergedTree = true).fetchSemanticsNodes()
             assertEquals(destinations.size, switches.size)
-            assertEquals(if (!case.home && case.eta) destinations.size else 0, etas.size)
+            assertEquals(if (!case.home && case.eta && !case.notMonitored) destinations.size else 0, etas.size)
             val badges = compose.onAllNodesWithTag("catalog-badge", true).fetchSemanticsNodes()
             assertEquals(destinations.size, badges.size)
             val local = localizedContext(case)
+            val resumeButtons = compose.onAllNodesWithText(local.getString(R.string.alert_resume), useUnmergedTree = true)
+            assertEquals(if (case.notMonitored) destinations.size else 0, resumeButtons.fetchSemanticsNodes().size)
             for (tag in tags) {
                 val nodes = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
                 assertEquals(destinations.size, nodes.size)
@@ -571,6 +682,7 @@ class AlertEditorSheetUiTest {
                 val expectedFontSize = if (tag == "alert-card-bus") 12 else 16
                 for ((result, destination) in layouts.zip(destinations)) {
                     measuredLayouts++
+                    if (case.notMonitored) interruptedLayouts++
                     if (case.inContractMatrix) contractLayouts++
                     val text = result.layoutInput.text.text
                     assertEquals("$case: $text", expectedFontSize.toFloat(), result.layoutInput.style.fontSize.value)
@@ -590,21 +702,7 @@ class AlertEditorSheetUiTest {
                             "párrafo=${result.multiParagraph.width}×${result.multiParagraph.height}",
                         !result.hasVisualOverflow,
                     )
-                    fun separator(char: Char) = char.isWhitespace() || char in "-–/\u200B"
-                    for (line in 0 until result.lineCount - 1) {
-                        val end = result.getLineEnd(line)
-                        if (separator(text[end - 1]) || separator(text[end])) continue
-                        val word = text.take(end).takeLastWhile { !separator(it) } +
-                            text.drop(end).takeWhile { !separator(it) }
-                        val wordWidth = measurer.measure(word, style = result.layoutInput.style, softWrap = false).size.width
-                        val cardContentWidth = with(result.layoutInput.density) {
-                            (case.width.dp - DesignTokens.spacingLg * 4).roundToPx()
-                        }
-                        assertTrue(
-                            "$case: palabra $word ($wordWidth px, ancho completo $cardContentWidth px), corte en ${text.take(end)} | ${text.drop(end)}",
-                            !case.inContractMatrix && wordWidth > cardContentWidth,
-                        )
-                    }
+                    assertTitleBreaks(case, result)
                     val lastLine = result.lineCount - 1
                     assertEquals("$case: texto truncado: $text", text.length, result.getLineEnd(lastLine))
                     assertTrue("$case: elipsis en $text", (0..lastLine).none(result::isLineEllipsized))
@@ -613,7 +711,7 @@ class AlertEditorSheetUiTest {
         }
         println(
             "${destinations.size} destinos, $measuredLayouts layouts, $contractLayouts en la matriz del contrato, " +
-                "${fullWidthDestinations.size} destinos en fila completa en esa matriz",
+                "${fullWidthDestinations.size} destinos en fila completa en esa matriz, $interruptedLayouts layouts con Reanudar",
         )
     }
 
