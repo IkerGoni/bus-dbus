@@ -56,18 +56,28 @@ class ArrivalDisplayFormatterTest {
         val defaultGeo = GeoConfig()
         assertEquals(4, ArrivalDisplayFormatter.walkingDistance(350, 4, defaultGeo)?.minutes)
         assertEquals(20, ArrivalDisplayFormatter.walkingDistance(1_200, 20, defaultGeo)?.minutes)
-        assertNull(ArrivalDisplayFormatter.walkingDistance(1_201, 20, defaultGeo)?.minutes)
         assertEquals(20, ArrivalDisplayFormatter.walkingMinutes(1_200, defaultGeo))
-        assertNull(ArrivalDisplayFormatter.walkingMinutes(1_201, defaultGeo))
+        // Límite exacto de 2 km y justo por encima (2000/2001 m).
+        assertEquals(33, ArrivalDisplayFormatter.walkingDistance(2_000, 33, defaultGeo)?.minutes)
+        assertEquals(33, ArrivalDisplayFormatter.walkingMinutes(2_000, defaultGeo))
+        assertEquals(2_001L, ArrivalDisplayFormatter.walkingDistance(2_001, 33, defaultGeo)?.meters)
+        assertNull(ArrivalDisplayFormatter.walkingDistance(2_001, 33, defaultGeo)?.minutes)
+        assertNull(ArrivalDisplayFormatter.walkingMinutes(2_001, defaultGeo))
+        // Límite exacto de 5 km y por encima (5000/5001 m): la distancia siempre se muestra.
         assertEquals(5_000L, ArrivalDisplayFormatter.walkingDistance(5_000, 60, defaultGeo)?.meters)
-        assertNull(ArrivalDisplayFormatter.walkingDistance(5_001, 61, defaultGeo))
+        assertNull(ArrivalDisplayFormatter.walkingDistance(5_000, 60, defaultGeo)?.minutes)
+        assertEquals(5_001L, ArrivalDisplayFormatter.walkingDistance(5_001, 61, defaultGeo)?.meters)
+        assertNull(ArrivalDisplayFormatter.walkingDistance(5_001, 61, defaultGeo)?.minutes)
+        assertEquals(15_000L, ArrivalDisplayFormatter.walkingDistance(15_000, null, defaultGeo)?.meters)
+        assertNull(ArrivalDisplayFormatter.walkingDistance(-1, 1, defaultGeo))
 
-        val customGeo = GeoConfig(walkMinutesDisplayMaxMeters = 1_500, outOfNetworkMeters = 3_000)
+        val customGeo = GeoConfig(maxWalkMeters = 1_500, outOfNetworkMeters = 3_000, maxWalkMinutes = 25)
         assertEquals(25, ArrivalDisplayFormatter.walkingMinutes(1_500, customGeo))
         assertNull(ArrivalDisplayFormatter.walkingMinutes(1_501, customGeo))
-        assertNull(ArrivalDisplayFormatter.walkingDistance(1_500, 31, customGeo)?.minutes)
+        assertEquals(25, ArrivalDisplayFormatter.walkingDistance(1_500, 25, customGeo)?.minutes)
+        assertNull(ArrivalDisplayFormatter.walkingDistance(1_500, 26, customGeo)?.minutes)
         assertEquals(3_000L, ArrivalDisplayFormatter.walkingDistance(3_000, 40, customGeo)?.meters)
-        assertNull(ArrivalDisplayFormatter.walkingDistance(3_001, 41, customGeo))
+        assertEquals(3_001L, ArrivalDisplayFormatter.walkingDistance(3_001, 41, customGeo)?.meters)
     }
 
     @Test

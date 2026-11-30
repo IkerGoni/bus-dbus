@@ -79,15 +79,13 @@ class SearchTest {
         val defaultGeo = GeoConfig()
         assertEquals(1, walkMinutesOrNull(0, defaultGeo))
         assertEquals(3, walkMinutesOrNull(140, defaultGeo))
-        // Borde exacto de maxWalkMinutes (30 min con 4.8 km/h y factor 1.3): 1846 * 1.3 / 80 = 29.9975 -> 30.
-        assertEquals(30, walkMinutesOrNull(1_846, defaultGeo))
-        // Supera maxWalkMinutes (31 > 30) aunque metros <= maxWalkMeters.
-        assertNull(walkMinutesOrNull(1_847, defaultGeo))
-        assertNull(walkMinutesOrNull(2_000, defaultGeo))
-        // Borde exacto de maxWalkMeters cuando maxWalkMinutes no recorta antes.
-        val wideTimeGeo = GeoConfig(maxWalkMeters = 2_000, maxWalkMinutes = 40)
-        assertEquals(33, walkMinutesOrNull(2_000, wideTimeGeo))
-        assertNull(walkMinutesOrNull(2_001, wideTimeGeo))
+        // Límite exacto de 2 km (2000 * 1.3 / 80 = 32.5 -> 33 min) y justo por encima (2001 m).
+        assertEquals(33, walkMinutesOrNull(2_000, defaultGeo))
+        assertNull(walkMinutesOrNull(2_001, defaultGeo))
+        // Un tope explícito más bajo en maxWalkMinutes sigue recortando si se inyecta.
+        val tightTimeGeo = GeoConfig(maxWalkMeters = 2_000, maxWalkMinutes = 30)
+        assertEquals(30, walkMinutesOrNull(1_846, tightTimeGeo))
+        assertNull(walkMinutesOrNull(1_847, tightTimeGeo))
         // Distancia negativa → null.
         assertNull(walkMinutesOrNull(-1, defaultGeo))
     }

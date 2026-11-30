@@ -73,15 +73,15 @@ object ArrivalDisplayFormatter {
         walkMinutes: Int?,
         geoConfig: GeoConfig = GeoConfig(),
     ): WalkingDistance? = when {
-        meters > geoConfig.outOfNetworkMeters -> null
-        meters > minOf(geoConfig.walkMinutesDisplayMaxMeters, geoConfig.maxWalkMeters) -> WalkingDistance(meters, null)
+        meters < 0L -> null
+        meters > geoConfig.maxWalkMeters.toLong() -> WalkingDistance(meters, null)
         else -> WalkingDistance(meters, walkMinutes?.takeIf { it <= geoConfig.maxWalkMinutes })
     }
 
     fun walkingMinutes(
         meters: Long,
         geoConfig: GeoConfig = GeoConfig(),
-    ): Int? = walkMinutesOrNull(meters, geoConfig).takeIf { meters <= geoConfig.walkMinutesDisplayMaxMeters }
+    ): Int? = walkMinutesOrNull(meters, geoConfig)
 
     fun alertTarget(
         first: ArrivalRow,

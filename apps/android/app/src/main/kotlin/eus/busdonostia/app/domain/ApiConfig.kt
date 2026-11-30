@@ -83,14 +83,12 @@ data class GeoConfig(
     val walkingSpeedKmh: Double = 4.8,
     /** Factor de recorrido urbano sobre distancia en línea recta. */
     val routeFactor: Double = 1.3,
-    /** Distancia máxima en metros para calcular una estimación a pie. */
+    /** Distancia máxima en metros para calcular y mostrar minutos a pie estimados. */
     val maxWalkMeters: Int = 2_000,
-    /** Distancia máxima en metros para mostrar la estimación en Paradas y Detalle. */
-    val walkMinutesDisplayMaxMeters: Int = 1_200,
-    /** Distancia a partir de la cual se considera al usuario fuera de la red Dbus. */
+    /** Distancia independiente a partir de la cual se muestra el aviso de fuera de red Dbus. */
     val outOfNetworkMeters: Int = 5_000,
-    /** Tope máximo de minutos a pie para mostrar estimación. */
-    val maxWalkMinutes: Int = 30,
+    /** Tope máximo de minutos a pie para mostrar estimación (debe cubrir `maxWalkMeters`). */
+    val maxWalkMinutes: Int = 40,
     /** Antigüedad máxima de la última posición del sistema para usarla como atajo. */
     val lastKnownMaxAgeSec: Int = 120,
     /** Espera máxima por proveedor antes de probar el siguiente. */

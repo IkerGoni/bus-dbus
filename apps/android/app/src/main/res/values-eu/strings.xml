@@ -51,7 +51,7 @@
     <string name="stops_section_nearby">Zure inguruan</string>
     <string name="stops_section_results">Emaitzak</string>
     <string name="stops_by_distance">Distantziaren arabera</string>
-    <string name="stops_walk_estimate_note">Distantzia lerro zuzenean. Oinezko minutuek hiriko ibilbidea estimatzen dute (%1$d m/min, bide-faktorearekin).</string>
+    <string name="stops_walk_estimate_note">Distantziak lerro zuzenean</string>
     <string name="stops_location_title">Ikusi geltoki hurbilenak</string>
     <string name="stops_location_body">Zure kokapena mugikorrean bakarrik erabiltzen dugu geltokiak distantziaren arabera ordenatzeko. Ez da gordetzen ez bidaltzen.</string>
     <string name="stops_location_allow">Baimendu kokapena</string>

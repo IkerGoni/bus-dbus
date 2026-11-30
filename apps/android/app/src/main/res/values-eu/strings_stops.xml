@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stops_out_of_network">Dbus saretik %1$s-ra zaude</string>
+</resources>

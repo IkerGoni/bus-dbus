@@ -51,7 +51,7 @@
     <string name="stops_section_nearby">Near you</string>
     <string name="stops_section_results">Results</string>
     <string name="stops_by_distance">By distance</string>
-    <string name="stops_walk_estimate_note">Straight-line distance. Walking minutes estimate the urban route (%1$d m/min with route factor).</string>
+    <string name="stops_walk_estimate_note">Straight-line distances</string>
     <string name="stops_location_title">View nearest stops</string>
     <string name="stops_location_body">We use your location only on this device to sort stops by distance. It is not stored or sent anywhere.</string>
     <string name="stops_location_allow">Allow location</string>

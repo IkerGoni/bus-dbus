@@ -94,12 +94,11 @@ class ConfigTest {
         assertEquals(4.8, bundled.geo.walkingSpeedKmh, 0.001)
         assertEquals(1.3, bundled.geo.routeFactor, 0.001)
         assertEquals(2_000, bundled.geo.maxWalkMeters)
-        assertEquals(1_200, bundled.geo.walkMinutesDisplayMaxMeters)
         assertEquals(15, bundled.alerts.sliderFineMaxMinutes)
         assertEquals(20, bundled.alerts.sliderCoarseStartMinutes)
         assertEquals(5, bundled.alerts.sliderCoarseStepMinutes)
         assertEquals(5_000, bundled.geo.outOfNetworkMeters)
-        assertEquals(30, bundled.geo.maxWalkMinutes)
+        assertEquals(40, bundled.geo.maxWalkMinutes)
         assertEquals(3, bundled.uiLimits.homeFavoriteMaxArrivals)
     }
 
@@ -190,20 +189,30 @@ class ConfigTest {
         assertTrue(bundled.copy(geo = bundled.geo.copy(routeFactor = 3.5)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(routeFactor = Double.NaN)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(routeFactor = 1.0)).validate().isEmpty())
-        assertTrue(bundled.copy(geo = bundled.geo.copy(routeFactor = 3.0)).validate().isEmpty())
-        assertTrue(bundled.copy(geo = bundled.geo.copy(walkMinutesDisplayMaxMeters = 0)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(routeFactor = 3.0, maxWalkMinutes = 75)).validate().isEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(routeFactor = 3.0, maxWalkMinutes = 74)).validate().isNotEmpty())
         assertTrue(bundled.copy(alerts = bundled.alerts.copy(sliderCoarseStepMinutes = 0)).validate().isNotEmpty())
         assertTrue(bundled.copy(alerts = bundled.alerts.copy(sliderCoarseStartMinutes = 15)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 100)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 10_001)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 200)).validate().isEmpty())
-        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 10_000, outOfNetworkMeters = 10_000)).validate().isEmpty())
-        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 2_000, outOfNetworkMeters = 1_999)).validate().isNotEmpty())
+        assertTrue(
+            bundled.copy(
+                geo = bundled.geo.copy(maxWalkMeters = 10_000, walkingSpeedKmh = 6.5, routeFactor = 1.0, maxWalkMinutes = 100),
+            ).validate().isEmpty(),
+        )
+        // outOfNetworkMeters es un umbral independiente de maxWalkMeters (1 km..50 km).
+        assertTrue(bundled.copy(geo = bundled.geo.copy(outOfNetworkMeters = 999)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 2_000, outOfNetworkMeters = 1_000)).validate().isEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(outOfNetworkMeters = 50_001)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(outOfNetworkMeters = 5_000)).validate().isEmpty())
-        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 4)).validate().isNotEmpty())
+        // maxWalkMinutes debe cubrir al menos el recorrido de maxWalkMeters (33 min a 2 km con 4,8 km/h y factor 1,3).
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 30)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 32)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 33)).validate().isEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 200, maxWalkMinutes = 4)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 121)).validate().isNotEmpty())
-        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 5)).validate().isEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 200, maxWalkMinutes = 5)).validate().isEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 120)).validate().isEmpty())
         assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(recentStopsLimit = 0)).validate().isNotEmpty())
     }
@@ -417,7 +426,8 @@ class ConfigTest {
                 "walkingSpeedKmh": 4.8,
                 "routeFactor": 1.3,
                 "maxWalkMeters": 2000,
-                "maxWalkMinutes": 30,
+                "walkMinutesDisplayMaxMeters": 1200,
+                "maxWalkMinutes": 40,
                 "lastKnownMaxAgeSec": 120,
                 "locationTimeoutSec": 10
               }
@@ -431,5 +441,9 @@ class ConfigTest {
         assertEquals(1, parsed.arrivalDisplay.arrivingMaxMin)
         assertEquals(5, parsed.arrivalDisplay.actionableMin)
         assertEquals(5_000, parsed.geo.outOfNetworkMeters)
+        assertEquals(40, parsed.geo.maxWalkMinutes)
+
+        // Una config con maxWalkMinutes=30 y maxWalkMeters=2000 se rechaza porque recorta antes de 2 km.
+        assertNull(ApiConfig.parse(legacyV2Json.replace("\"maxWalkMinutes\": 40", "\"maxWalkMinutes\": 30")))
     }
 }
