@@ -98,7 +98,7 @@ class AppDatabaseTest {
 
     @Test
     fun `avisos - regla hace ida y vuelta`() = runTest {
-        val r = rule("a1").copy(destination = "Intxaurrondo")
+        val r = rule("a1").copy(destination = "Intxaurrondo", earliestArrivalAtMs = 60_000L)
         db.alerts().insert(r.toEntity())
         assertEquals(r, db.alerts().findById("a1")!!.toDomain())
     }
@@ -168,9 +168,9 @@ class AppDatabaseTest {
             execSQL("INSERT INTO alerts VALUES ('rec', '3', 'Urbieta', '35', NULL, 5, 'RECURRING', '1,2', '07:45', '08:30', 1, 10, NULL, NULL)")
         }
         v1.close()
-        // Room aplica la migración y valida el esquema v3 al abrir.
+        // Room aplica la migración y valida el esquema actual al abrir.
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         val rules = migrated.alerts().getAll().map { it.toDomain() }
@@ -184,7 +184,7 @@ class AppDatabaseTest {
     }
 
     @Test
-    fun `migracion 2 a 3 - anade columna mode con valor por defecto NOTIFICATION`() = runTest {
+    fun `migracion 2 a 4 - conserva avisos y favoritos sin cache de colores`() = runTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val name = "migration-test-2-3.db"
         context.deleteDatabase(name)
@@ -207,10 +207,12 @@ class AppDatabaseTest {
         )
         v2.writableDatabase.apply {
             execSQL("INSERT INTO alerts VALUES ('a1', '340', 'Easo', '28', 'Amara', 5, 1, 10)")
+            execSQL("INSERT INTO favorites VALUES ('STOP:340:', 'STOP', '340', NULL, 10)")
+            execSQL("INSERT INTO line_colors VALUES ('28', -811520, 10)")
         }
         v2.close()
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         val alert = migrated.alerts().findById("a1")!!.toDomain()
@@ -220,6 +222,10 @@ class AppDatabaseTest {
             AlertRule("a1", "340", "Easo", "28", "Amara", 5, active = true, createdAtMs = 10, mode = AlertMode.NOTIFICATION),
             alert,
         )
+        assertTrue(migrated.favorites().exists("STOP:340:"))
+        migrated.openHelper.readableDatabase.query("SELECT name FROM sqlite_master WHERE name = 'line_colors'").use {
+            assertFalse(it.moveToFirst())
+        }
         migrated.close()
         context.deleteDatabase(name)
     }
@@ -273,18 +279,5 @@ class AppDatabaseTest {
         db.recentStops().record("s1", 10, MAX_RECENTS)
         val ids = db.recentStops().observe().first().map { it.stopId }
         assertEquals(listOf("s1", "s3", "s2"), ids)
-    }
-
-    // --- colores de línea ---
-
-    @Test
-    fun `colores - upsert sobrescribe el color de la misma linea`() = runTest {
-        db.lineColors().upsertAll(listOf(LineColorEntity("28", -811520, 1), LineColorEntity("B4", 5, 1)))
-        db.lineColors().upsertAll(listOf(LineColorEntity("28", -16711936, 2)))
-        val c = db.lineColors().get("28")!!
-        assertEquals(-16711936, c.colorArgb)
-        assertEquals(2L, c.seenAtMs)
-        assertEquals(2, db.lineColors().observeAll().first().size)
-        assertNull(db.lineColors().get("zz"))
     }
 }

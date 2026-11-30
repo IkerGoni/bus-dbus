@@ -96,6 +96,8 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
         val scrim = section(motion, "statusBarScrim")
 
         val style = section(root, "style")
+        val opacity = section(style, "opacity")
+        val layout = section(style, "layout")
         val spacing = section(style, "spacingDp")
         val radius = section(style, "cornerRadiusDp")
         val comps = section(style, "componentsDp")
@@ -114,7 +116,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
         requireKeys(
             nav, "motion.navigation",
             "bottomTabFadeInMs", "bottomTabFadeOutMs", "detailSlideInMs", "detailFadeInMs",
-            "detailSlideOutMs", "detailFadeOutMs", "detailSlideFraction",
+            "detailSlideOutMs", "detailFadeOutMs", "detailSlideFraction", "detailExitScale",
         )
         requireKeys(
             trans, "motion.transitions",
@@ -127,6 +129,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
             "pressScaleFactor", "favoriteStarMinScale", "favoriteStarPeakScale", "favoriteStarRotationDeg",
             "springNoBounceDamping", "springMediumBounceDamping", "springMediumStiffness",
             "searchClearScaleFactor", "chipIndicatorStartScale",
+            "accordionSpringStiffness", "accordionChevronDamping", "accordionChevronRotationDeg",
         )
         requireKeys(
             pulse, "motion.livePulse",
@@ -139,16 +142,18 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
             scrim, "motion.statusBarScrim",
             "statusBarScrimHeightMultiplier", "statusBarScrimTopAlpha", "statusBarScrimMidAlpha",
         )
+        requireKeys(opacity, "style.opacity", "chromeHeaderTrailingAlpha", "stickyHeaderAlpha", "modalScrimAlpha", "lineBadgeBorderAlpha")
+        requireKeys(layout, "style.layout", "stopPickerHeightFraction")
         requireKeys(spacing, "style.spacingDp", "xxs", "xs", "sm", "md", "lg", "xl", "xxl")
         requireKeys(radius, "style.cornerRadiusDp", "chip", "banner", "card", "hero", "dock", "pill")
         requireKeys(
             comps, "style.componentsDp",
-            "timelineTerminalNode", "timelineIntermediateNode", "liveSignalDot", "lineBadgeMinWidth",
+            "timelineTerminalNode", "timelineIntermediateNode", "liveSignalDot", "arrivalLiveDot", "lineBadgeMinWidth",
             "lineBadgeSize", "lineBadgeLarge", "chipVisualHeight", "touchTargetMin", "headerMinHeight",
-            "skeletonRowHeight", "heroSkeletonHeight", "alertSkeletonHeight",
+            "stopDiagnosticHeight", "skeletonRowHeight", "heroSkeletonHeight", "alertSkeletonHeight",
             "iconSmall", "iconMedium", "iconDefault", "iconLarge", "lineBadgeChipSize",
             "progressIndicatorSize", "progressIndicatorStroke",
-            "arrivalRowMinHeight", "stateMessageVerticalPadding",
+            "arrivalRowMinHeight", "arrivalDividerInset", "stateMessageVerticalPadding",
             "floatingDockHeight", "bottomDockClearance", "accentRailWidth", "illustrationSize",
             "timelineColumnWidth", "timelineStroke",
         )
@@ -170,7 +175,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             fail("'$path' = ${value.toInt()} ms supera maxBlockingDurationMs ($maxBlockingMs)")
                         }
                     }
-                    if (path.endsWith("Alpha") && (number < 0f || number > 1f)) {
+                    if ((path.endsWith("Alpha") || path.startsWith("style.layout.")) && (number < 0f || number > 1f)) {
                         fail("'$path' debe estar en [0,1]")
                     }
                     if ((path.endsWith("Scale") || path.endsWith("ScaleFactor") || path.endsWith("Multiplier")) && number <= 0f) {
@@ -210,6 +215,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     const val DETAIL_SLIDE_OUT_MS = ${intVal(nav, "detailSlideOutMs")}
                     const val DETAIL_FADE_OUT_MS = ${intVal(nav, "detailFadeOutMs")}
                     const val DETAIL_SLIDE_FRACTION = ${floatLiteral(nav, "detailSlideFraction")}
+                    const val DETAIL_EXIT_SCALE = ${floatLiteral(nav, "detailExitScale")}
                 }
 
                 object Transitions {
@@ -233,6 +239,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     const val SPRING_NO_BOUNCE_DAMPING = ${floatLiteral(micro, "springNoBounceDamping")}
                     const val SPRING_MEDIUM_BOUNCE_DAMPING = ${floatLiteral(micro, "springMediumBounceDamping")}
                     const val SPRING_MEDIUM_STIFFNESS = ${floatLiteral(micro, "springMediumStiffness")}
+                    const val ACCORDION_SPRING_STIFFNESS = ${floatLiteral(micro, "accordionSpringStiffness")}
+                    const val ACCORDION_CHEVRON_DAMPING = ${floatLiteral(micro, "accordionChevronDamping")}
+                    const val ACCORDION_CHEVRON_ROTATION_DEG = ${floatLiteral(micro, "accordionChevronRotationDeg")}
                     const val SEARCH_CLEAR_SCALE_FACTOR = ${floatLiteral(micro, "searchClearScaleFactor")}
                     const val CHIP_INDICATOR_START_SCALE = ${floatLiteral(micro, "chipIndicatorStartScale")}
                 }
@@ -270,6 +279,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val detailSlideOutMs: Int,
                     val detailFadeOutMs: Int,
                     val detailSlideFraction: Float,
+                    val detailExitScale: Float,
                     val arrivalsStateFadeInMs: Int,
                     val arrivalsStateFadeOutMs: Int,
                     val arrivalsStateSlideFraction: Float,
@@ -287,6 +297,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val springNoBounceDamping: Float,
                     val springMediumBounceDamping: Float,
                     val springMediumStiffness: Float,
+                    val accordionSpringStiffness: Float,
+                    val accordionChevronDamping: Float,
+                    val accordionChevronRotationDeg: Float,
                     val searchClearScaleFactor: Float,
                     val chipIndicatorStartScale: Float,
                     val livePulseDurationMs: Int,
@@ -309,6 +322,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             detailSlideOutMs = Navigation.DETAIL_SLIDE_OUT_MS,
                             detailFadeOutMs = Navigation.DETAIL_FADE_OUT_MS,
                             detailSlideFraction = Navigation.DETAIL_SLIDE_FRACTION,
+                            detailExitScale = Navigation.DETAIL_EXIT_SCALE,
                             arrivalsStateFadeInMs = Transitions.ARRIVALS_STATE_FADE_IN_MS,
                             arrivalsStateFadeOutMs = Transitions.ARRIVALS_STATE_FADE_OUT_MS,
                             arrivalsStateSlideFraction = Transitions.ARRIVALS_STATE_SLIDE_FRACTION,
@@ -326,6 +340,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             springNoBounceDamping = MicroInteractions.SPRING_NO_BOUNCE_DAMPING,
                             springMediumBounceDamping = MicroInteractions.SPRING_MEDIUM_BOUNCE_DAMPING,
                             springMediumStiffness = MicroInteractions.SPRING_MEDIUM_STIFFNESS,
+                            accordionSpringStiffness = MicroInteractions.ACCORDION_SPRING_STIFFNESS,
+                            accordionChevronDamping = MicroInteractions.ACCORDION_CHEVRON_DAMPING,
+                            accordionChevronRotationDeg = MicroInteractions.ACCORDION_CHEVRON_ROTATION_DEG,
                             searchClearScaleFactor = MicroInteractions.SEARCH_CLEAR_SCALE_FACTOR,
                             chipIndicatorStartScale = MicroInteractions.CHIP_INDICATOR_START_SCALE,
                             livePulseDurationMs = LivePulse.DURATION_MS,
@@ -348,6 +365,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             detailSlideOutMs = 0,
                             detailFadeOutMs = 0,
                             detailSlideFraction = 0f,
+                            detailExitScale = 1f,
                             arrivalsStateFadeInMs = 0,
                             arrivalsStateFadeOutMs = 0,
                             arrivalsStateSlideFraction = 0f,
@@ -365,6 +383,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             springNoBounceDamping = 1f,
                             springMediumBounceDamping = 1f,
                             springMediumStiffness = 10_000f, // = Spring.StiffnessHigh: colapso instantáneo
+                            accordionSpringStiffness = 10_000f,
+                            accordionChevronDamping = 1f,
+                            accordionChevronRotationDeg = 0f,
                             searchClearScaleFactor = 1f,
                             chipIndicatorStartScale = 1f,
                             livePulseDurationMs = 0,
@@ -393,6 +414,12 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
             import androidx.compose.ui.unit.dp
 
             object DesignTokens {
+                const val chromeHeaderTrailingAlpha = ${floatLiteral(opacity, "chromeHeaderTrailingAlpha")}
+                const val stickyHeaderAlpha = ${floatLiteral(opacity, "stickyHeaderAlpha")}
+                const val modalScrimAlpha = ${floatLiteral(opacity, "modalScrimAlpha")}
+                const val lineBadgeBorderAlpha = ${floatLiteral(opacity, "lineBadgeBorderAlpha")}
+                const val stopPickerHeightFraction = ${floatLiteral(layout, "stopPickerHeightFraction")}
+
                 object Spacing {
                     val XXS = ${intVal(spacing, "xxs")}.dp
                     val XS = ${intVal(spacing, "xs")}.dp
@@ -416,12 +443,14 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val TIMELINE_TERMINAL_NODE = ${intVal(comps, "timelineTerminalNode")}.dp
                     val TIMELINE_INTERMEDIATE_NODE = ${intVal(comps, "timelineIntermediateNode")}.dp
                     val LIVE_SIGNAL_DOT_SIZE = ${intVal(comps, "liveSignalDot")}.dp
+                    val ARRIVAL_LIVE_DOT = ${intVal(comps, "arrivalLiveDot")}.dp
                     val LINE_BADGE_MIN_WIDTH = ${intVal(comps, "lineBadgeMinWidth")}.dp
                     val CHIP_VISUAL_HEIGHT = ${intVal(comps, "chipVisualHeight")}.dp
                     val LINE_BADGE_SIZE = ${intVal(comps, "lineBadgeSize")}.dp
                     val LINE_BADGE_LARGE = ${intVal(comps, "lineBadgeLarge")}.dp
                     val TOUCH_TARGET_MIN = ${intVal(comps, "touchTargetMin")}.dp
                     val HEADER_MIN_HEIGHT = ${intVal(comps, "headerMinHeight")}.dp
+                    val STOP_DIAGNOSTIC_HEIGHT = ${intVal(comps, "stopDiagnosticHeight")}.dp
                     val SKELETON_ROW_HEIGHT = ${intVal(comps, "skeletonRowHeight")}.dp
                     val HERO_SKELETON_HEIGHT = ${intVal(comps, "heroSkeletonHeight")}.dp
                     val ALERT_SKELETON_HEIGHT = ${intVal(comps, "alertSkeletonHeight")}.dp
@@ -433,6 +462,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val PROGRESS_INDICATOR_SIZE = ${intVal(comps, "progressIndicatorSize")}.dp
                     val PROGRESS_INDICATOR_STROKE = ${intVal(comps, "progressIndicatorStroke")}.dp
                     val ARRIVAL_ROW_MIN_HEIGHT = ${intVal(comps, "arrivalRowMinHeight")}.dp
+                    val ARRIVAL_DIVIDER_INSET = ${intVal(comps, "arrivalDividerInset")}.dp
                     val STATE_MESSAGE_VERTICAL_PADDING = ${intVal(comps, "stateMessageVerticalPadding")}.dp
                     val FLOATING_DOCK_HEIGHT = ${intVal(comps, "floatingDockHeight")}.dp
                     val BOTTOM_DOCK_CLEARANCE = ${intVal(comps, "bottomDockClearance")}.dp
@@ -470,6 +500,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                 val lineBadgeLarge: Dp = Components.LINE_BADGE_LARGE
                 val touchTargetMin: Dp = Components.TOUCH_TARGET_MIN
                 val headerMinHeight: Dp = Components.HEADER_MIN_HEIGHT
+                val stopDiagnosticHeight: Dp = Components.STOP_DIAGNOSTIC_HEIGHT
                 val skeletonRowHeight: Dp = Components.SKELETON_ROW_HEIGHT
                 val heroSkeletonHeight: Dp = Components.HERO_SKELETON_HEIGHT
                 val alertSkeletonHeight: Dp = Components.ALERT_SKELETON_HEIGHT
@@ -481,6 +512,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                 val progressIndicatorSize: Dp = Components.PROGRESS_INDICATOR_SIZE
                 val progressIndicatorStroke: Dp = Components.PROGRESS_INDICATOR_STROKE
                 val arrivalRowMinHeight: Dp = Components.ARRIVAL_ROW_MIN_HEIGHT
+                val arrivalDividerInset: Dp = Components.ARRIVAL_DIVIDER_INSET
                 val stateMessageVerticalPadding: Dp = Components.STATE_MESSAGE_VERTICAL_PADDING
                 val floatingDockHeight: Dp = Components.FLOATING_DOCK_HEIGHT
                 val bottomDockClearance: Dp = Components.BOTTOM_DOCK_CLEARANCE
@@ -654,6 +686,7 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons.extended)
+    implementation(libs.material.color.utilities)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 

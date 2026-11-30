@@ -10,12 +10,9 @@ import eus.busdonostia.app.domain.CatalogLine
 import eus.busdonostia.app.domain.Favorite
 import eus.busdonostia.app.domain.FavoriteType
 import eus.busdonostia.app.domain.isNightLine
-import eus.busdonostia.app.domain.itinerariesForLine
-import eus.busdonostia.app.domain.lineByCode
 import eus.busdonostia.app.domain.normalizeLine
 import eus.busdonostia.app.domain.searchLines
 import eus.busdonostia.app.domain.sortLines
-import eus.busdonostia.app.domain.stopByCode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +31,6 @@ data class LinesUiState(
     /** Líneas del catálogo (hoy 39), para la cabecera. */
     val total: Int = 0,
     val rows: List<LineRow> = emptyList(),
-    val lineColors: Map<String, Int> = emptyMap(),
 )
 
 /** Códigos públicos con ★ de línea (LINE). */
@@ -66,8 +62,7 @@ class LinesViewModel(private val container: AppContainer) : ViewModel() {
         query,
         filter,
         container.favorites,
-        container.lineColors,
-    ) { catalogResult, q, f, favorites, colors ->
+    ) { catalogResult, q, f, favorites ->
         val catalog = catalogResult?.getOrNull()
             ?: return@combine LinesUiState(catalogReady = catalogResult?.let { false }, query = q, filter = f)
         LinesUiState(
@@ -76,7 +71,6 @@ class LinesViewModel(private val container: AppContainer) : ViewModel() {
             filter = f,
             total = catalog.lines.size,
             rows = lineRows(catalog, q, f, starredLines(favorites)),
-            lineColors = colors,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), LinesUiState())
 
@@ -106,7 +100,6 @@ data class LineDetailUiState(
     val selected: Int = 0,
     val stops: List<ItineraryStop> = emptyList(),
     val starred: Boolean = false,
-    val colorArgb: Int? = null,
 )
 
 /** A03b. [lineId] = código público o alias interno; se resuelve con `lineByCode` (gana la pública). */
@@ -117,23 +110,31 @@ class LineDetailViewModel(private val container: AppContainer, private val lineI
         container.catalog,
         selected,
         container.favorites,
-        container.lineColors,
-    ) { catalogResult, index, favorites, colors ->
-        val catalog = catalogResult?.getOrNull()
-            ?: return@combine LineDetailUiState(catalogReady = catalogResult?.let { false })
-        val line = catalog.lineByCode(lineId) ?: return@combine LineDetailUiState(catalogReady = true)
-        val itineraries = catalog.itinerariesForLine(line.cod)
+        ::buildState,
+    ).stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000L),
+        buildState(container.catalog.value, selected.value, container.favorites.value),
+    )
+
+    private fun buildState(
+        catalog: Result<Catalog>?,
+        index: Int,
+        favorites: List<Favorite>,
+    ): LineDetailUiState {
+        val catalogIndex = container.catalogIndex ?: return LineDetailUiState(catalogReady = catalog?.let { false })
+        val line = catalogIndex.line(lineId) ?: return LineDetailUiState(catalogReady = true)
+        val itineraries = catalogIndex.itineraries(line)
         val chosen = index.coerceIn(0, maxOf(0, itineraries.lastIndex))
-        LineDetailUiState(
+        return LineDetailUiState(
             catalogReady = true,
             line = line,
             itineraries = itineraries,
             selected = chosen,
-            stops = itineraries.getOrNull(chosen)?.stops.orEmpty().map { ItineraryStop(it, catalog.stopByCode(it)?.desc) },
+            stops = itineraries.getOrNull(chosen)?.stops.orEmpty().map { ItineraryStop(it, catalogIndex.stop(it)?.desc) },
             starred = normalizeLine(line.cod) in starredLines(favorites),
-            colorArgb = colors[line.cod],
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), LineDetailUiState())
+    }
 
     fun select(index: Int) {
         selected.value = index

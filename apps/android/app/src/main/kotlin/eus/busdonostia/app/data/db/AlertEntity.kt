@@ -26,6 +26,7 @@ data class AlertEntity(
     val createdAtMs: Long,
     @ColumnInfo(defaultValue = "NOTIFICATION")
     val mode: String = "NOTIFICATION",
+    val earliestArrivalAtMs: Long? = null,
 )
 
 fun AlertRule.toEntity() = AlertEntity(
@@ -38,6 +39,7 @@ fun AlertRule.toEntity() = AlertEntity(
     active = active,
     createdAtMs = createdAtMs,
     mode = mode.name,
+    earliestArrivalAtMs = earliestArrivalAtMs,
 )
 
 fun AlertEntity.toDomain() = AlertRule(
@@ -53,6 +55,7 @@ fun AlertEntity.toDomain() = AlertRule(
         AlertMode.ALARM.name -> AlertMode.ALARM
         else -> AlertMode.NOTIFICATION
     },
+    earliestArrivalAtMs = earliestArrivalAtMs,
 )
 
 @Dao

@@ -64,19 +64,3 @@ data class CatalogStop(
     val lat: Double? = null,
     val lon: Double? = null,
 )
-
-/** Combina los colores oficiales del catálogo con los vistos en vivo (prevalece el mapa en vivo; ignora 0). */
-fun mergeLineColors(catalog: Catalog?, liveColors: Map<String, Int>): Map<String, Int> =
-    buildMap {
-        catalog?.lines.orEmpty().forEach { line ->
-            val color = line.color
-            if (color != null && color != 0) {
-                put(normalizeLine(line.cod), color)
-            }
-        }
-        liveColors.forEach { (lineId, color) ->
-            if (color != 0) {
-                put(normalizeLine(lineId), color)
-            }
-        }
-    }

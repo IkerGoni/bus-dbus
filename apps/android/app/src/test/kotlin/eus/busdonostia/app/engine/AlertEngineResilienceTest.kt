@@ -1,5 +1,6 @@
 package eus.busdonostia.app.engine
 
+import eus.busdonostia.app.BusDonostiaApp
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationManager
 import android.app.Service
@@ -1064,7 +1065,11 @@ class AlertEngineResilienceTest {
 
         val mode = service.onStartCommand(Intent(context, AlertMonitorService::class.java), 0, 1)
         assertEquals(Service.START_NOT_STICKY, mode)
-        assertFalse("running debe quedar false si falla startForeground", AlertMonitorService.running)
+        assertEquals(
+            "La vigilancia debe quedar interrumpida si falla startForeground",
+            MonitoringStatus.Interrupted(MonitoringStopReason.SERVICE_LOST),
+            (service.application as BusDonostiaApp).container.monitoringStore.status.value,
+        )
         assertTrue("El servicio debe detenerse limpio al fallar startForeground", shadowOf(service).isStoppedBySelf)
         controller.destroy()
     }
@@ -1077,7 +1082,10 @@ class AlertEngineResilienceTest {
 
         service.onTimeout(1, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 
-        assertFalse(AlertMonitorService.running)
+        assertEquals(
+            MonitoringStatus.Interrupted(MonitoringStopReason.TIME_LIMIT),
+            (service.application as BusDonostiaApp).container.monitoringStore.status.value,
+        )
         assertTrue(shadowOf(service).isStoppedBySelf)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         assertNotNull("Debe notificar el límite de tiempo de Android", shadowOf(nm).getNotification(2))

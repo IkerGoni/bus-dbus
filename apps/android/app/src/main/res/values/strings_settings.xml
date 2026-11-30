@@ -24,9 +24,9 @@
     <string name="settings_battery_change">Cambiar optimización</string>
     <string name="settings_section_data">Datos</string>
     <string name="settings_counts_join">%1$s · %2$s</string>
-    <string name="settings_catalog_date">Catálogo offline generado el</string>
-    <string name="settings_live_last">Última consulta en vivo</string>
-    <string name="settings_live_never">Aún no se ha consultado ninguna parada</string>
+    <string name="settings_catalog_date">Fecha del catálogo</string>
+    <string name="settings_live_last">Última consulta</string>
+    <string name="settings_live_never">Sin consultas</string>
     <string name="settings_section_about">Acerca de</string>
     <string name="settings_version">Versión</string>
     <string name="settings_credit_times">Tiempos: API pública de Dbus</string>

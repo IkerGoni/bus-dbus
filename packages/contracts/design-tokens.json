@@ -10,7 +10,8 @@
       "detailFadeInMs": 220,
       "detailSlideOutMs": 220,
       "detailFadeOutMs": 180,
-      "detailSlideFraction": 0.166
+      "detailSlideFraction": 0.166,
+      "detailExitScale": 0.96
     },
     "transitions": {
       "arrivalsStateFadeInMs": 220,
@@ -32,6 +33,9 @@
       "springNoBounceDamping": 1.0,
       "springMediumBounceDamping": 0.5,
       "springMediumStiffness": 1500.0,
+      "accordionSpringStiffness": 400.0,
+      "accordionChevronDamping": 0.85,
+      "accordionChevronRotationDeg": 180.0,
       "searchClearScaleFactor": 0.8,
       "chipIndicatorStartScale": 0.6
     },
@@ -58,6 +62,15 @@
     }
   },
   "style": {
+    "opacity": {
+      "chromeHeaderTrailingAlpha": 0.92,
+      "stickyHeaderAlpha": 0.94,
+      "modalScrimAlpha": 0.32,
+      "lineBadgeBorderAlpha": 0.1
+    },
+    "layout": {
+      "stopPickerHeightFraction": 0.92
+    },
     "spacingDp": {
       "xxs": 6,
       "xs": 4,
@@ -79,12 +92,14 @@
       "timelineTerminalNode": 8,
       "timelineIntermediateNode": 6,
       "liveSignalDot": 8,
+      "arrivalLiveDot": 6,
       "lineBadgeMinWidth": 36,
       "lineBadgeSize": 28,
       "lineBadgeLarge": 40,
       "chipVisualHeight": 32,
       "touchTargetMin": 48,
       "headerMinHeight": 56,
+      "stopDiagnosticHeight": 20,
       "skeletonRowHeight": 72,
       "heroSkeletonHeight": 144,
       "alertSkeletonHeight": 116,
@@ -96,6 +111,7 @@
       "progressIndicatorSize": 20,
       "progressIndicatorStroke": 2,
       "arrivalRowMinHeight": 56,
+      "arrivalDividerInset": 60,
       "stateMessageVerticalPadding": 32,
       "floatingDockHeight": 64,
       "bottomDockClearance": 96,

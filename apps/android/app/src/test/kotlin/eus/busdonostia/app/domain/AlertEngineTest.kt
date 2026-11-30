@@ -56,6 +56,23 @@ class AlertEngineTest {
     }
 
     @Test
+    fun avisoRapidoOmiteLaSalidaInminenteYRespetaElDestino() {
+        val rule = once("a").copy(destination = "Amara", earliestArrivalAtMs = now + 6 * 60_000L)
+        val imminent = arrival("5", 3)
+        val next = arrival("5", 9, source = ArrivalSource.SCHEDULED)
+        val liveWrongDestination = arrival("5", 9, destination = "Altza")
+        val views = mapOf("340" to live(imminent, next, liveWrongDestination))
+
+        val initial = evaluateTick(listOf(rule), views, now, null)
+        assertTrue(initial.firings.isEmpty())
+        assertEquals(listOf(rule), initial.watching)
+        assertEquals(next, alertItem(rule, listOf(imminent, next, liveWrongDestination), now).nextArrival)
+
+        val later = evaluateTick(listOf(rule), views, now + 4 * 60_000L, null)
+        assertEquals(next, later.firings.single().arrival)
+    }
+
+    @Test
     fun soloVigilaLoQueTocaYAgrupaPorParada() {
         val rules = listOf(
             once("a", stop = "340"),

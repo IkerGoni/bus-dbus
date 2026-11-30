@@ -1,7 +1,6 @@
 package eus.busdonostia.app.data.api
 
 import eus.busdonostia.app.TestData.fixture
-import eus.busdonostia.app.data.db.lineColors
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.StopFeedStatus
 import eus.busdonostia.app.domain.findMatchingArrival
@@ -43,7 +42,7 @@ class StopFeedParserTest {
         assertNull(findMatchingArrival(feed.arrivals, "28", null, 10, fetchedAt))
         assertNull(findMatchingArrival(feed.arrivals, "28", "Amara-Mutualitateak", 40, fetchedAt))
 
-        assertEquals(mapOf("28" to -811520, "21" to -5897347), feed.lineColors().associate { it.lineId to it.colorArgb })
+        assertEquals(mapOf("28" to -811520, "21" to -5897347), feed.arrivals.associate { it.lineId to it.colorArgb })
     }
 
     /** Paridad con `packages/core/tests/tipo0.test.ts`: Dbus da `tipo=0` (sin GPS) desde el 2026-11-22. */

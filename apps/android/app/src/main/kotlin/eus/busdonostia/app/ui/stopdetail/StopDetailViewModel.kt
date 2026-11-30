@@ -24,6 +24,7 @@ import eus.busdonostia.app.domain.stopByCode
 import eus.busdonostia.app.domain.stopLineIds
 import eus.busdonostia.app.domain.toPublicLineId
 import eus.busdonostia.app.domain.usableArrivals
+import eus.busdonostia.app.ui.components.recentWalkingMinutesTo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,7 +64,15 @@ data class StopDetailUiState(
     val lineStarred: Boolean = false,
     /** Líneas guardadas como favorita parada+línea en esta parada (★ de cada llegada). */
     val starredLines: Set<String> = emptySet(),
-    val lineColors: Map<String, Int> = emptyMap(),
+    /**
+     * Reservado para horas congeladas. Siempre null: por la política de frescura, los datos
+     * caducados pasan a `Error` y no se muestran como llegadas.
+     */
+    val frozenAtMs: Long? = null,
+    /** Hora de la última respuesta válida de Dbus para esta parada (cabecera «Actualizado»). */
+    val lastUpdatedMs: Long? = null,
+    /** Minutos a pie desde la última ubicación reciente (solo en memoria, nunca persistida). */
+    val walkMinutes: Int? = null,
     /** Atribución ODbL de las coordenadas (se usan en `Cómo llegar`). */
     val coordinatesAttribution: String? = null,
     val clockDriftMaxMinutes: Int = FreshnessConfig().clockDriftMaxMinutes,
@@ -81,9 +90,9 @@ internal fun stopDetailUiState(
     nowMs: Long,
     freshnessConfig: FreshnessConfig = FreshnessConfig(),
     favorites: List<Favorite> = emptyList(),
-    lineColors: Map<String, Int> = emptyMap(),
     selectedLine: String? = null,
     refreshing: Boolean = false,
+    walkMinutes: Int? = null,
 ): StopDetailUiState {
     val catalog = catalogResult?.getOrNull()
     val stop = catalog?.stopByCode(stopId)
@@ -91,7 +100,11 @@ internal fun stopDetailUiState(
     val view = feedView(entry, nowMs, freshnessConfig)
     val usable = usableArrivals(view)
     val ids = favorites.map { it.id }.toSet()
-    val lineIds = catalog?.let { stopLineIds(it, stopId, usable) }.orEmpty()
+    val starredLines = favorites
+        .filter { it.type == FavoriteType.STOP_LINE && it.stopId == stopId }
+        .mapNotNullTo(HashSet()) { it.lineId }
+    // Las líneas favoritas de esta parada van primero en los chips y tras la primera llegada.
+    val lineIds = catalog?.let { stopLineIds(it, stopId, usable) }.orEmpty().sortedByDescending { it in starredLines }
     // Deep link externo (A5-12): el resalte solo vale si es una línea real de esta parada.
     val selected = sanitizeHighlightLine(
         lineIds,
@@ -106,14 +119,15 @@ internal fun stopDetailUiState(
         lineIds = lineIds,
         selectedLine = selected,
         view = view,
-        rows = arrivalRows(usable, selected, nowMs),
+        rows = arrivalRows(usable, selected, nowMs).let { rows ->
+            rows.take(1) + rows.drop(1).sortedByDescending { it.arrival.lineId in starredLines }
+        },
         refreshing = refreshing,
         starred = favoriteId(FavoriteType.STOP, stopId, null) in ids,
         lineStarred = selected != null && favoriteId(FavoriteType.STOP_LINE, stopId, selected) in ids,
-        starredLines = favorites
-            .filter { it.type == FavoriteType.STOP_LINE && it.stopId == stopId }
-            .mapNotNullTo(HashSet()) { it.lineId },
-        lineColors = lineColors,
+        starredLines = starredLines,
+        lastUpdatedMs = valid?.fetchedAtMs,
+        walkMinutes = walkMinutes,
         coordinatesAttribution = catalog?.coordinates?.attribution,
         clockDriftMaxMinutes = freshnessConfig.clockDriftMaxMinutes,
         clockTimeZoneId = freshnessConfig.clockTimeZoneId,
@@ -124,6 +138,7 @@ private data class FeedState(
     val entry: StopFeeds?,
     val refreshing: Boolean,
     val selectedLine: String?,
+    val walkMinutes: Int?,
 )
 
 /** A05. [highlightLine]: línea con la que se llega desde un itinerario o un favorito parada+línea. */
@@ -135,12 +150,12 @@ class StopDetailViewModel internal constructor(
     private val ticker: Ticker,
     private val config: StateFlow<ApiConfig>,
     private val favorites: StateFlow<List<Favorite>>,
-    private val lineColors: StateFlow<Map<String, Int>>,
     private val pollStop: suspend (String) -> StopFeed,
     private val fetchStop: suspend (String) -> StopFeed,
     private val recordRecentStop: suspend (String, Long, Int) -> Unit,
     private val toggleFavorite: suspend (FavoriteType, String, String?, Long) -> Unit,
     private val appScope: CoroutineScope,
+    private val walkingMinutesTo: suspend (String) -> Int? = { null },
 ) : ViewModel() {
     constructor(
         container: AppContainer,
@@ -154,22 +169,23 @@ class StopDetailViewModel internal constructor(
         ticker = container.ticker,
         config = container.configRepository.config,
         favorites = container.favorites,
-        lineColors = container.lineColors,
         pollStop = container.live::pollStop,
         fetchStop = container.live::fetchStop,
         recordRecentStop = { id, atMs, limit -> container.database.recentStops().record(id, atMs, limit) },
         toggleFavorite = { type, id, lineId, atMs -> container.database.favorites().toggle(type, id, lineId, atMs) },
         appScope = container.appScope,
+        walkingMinutesTo = { container.recentWalkingMinutesTo(it) },
     )
 
     private val refreshing = MutableStateFlow(false)
+    private val walkMinutes = MutableStateFlow<Int?>(null)
     private val selectedLine = MutableStateFlow(highlightLine?.let(::normalizeLine))
     private val fetchLock = Mutex()
 
     private val stopFeed = feeds
         .map { it[stopId] }
         .distinctUntilChanged()
-    private val feedState = combine(stopFeed, refreshing, selectedLine, ::FeedState)
+    private val feedState = combine(stopFeed, refreshing, selectedLine, walkMinutes, ::FeedState)
     private val freshnessConfigFlow = config.map { it.freshness }.distinctUntilChanged()
     private val freshnessWake = freshnessWakeFlow(
         entries = stopFeed.map(::listOfNotNull),
@@ -191,9 +207,9 @@ class StopDetailViewModel internal constructor(
         nowMs = ticker.currentTimeMs(),
         freshnessConfig = config.value.freshness,
         favorites = favorites.value,
-        lineColors = lineColors.value,
         selectedLine = selectedLine.value,
         refreshing = refreshing.value,
+        walkMinutes = walkMinutes.value,
     )
 
     private val _state = MutableStateFlow(currentState())
@@ -213,8 +229,7 @@ class StopDetailViewModel internal constructor(
                             feedState,
                             timeAndConfig,
                             favorites,
-                            lineColors,
-                        ) { catalogResult, feed, (nowMs, cfg), favs, colors ->
+                        ) { catalogResult, feed, (nowMs, cfg), favs ->
                             stopDetailUiState(
                                 stopId = stopId,
                                 catalogResult = catalogResult,
@@ -222,9 +237,9 @@ class StopDetailViewModel internal constructor(
                                 nowMs = nowMs,
                                 freshnessConfig = cfg.freshness,
                                 favorites = favs,
-                                lineColors = colors,
                                 selectedLine = feed.selectedLine,
                                 refreshing = feed.refreshing,
+                                walkMinutes = feed.walkMinutes,
                             )
                         }.distinctUntilChanged().collect { _state.value = it }
                     } else {
@@ -248,6 +263,7 @@ class StopDetailViewModel internal constructor(
             // Parada inexistente en el catálogo (A5-12): no consultar la API ni fingir un error de conexión.
             val catalogResult = catalog.value
             if (catalogResult?.isSuccess == true && catalogResult.getOrNull()?.stopByCode(stopId) == null) return
+            walkMinutes.value = walkingMinutesTo(stopId)
             fetch(reuseRecent = true)
             delay(config.value.polling.foregroundVisibleSec * 1_000L)
         }

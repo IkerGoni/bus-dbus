@@ -16,17 +16,18 @@ import eus.busdonostia.app.data.settings.SettingsStore
 import eus.busdonostia.app.data.settings.currentAppLanguage
 import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.Catalog
+import eus.busdonostia.app.domain.CatalogIndex
 import eus.busdonostia.app.domain.Favorite
 import eus.busdonostia.app.domain.Ticker
-import eus.busdonostia.app.domain.mergeLineColors
 import eus.busdonostia.app.engine.MonitoringStarter
+import eus.busdonostia.app.engine.MonitoringStore
 import eus.busdonostia.app.engine.createNotificationChannels
+import eus.busdonostia.app.ui.theme.LineColorRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -67,20 +68,26 @@ class AppContainer internal constructor(
 
     val dbusClient = DbusClient(http, config = { configRepository.config.value }, nowMs = nowMs)
 
-    /** Catálogo offline del APK, parseado fuera del hilo principal. null = cargando; fallo = bug de build. */
-    val catalog: StateFlow<Result<Catalog>?> = flow { emit(runCatching { app.assets.loadCatalog() }) }
+    private data class PreparedCatalog(val index: CatalogIndex, val lineColorRegistry: LineColorRegistry)
+
+    @Volatile
+    private var preparedCatalog: PreparedCatalog? = null
+
+    val catalogIndex: CatalogIndex? get() = preparedCatalog?.index
+    val lineColorRegistry: LineColorRegistry? get() = preparedCatalog?.lineColorRegistry
+
+    /** El índice y la paleta se preparan en IO antes de publicar el catálogo a las pantallas. */
+    val catalog: StateFlow<Result<Catalog>?> = flow {
+        emit(runCatching {
+            app.assets.loadCatalog().also {
+                preparedCatalog = PreparedCatalog(CatalogIndex(it), LineColorRegistry.from(it))
+            }
+        })
+    }
         .flowOn(Dispatchers.IO)
         .stateIn(appScope, SharingStarted.Eagerly, null)
 
     val location = LocationProvider(app) { configRepository.config.value.geo }
-
-    /** Colores de línea: oficiales del catálogo offline con override de los vistos en vivo. */
-    val lineColors: StateFlow<Map<String, Int>> = combine(
-        catalog,
-        database.lineColors().observeAll(),
-    ) { catalogResult, list ->
-        mergeLineColors(catalogResult?.getOrNull(), list.associate { it.lineId to it.colorArgb })
-    }.stateIn(appScope, SharingStarted.Eagerly, emptyMap())
 
     /** Favoritos de los 3 tipos, compartidos por todas las pantallas. */
     val favorites: StateFlow<List<Favorite>> = database.favorites().observeAll()
@@ -105,7 +112,6 @@ class AppContainer internal constructor(
         language = ::apiLanguage,
         config = { configRepository.config.value },
         onLiveFetch = settings::recordLiveFetch,
-        onLineColors = { database.lineColors().upsertAll(it) },
         scope = appScope,
         nowMs = nowMs,
     )
@@ -116,10 +122,16 @@ class AppContainer internal constructor(
         periodMs = { configRepository.config.value.polling.uiTickerSec * 1_000L },
     )
 
+    val monitoringStore = MonitoringStore(
+        preferences = { app.getSharedPreferences("alert_monitoring", Context.MODE_PRIVATE) },
+        scope = appScope,
+    )
+
     /** Arranca el motor de avisos con cada cambio de avisos y al abrir la app. */
     val monitoring = MonitoringStarter(
         context = app,
         alerts = alerts,
+        store = monitoringStore,
         scope = appScope,
         alertsConfig = { configRepository.config.value.alerts },
     )

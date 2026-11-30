@@ -11,6 +11,9 @@ fun remainingMinutes(arrival: Arrival, nowMs: Long): Int {
     return maxOf(0, arrival.minutesAtFetch - elapsedMin)
 }
 
+fun estimatedArrivalAtMs(arrival: Arrival): Long =
+    arrival.fetchedAtMs + arrival.minutesAtFetch * 60_000L
+
 /** Marcador del bot cuando no había destino real al crear el aviso: no filtra. */
 const val UNKNOWN_DESTINATION = "Servicio programado"
 

@@ -44,17 +44,25 @@ class LocationProvider(
         val lm = manager ?: return null
         if (!hasPermission()) return null
         val providers = providers()
-        // Atajo: una posición del sistema reciente (lastKnownMaxAgeSec) evita esperar al proveedor.
-        val maxAgeNs = geoConfig().lastKnownMaxAgeSec * 1_000_000_000L
-        val recent = providers.mapNotNull { lastKnown(lm, it) }
-            .filter { SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos < maxAgeNs }
-            .minByOrNull { it.accuracy }
-        if (recent != null) return recent
+        recent(lm, providers)?.let { return it }
         for (provider in providers) {
             val location = withTimeoutOrNull(timeoutMs) { request(lm, provider) }
             if (location != null) return location
         }
         return null
+    }
+
+    /** Posición reciente de los proveedores del sistema. No inicia una nueva solicitud. */
+    fun recent(): Location? {
+        val lm = manager ?: return null
+        return if (hasPermission()) recent(lm, providers()) else null
+    }
+
+    private fun recent(lm: LocationManager, providers: List<String>): Location? {
+        val maxAgeNs = geoConfig().lastKnownMaxAgeSec * 1_000_000_000L
+        return providers.mapNotNull { lastKnown(lm, it) }
+            .filter { SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos < maxAgeNs }
+            .minByOrNull { it.accuracy }
     }
 
     private fun lastKnown(lm: LocationManager, provider: String): Location? = try {

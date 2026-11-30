@@ -2,8 +2,6 @@ package eus.busdonostia.app.data.live
 
 import eus.busdonostia.app.data.api.DbusClient
 import eus.busdonostia.app.data.config.ApiConfig
-import eus.busdonostia.app.data.db.LineColorEntity
-import eus.busdonostia.app.data.db.lineColors
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.FreshnessLevel
 import eus.busdonostia.app.domain.PollingConfig
@@ -16,7 +14,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 
 private data class ActiveLiveConfig(
     val pollIntervalMs: Long,
@@ -26,15 +23,13 @@ private data class ActiveLiveConfig(
 
 /**
  * Única puerta a `tiemposParada` de la app, la pida la UI o el motor (H9). Guarda cada
- * resultado en [feeds], avisa de la hora de la última respuesta real (A07) y de los
- * colores de línea vistos en vivo. Una sola petición por parada a la vez (H16).
+ * resultado en [feeds], avisa de la hora de la última respuesta real (A07). Una sola petición por parada a la vez (H16).
  */
 class LiveRepository private constructor(
     private val client: DbusClient,
     /** `es` | `eu`: el idioma de la app. */
     private val language: () -> String,
     private val onLiveFetch: (fetchedAtMs: Long) -> Unit,
-    private val onLineColors: suspend (List<LineColorEntity>) -> Unit,
     private val scope: CoroutineScope,
     private val nowMs: () -> Long,
     private val activeConfig: () -> ActiveLiveConfig,
@@ -45,14 +40,12 @@ class LiveRepository private constructor(
         language: () -> String,
         config: () -> ApiConfig,
         onLiveFetch: (fetchedAtMs: Long) -> Unit,
-        onLineColors: suspend (List<LineColorEntity>) -> Unit,
         scope: CoroutineScope,
         nowMs: () -> Long = System::currentTimeMillis,
     ) : this(
         client = client,
         language = language,
         onLiveFetch = onLiveFetch,
-        onLineColors = onLineColors,
         scope = scope,
         nowMs = nowMs,
         activeConfig = {
@@ -70,7 +63,6 @@ class LiveRepository private constructor(
         language: () -> String,
         pollIntervalMs: () -> Long,
         onLiveFetch: (fetchedAtMs: Long) -> Unit,
-        onLineColors: suspend (List<LineColorEntity>) -> Unit,
         scope: CoroutineScope,
         nowMs: () -> Long = System::currentTimeMillis,
         historySize: () -> Int = { FreshnessConfig().liveFeedHistorySize },
@@ -80,7 +72,6 @@ class LiveRepository private constructor(
         client = client,
         language = language,
         onLiveFetch = onLiveFetch,
-        onLineColors = onLineColors,
         scope = scope,
         nowMs = nowMs,
         activeConfig = {
@@ -102,7 +93,6 @@ class LiveRepository private constructor(
         val feed = client.tiemposParada(stopId, language())
         live.record(stopId, feed)
         if (feed.status != StopFeedStatus.API_ERROR) onLiveFetch(feed.fetchedAtMs)
-        if (feed.status == StopFeedStatus.OK) scope.launch { onLineColors(feed.lineColors()) }
         feed
     }
 

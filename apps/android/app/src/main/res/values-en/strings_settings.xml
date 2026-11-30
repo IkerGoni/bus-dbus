@@ -24,9 +24,9 @@
     <string name="settings_battery_change">Change optimization</string>
     <string name="settings_section_data">Data</string>
     <string name="settings_counts_join">%1$s · %2$s</string>
-    <string name="settings_catalog_date">Offline catalog generated on</string>
-    <string name="settings_live_last">Last live query</string>
-    <string name="settings_live_never">No stop has been queried yet</string>
+    <string name="settings_catalog_date">Catalog date</string>
+    <string name="settings_live_last">Last live check</string>
+    <string name="settings_live_never">No checks yet</string>
     <string name="settings_section_about">About</string>
     <string name="settings_version">Version</string>
     <string name="settings_credit_times">Times: Dbus public API</string>

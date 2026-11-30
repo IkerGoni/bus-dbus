@@ -143,7 +143,6 @@ class AppContainerPollStopsLifecycleTest {
             withTimeout(5_000L) {
                 container.live.feeds.first { it["340"]?.latest?.fetchedAtMs == t0 }
                 container.settings.lastLiveFetchMs.first { it == t0 }
-                container.lineColors.first { it.isNotEmpty() }
             }
             firstPoll.cancel()
             assertEquals(1, requests.get())
@@ -204,7 +203,7 @@ class AppContainerPollStopsLifecycleTest {
 
             // Mismo patrón real de HomeScreen y StopDetailScreen: repeatOnLifecycle(STARTED).
             val homePollJob = launch(Dispatchers.Main) {
-                owner.repeatOnLifecycle(Lifecycle.State.STARTED) { homeVm.pollWhileVisible() }
+                owner.repeatOnLifecycle(Lifecycle.State.STARTED) { homeVm.pollWhileVisible("340") }
             }
             val homeStateJob = launch(Dispatchers.Main) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -227,7 +226,6 @@ class AppContainerPollStopsLifecycleTest {
                 homeVm.state.first { it.favorites.singleOrNull()?.view is ArrivalsView.Live }
                 detailVm.state.first { it.view is ArrivalsView.Live }
                 container.settings.lastLiveFetchMs.first { it == t0 }
-                container.lineColors.first { it.isNotEmpty() }
             }
             assertEquals(1, requests.get())
 

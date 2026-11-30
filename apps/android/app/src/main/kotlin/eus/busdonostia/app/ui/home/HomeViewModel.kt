@@ -32,9 +32,10 @@ import eus.busdonostia.app.domain.usableArrivals
 import eus.busdonostia.app.ui.alerts.alertItems
 import eus.busdonostia.app.ui.alerts.pollStops
 import eus.busdonostia.app.ui.alerts.setAlertActive
-import eus.busdonostia.app.ui.alerts.stopsToWatch
 import eus.busdonostia.app.ui.alerts.updateAlert
 import eus.busdonostia.app.ui.components.SharedOrigins
+import eus.busdonostia.app.ui.components.recentWalkingMinutesTo
+import eus.busdonostia.app.engine.MonitoringStatus
 import eus.busdonostia.app.ui.stops.StopRow
 import eus.busdonostia.app.ui.stops.favoriteRows
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +47,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -57,7 +59,11 @@ data class FavoriteStopCard(
     val arrivals: List<Arrival>,
     /** Filas precalculadas con `minutes` restantes para aislar `nowMs` del `HomeUiState`. */
     val rows: List<ArrivalRow> = emptyList(),
-)
+    /** Reservado para horas congeladas. Siempre null: los datos caducados pasan a `Error`. */
+    val frozenAtMs: Long? = null,
+) {
+    val key: String get() = SharedOrigins.favorite(row.stopId, row.favoriteLineId)
+}
 
 data class HomeUiState(
     /** null = cargando el catálogo; false = no se pudo leer. */
@@ -70,7 +76,8 @@ data class HomeUiState(
     val stopResults: List<CatalogStop> = emptyList(),
     val lineResults: List<CatalogLine> = emptyList(),
     val refreshing: Boolean = false,
-    val lineColors: Map<String, Int> = emptyMap(),
+    /** Reservado para horas congeladas del próximo aviso. Siempre null por la política de frescura. */
+    val nextAlertFrozenAtMs: Long? = null,
 ) {
     val loading: Boolean get() = catalogReady == null || !alertsLoaded
     val isEmpty: Boolean get() = !loading && nextAlert == null && favorites.isEmpty()
@@ -83,7 +90,7 @@ data class HomeUiState(
  */
 fun homeSharedOrigins(state: HomeUiState): List<String> = buildList {
     state.nextAlert?.let { add(SharedOrigins.NEXT_ALERT) }
-    state.favorites.forEach { add(SharedOrigins.favorite(it.row.stopId, it.row.favoriteLineId)) }
+    state.favorites.forEach { add(it.key) }
 }
 
 /** Paradas favoritas (STOP y STOP_LINE) con sus próximas llegadas en vivo. */
@@ -99,7 +106,10 @@ fun favoriteCards(
         val view = feedView(feeds, row.stopId, nowMs, freshnessConfig)
         val arrivals = filterArrivals(usableArrivals(view), row.favoriteLineId)
             .sortedBy { remainingMinutes(it, nowMs) }
-            .take(uiLimitsConfig.homeFavoriteMaxArrivals)
+            // Hasta `homeFavoriteMaxArrivals` salidas por línea (cada línea con sus propias próximas).
+            .groupBy { it.lineId }
+            .values
+            .flatMap { it.take(uiLimitsConfig.homeFavoriteMaxArrivals) }
         FavoriteStopCard(
             row = row,
             view = view,
@@ -120,13 +130,14 @@ internal fun homeUiState(
     uiLimitsConfig: UiLimitsConfig = UiLimitsConfig(),
     query: String = "",
     refreshing: Boolean = false,
-    lineColors: Map<String, Int> = emptyMap(),
+    monitoringActive: Boolean = true,
 ): HomeUiState {
     val catalog = catalogResult?.getOrNull()
     if (catalog == null) {
-        return HomeUiState(catalogReady = catalogResult?.let { false }, query = query, lineColors = lineColors)
+        return HomeUiState(catalogReady = catalogResult?.let { false }, query = query)
     }
-    val next = alerts?.let { nextAlert(alertItems(it, feeds, nowMs, freshnessConfig, alertsConfig)) }
+    // «Tu próximo aviso» solo mientras el motor vigila de verdad; si se interrumpió, lo explica Mis avisos.
+    val next = alerts?.takeIf { monitoringActive }?.let { nextAlert(alertItems(it, feeds, nowMs, freshnessConfig, alertsConfig)) }
     val searchLimit = uiLimitsConfig.homeSearchLimit
     return HomeUiState(
         catalogReady = true,
@@ -138,7 +149,6 @@ internal fun homeUiState(
         stopResults = searchStops(catalog, query, limit = searchLimit),
         lineResults = searchLines(catalog, query, limit = searchLimit),
         refreshing = refreshing,
-        lineColors = lineColors,
     )
 }
 
@@ -152,13 +162,14 @@ class HomeViewModel internal constructor(
     private val feeds: StateFlow<Map<String, StopFeeds>>,
     private val ticker: Ticker,
     private val config: StateFlow<ApiConfig>,
-    private val lineColors: StateFlow<Map<String, Int>>,
     private val pollWatched: suspend (Flow<Set<String>>) -> Unit,
     private val fetchStops: suspend (Set<String>) -> Unit,
     private val pauseAlert: (AlertRule) -> Unit,
     private val undoPauseAlert: (AlertRule) -> Unit,
     private val toggleFavorite: suspend (FavoriteType, String, String?, Long) -> Unit,
     private val appScope: CoroutineScope,
+    private val monitoring: StateFlow<MonitoringStatus> = MutableStateFlow(MonitoringStatus.Watching),
+    private val walkingMinutes: suspend (String) -> Int? = { null },
 ) : ViewModel() {
     constructor(container: AppContainer) : this(
         catalog = container.catalog,
@@ -167,13 +178,14 @@ class HomeViewModel internal constructor(
         feeds = container.live.feeds,
         ticker = container.ticker,
         config = container.configRepository.config,
-        lineColors = container.lineColors,
         pollWatched = { watchedStops -> container.pollStops(watchedStops) },
         fetchStops = { stops -> container.live.fetchStops(stops) },
         pauseAlert = { rule -> container.setAlertActive(rule, false) },
         undoPauseAlert = container::updateAlert,
         toggleFavorite = { type, stopId, lineId, atMs -> container.database.favorites().toggle(type, stopId, lineId, atMs) },
         appScope = container.appScope,
+        monitoring = container.monitoringStore.status,
+        walkingMinutes = { container.recentWalkingMinutesTo(it) },
     )
 
     private val query = MutableStateFlow("")
@@ -205,7 +217,7 @@ class HomeViewModel internal constructor(
         uiLimitsConfig = config.value.uiLimits,
         query = query.value,
         refreshing = refreshing.value,
-        lineColors = lineColors.value,
+        monitoringActive = monitoring.value == MonitoringStatus.Watching,
     )
 
     private val _state = MutableStateFlow(currentState())
@@ -224,8 +236,8 @@ class HomeViewModel internal constructor(
                             catalog,
                             inputs,
                             liveAndConfig,
-                            lineColors,
-                        ) { catalogResult, input, (allFeeds, nowMs, cfg), colors ->
+                            monitoring,
+                        ) { catalogResult, input, (allFeeds, nowMs, cfg), monitoringStatus ->
                             homeUiState(
                                 catalogResult = catalogResult,
                                 favorites = input.favorites,
@@ -237,7 +249,7 @@ class HomeViewModel internal constructor(
                                 uiLimitsConfig = cfg.uiLimits,
                                 query = input.query,
                                 refreshing = input.refreshing,
-                                lineColors = colors,
+                                monitoringActive = monitoringStatus == MonitoringStatus.Watching,
                             )
                         }.distinctUntilChanged().collect { _state.value = it }
                     } else {
@@ -248,20 +260,21 @@ class HomeViewModel internal constructor(
         }
     }
 
-    private val watched = combine(favorites, alerts) { favs, rules ->
-        favoriteStops(favs) + stopsToWatch(rules.orEmpty())
-    }
+    /**
+     * Sondeo de la favorita desplegada mientras la pantalla está visible; el ciclo de vida de
+     * Inicio lo cancela al plegar, buscar o salir. El próximo aviso lo mantiene fresco el motor.
+     */
+    suspend fun pollWhileVisible(expandedStopId: String) = pollWatched(flowOf(setOf(expandedStopId)))
 
-    /** Sondeo de favoritas y avisos activos mientras la pantalla está visible. */
-    suspend fun pollWhileVisible() = pollWatched(watched)
+    suspend fun walkingMinutesTo(stopId: String): Int? = walkingMinutes(stopId)
 
-    /** Pull-to-refresh y `Reintentar`. */
-    fun refresh() {
-        val stops = favoriteStops(favorites.value) + stopsToWatch(alerts.value.orEmpty())
+    /** Pull-to-refresh y `Reintentar` de la favorita desplegada. */
+    fun refresh(expandedStopId: String?) {
+        if (expandedStopId == null) return
         viewModelScope.launch {
             refreshing.value = true
             try {
-                fetchStops(stops)
+                fetchStops(setOf(expandedStopId))
             } finally {
                 refreshing.value = false
             }
@@ -284,6 +297,3 @@ class HomeViewModel internal constructor(
         }
     }
 }
-
-private fun favoriteStops(favorites: List<Favorite>): Set<String> =
-    favorites.filter { it.type != FavoriteType.LINE }.mapNotNullTo(sortedSetOf()) { it.stopId }

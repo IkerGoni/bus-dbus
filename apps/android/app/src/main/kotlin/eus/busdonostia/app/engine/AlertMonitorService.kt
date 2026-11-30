@@ -47,8 +47,8 @@ class AlertMonitorService : Service() {
     /** Despierta la vuelta antes de tiempo (nuevo arranque o cambio en los avisos). */
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
-    @Volatile
     private var lastStartId = 0
+    private var stopping = false
 
     private val container: AppContainer get() = (application as BusDonostiaApp).container
 
@@ -82,14 +82,10 @@ class AlertMonitorService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onCreate() {
-        super.onCreate()
-        running = true
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val now = System.currentTimeMillis()
         val cfg = container.configRepository.config.value
+        val store = container.monitoringStore
         val saved = container.alerts.value
         val suppressed = if (saved != null) {
             unnotifiedAlerts.prune(
@@ -108,37 +104,60 @@ class AlertMonitorService : Service() {
             alertsConfig = cfg.alerts,
         )
         if (!promoteToForeground(watching)) {
-            loop?.cancel()
-            loop = null
-            running = false
-            stopSelf()
+            val previous = (store.status.value as? MonitoringStatus.Starting)?.previousStop
+            stopInterrupted(previous ?: MonitoringStopReason.SERVICE_LOST)
             return START_NOT_STICKY
         }
         cancelStopped(this)
+        val keepLoop = !stopping && loop?.isActive == true
+        stopping = false
         lastStartId = startId
-        running = true
-        if (loop?.isActive == true) {
+        if (keepLoop) {
+            store.foregroundAlreadyWatching()
             wake.trySend(Unit)
         } else {
-            loop = scope.launch { runUntilStopped() }
+            loop = scope.launch {
+                try {
+                    store.foregroundReady()
+                    runUntilStopped()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Se interrumpió la vigilancia en segundo plano", e)
+                    withContext(Dispatchers.Main.immediate) {
+                        if (!stopping) stopInterrupted(MonitoringStopReason.SERVICE_LOST)
+                    }
+                }
+            }
         }
         return START_NOT_STICKY
     }
 
     /** Android 15+: `dataSync` tiene 6 h cada 24 h. Con el tope de `maxWatchHours` (3 h por defecto) no debería pasar; si pasa, se avisa. */
-    override fun onTimeout(startId: Int, fgsType: Int) {
-        loop?.cancel()
-        loop = null
-        running = false
+    override fun onTimeout(startId: Int) = stopForTimeLimit()
+
+    override fun onTimeout(startId: Int, fgsType: Int) = stopForTimeLimit()
+
+    private fun stopForTimeLimit() {
+        if (stopping) return
         try {
-            notifyStopped(this, R.string.notif_stopped_time_limit)
+            stopInterrupted(MonitoringStopReason.TIME_LIMIT)
         } finally {
-            stopSelf()
+            notifyStopped(this, R.string.notif_stopped_time_limit)
         }
     }
 
+    /** Parada no pedida por el motor: queda registrada para que Mis avisos ofrezca reanudar. */
+    private fun stopInterrupted(reason: MonitoringStopReason) {
+        stopping = true
+        container.monitoringStore.interrupted(reason)
+        loop?.cancel()
+        loop = null
+        stopSelf()
+    }
+
     override fun onDestroy() {
-        running = false
+        if (!stopping) container.monitoringStore.interrupted(MonitoringStopReason.SERVICE_LOST)
         loop = null
         scope.cancel()
         super.onDestroy()
@@ -192,42 +211,41 @@ class AlertMonitorService : Service() {
             while (true) {
                 val action = watchUntilDone()
                 if (action == EngineAction.STOP_NO_SERVICE) {
-                    val stopMin = container.configRepository.config.value.polling.noServiceStopMin
-                    notifyStopped(this, R.string.notif_stopped_no_service, stopMin)
+                    withContext(Dispatchers.Main.immediate) {
+                        val stopMin = container.configRepository.config.value.polling.noServiceStopMin
+                        stopInterrupted(MonitoringStopReason.NO_SERVICE)
+                        notifyStopped(this@AlertMonitorService, R.string.notif_stopped_no_service, stopMin)
+                    }
+                    return
                 }
-                val stopId = lastStartId
-                running = false
-                val alertsCfg = container.configRepository.config.value.alerts
-                val latestRules = savedRules()
-                val suppressed = unnotifiedAlerts.prune(
-                    currentRules = latestRules,
-                    canNotifyAlert = { canNotifyAlert(this, it) },
-                    canNotifyWatchExpired = { canNotifyArrivals(this) },
-                )
-                // Un aviso guardado antes de soltar `running` no arrancó el servicio (lo veía vivo): se relee la BD.
-                if (resumeAfterStop(
+                // Handoff en hilo principal con `onStartCommand`: un startId que llega durante la
+                // relectura de Room (o un aviso guardado justo antes) mantiene el bucle vivo.
+                val stopped = withContext(Dispatchers.Main.immediate) {
+                    val stopId = lastStartId
+                    val store = container.monitoringStore
+                    store.checkingForNewRules()
+                    val alertsCfg = container.configRepository.config.value.alerts
+                    val latestRules = savedRules()
+                    val suppressed = unnotifiedAlerts.prune(
+                        currentRules = latestRules,
+                        canNotifyAlert = { canNotifyAlert(this@AlertMonitorService, it) },
+                        canNotifyWatchExpired = { canNotifyArrivals(this@AlertMonitorService) },
+                    )
+                    val needsMoreWatching = resumeAfterStop(
                         action = action,
                         rules = latestRules,
                         nowMs = System.currentTimeMillis(),
-                        canNotify = { canNotifyAlert(this, it.mode) },
+                        canNotify = { canNotifyAlert(this@AlertMonitorService, it.mode) },
                         skipRuleIds = suppressed.keys,
                         alertsConfig = alertsCfg,
                     )
-                ) {
-                    running = true
-                    continue
-                }
-                // Handoff sincronizado en hilo principal con `onStartCommand`: evita dejar el servicio vivo sin bucle.
-                val stopped = withContext(Dispatchers.Main.immediate) {
-                    if (lastStartId != stopId) {
-                        running = true
-                        false
-                    } else if (stopSelfResult(stopId)) {
+                    if (!needsMoreWatching && lastStartId == stopId && stopSelfResult(stopId)) {
+                        stopping = true
                         loop = null
-                        running = false
+                        store.idle()
                         true
                     } else {
-                        running = true
+                        store.continueWatching()
                         false
                     }
                 }
@@ -282,13 +300,8 @@ class AlertMonitorService : Service() {
 
         internal val unnotifiedAlerts = UnnotifiedAlertRegistry()
 
-        /** El servicio está vivo (o arrancando): no hace falta volver a arrancarlo. */
-        @Volatile
-        var running = false
-            private set
-
         /** Arranca la vigilancia. En Android 12+/15+ puede fallar en segundo plano o por cuota `dataSync`; devuelve false sin tumbar la app. */
-        fun start(context: Context): Boolean = try {
+        internal fun start(context: Context): Boolean = try {
             ContextCompat.startForegroundService(context, Intent(context, AlertMonitorService::class.java))
             true
         } catch (e: IllegalStateException) {
