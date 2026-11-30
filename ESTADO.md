@@ -1,6 +1,6 @@
 # Estado — bus-dbus
 
-Actualizado: 2026-11-30 · Última sesión: consolidación del monorepo y precisión de seguimiento M1 (observaciones reportadas el 2026-11-29)
+Actualizado: 2026-11-30 · Última sesión: remediación de auditoría v1.3 en `integration/badator-v13` (aprobada con 0 hallazgos en re-auditoría ciega R5) y consolidación M1 (observaciones reportadas el 2026-11-29)
 
 ## Objetivo actual
 
@@ -13,6 +13,9 @@ Histórico de sesiones anteriores: `git log` y
 
 ## Hecho en esta sesión
 
+- **Remediación de auditoría Android v1.3 en `integration/badator-v13` ([`docs/auditoria/2026-11-v13-remediacion.md`](docs/auditoria/2026-11-v13-remediacion.md)):**
+  - Cerrados los 9 hallazgos confirmados (`M1` tema oscuro raíz + hojas, `M2` clearances IME y scroll de errores en `AlertEditScreen`, `M3` formato `>= 60 min`, `validatedClockTime` con `FreshnessConfig` en `Europe/Madrid` y layout hero sin recorte, `M4` cota peatonal con `GeoConfig` y píldora solo distancia, `m1` `FavoriteStar` + `maxLines = 2`, `m2` catálogo offline con colores ARGB oficiales en `39/39` líneas, `m3` slider discreto sin chips duplicados, `n1` divisores simétricos + `bodySmall` OSM y retirada de `arrivalDividerInset`, `n2` tokens radar y `headerWashAlpha` en `design-tokens.json`).
+  - Re-auditoría adversarial ciega cerrada con **`APPROVED (0 BLOCKER · 0 MAJOR · 0 MINOR · 0 NIT)`** en R5 y recuentos sincronizados (`304` tests totales: `55` TS en `packages/**` + `249` Android debug / `190` release, `lintDebug` `0` errores, `check-identity.mjs` = `0`).
 - **Fase 1 — Bot de Telegram archivado ([ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md)):**
   - Tag `archive/bot-2026-11-29` creado sobre el último commit con bot (`10f5924`).
   - Catálogo único consolidado en `packages/contracts/data/` (`dbus-catalog.json` + `dbus-stop-coordinates.json`, cierra H17/P12) con generadores y refresco semanal en `tools/catalog/`; Gradle de Android apunta a esa ruta y mantiene los conteos `548 / 514 / 39 / 127`.
