@@ -98,6 +98,7 @@ import eus.busdonostia.app.ui.components.SharedKeys
 import eus.busdonostia.app.ui.components.SharedOrigins
 import eus.busdonostia.app.ui.components.SkeletonList
 import eus.busdonostia.app.ui.components.SkeletonVariant
+import eus.busdonostia.app.ui.components.arrivalMinutesText
 import eus.busdonostia.app.ui.components.clockOf
 import eus.busdonostia.app.ui.components.lineColor
 import eus.busdonostia.app.ui.components.motionAnimateItem
@@ -185,7 +186,11 @@ internal fun HomeContent(
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(title = stringResource(R.string.app_name)) {
                 IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_open))
+                    Icon(
+                        Icons.Outlined.Settings,
+                        contentDescription = stringResource(R.string.settings_open),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
             SearchPill(
@@ -301,6 +306,7 @@ private fun SearchResults(
                     Text(
                         text = stop.desc,
                         style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -328,6 +334,7 @@ private fun SearchResults(
                     Text(
                         text = line.destinations.joinToString(" · "),
                         style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -367,7 +374,7 @@ private fun ResultCardRow(
  * baliza radar GPS / icono reloj, cuenta atrás `42.sp` `tnum` y acción rápida `Pausar`.
  */
 @Composable
-private fun NextAlertCard(
+internal fun NextAlertCard(
     item: AlertItem,
     view: ArrivalsView?,
     colorArgb: Int?,
@@ -441,7 +448,7 @@ private fun NextAlertCard(
                     }
                     AnimatedMinutesText(
                         minutes = minutes,
-                        formattedText = if (minutes <= 0) stringResource(R.string.minutes_now) else stringResource(R.string.minutes_short, minutes),
+                        formattedText = arrivalMinutesText(minutes),
                         style = CountdownHero,
                         color = metricColor,
                     )
@@ -550,7 +557,7 @@ private fun LazyListScope.favorites(
 }
 
 @Composable
-private fun FavoriteCard(
+internal fun FavoriteCard(
     card: FavoriteStopCard,
     lineColors: Map<String, Int>,
     origin: String,
@@ -571,28 +578,34 @@ private fun FavoriteCard(
             verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
             ) {
-                Text(
-                    text = row.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .optionalSharedElement(SharedKeys.stopTitle(row.stopId, origin)),
-                )
-                row.favoriteLineId?.let { lineId ->
-                    LineBadge(
-                        lineId = lineId,
-                        colorArgb = lineColors[lineId],
-                        size = DesignTokens.lineBadgeChipSize,
-                        modifier = Modifier.optionalSharedElement(SharedKeys.line(row.stopId, lineId, origin)),
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
+                ) {
+                    Text(
+                        text = row.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .optionalSharedElement(SharedKeys.stopTitle(row.stopId, origin)),
                     )
+                    row.favoriteLineId?.let { lineId ->
+                        LineBadge(
+                            lineId = lineId,
+                            colorArgb = lineColors[lineId],
+                            size = DesignTokens.lineBadgeChipSize,
+                            modifier = Modifier.optionalSharedElement(SharedKeys.line(row.stopId, lineId, origin)),
+                        )
+                    }
                 }
-                Spacer(Modifier.weight(1f))
                 FavoriteStar(
                     checked = true,
                     onToggle = onUnstar,

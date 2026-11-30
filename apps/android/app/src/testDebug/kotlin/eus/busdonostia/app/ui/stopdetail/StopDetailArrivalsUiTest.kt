@@ -4,8 +4,11 @@ import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.Arrival
@@ -20,6 +23,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -76,5 +82,177 @@ class StopDetailArrivalsUiTest {
 
         compose.onNodeWithText("Ospitaleak").assertExists()
         compose.onNodeWithText("1281", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `NextBusHeroBoard formatea esperas de 60 minutos o mas en horas y minutos`() {
+        val now = 1_700_000_000_000L
+        val row65 = ArrivalRow(
+            key = "hero-65",
+            arrival = Arrival("28", "32", "Ospitaleak", 65, null, ArrivalSource.SCHEDULED, now, null),
+            minutes = 65,
+        )
+        val row60 = ArrivalRow(
+            key = "hero-60",
+            arrival = Arrival("5", "5", "Benta Berri", 60, null, ArrivalSource.LIVE, now, null),
+            minutes = 60,
+        )
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    Column {
+                        NextBusHeroBoard(
+                            row = row65,
+                            colorArgb = null,
+                            stopName = "Boulevard 15",
+                            starred = false,
+                            onStar = {},
+                            onBell = {},
+                        )
+                        NextBusHeroBoard(
+                            row = row60,
+                            colorArgb = null,
+                            stopName = "Boulevard 15",
+                            starred = false,
+                            onStar = {},
+                            onBell = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(context.getString(R.string.hours_minutes_short, 1, 5)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.hours_short, 1)).assertExists()
+    }
+
+    @Test
+    fun `NextBusHeroBoard muestra clockTime coherente y oculta desviados o invalidos`() {
+        val fetchedAtMs = 1_700_000_000_000L
+        val formatter = DateTimeFormatter.ofPattern("HH:mm")
+        val zone = ZoneId.systemDefault()
+        val expectedValid = Instant.ofEpochMilli(fetchedAtMs + 8 * 60_000L).atZone(zone)
+        val validClock = formatter.format(expectedValid)
+        val expectedDrifted = Instant.ofEpochMilli(fetchedAtMs + 12 * 60_000L).atZone(zone)
+        val driftedClock = formatter.format(expectedDrifted.plusHours(4))
+        val invalidClock = "25:99"
+
+        val validRow = ArrivalRow(
+            key = "hero-valid",
+            arrival = Arrival("28", "32", "Ospitaleak", 8, validClock, ArrivalSource.LIVE, fetchedAtMs, null),
+            minutes = 8,
+        )
+        val driftedRow = ArrivalRow(
+            key = "hero-drifted",
+            arrival = Arrival("5", "5", "Benta Berri", 12, driftedClock, ArrivalSource.SCHEDULED, fetchedAtMs, null),
+            minutes = 12,
+        )
+        val invalidRow = ArrivalRow(
+            key = "hero-invalid",
+            arrival = Arrival("13", "13", "Altza", 15, invalidClock, ArrivalSource.SCHEDULED, fetchedAtMs, null),
+            minutes = 15,
+        )
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    Column {
+                        NextBusHeroBoard(
+                            row = validRow,
+                            colorArgb = null,
+                            stopName = "Boulevard 15",
+                            starred = false,
+                            onStar = {},
+                            onBell = {},
+                        )
+                        NextBusHeroBoard(
+                            row = driftedRow,
+                            colorArgb = null,
+                            stopName = "Boulevard 15",
+                            starred = false,
+                            onStar = {},
+                            onBell = {},
+                        )
+                        NextBusHeroBoard(
+                            row = invalidRow,
+                            colorArgb = null,
+                            stopName = "Boulevard 15",
+                            starred = false,
+                            onStar = {},
+                            onBell = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(validClock).assertExists()
+        compose.onNodeWithText(driftedClock).assertDoesNotExist()
+        compose.onNodeWithText(invalidClock).assertDoesNotExist()
+    }
+
+    @Test
+    fun `ArrivalRow muestra clockTime coherente y oculta desviados o invalidos`() {
+        val fetchedAtMs = 1_700_000_000_000L
+        val formatter = DateTimeFormatter.ofPattern("HH:mm")
+        val zone = ZoneId.systemDefault()
+        val heroClock = formatter.format(Instant.ofEpochMilli(fetchedAtMs + 4 * 60_000L).atZone(zone))
+        val validRowClock = formatter.format(Instant.ofEpochMilli(fetchedAtMs + 10 * 60_000L).atZone(zone))
+        val driftedRowClock = formatter.format(Instant.ofEpochMilli(fetchedAtMs + 16 * 60_000L).atZone(zone).plusHours(4))
+        val invalidClock = "25:99"
+
+        val arrivals = listOf(
+            Arrival("28", "32", "Hero Ospitaleak", 4, heroClock, ArrivalSource.LIVE, fetchedAtMs, null),
+            Arrival("5", "5", "Destino coherente", 10, validRowClock, ArrivalSource.LIVE, fetchedAtMs, null),
+            Arrival("13", "13", "Destino desviado", 16, driftedRowClock, ArrivalSource.SCHEDULED, fetchedAtMs, null),
+            Arrival("26", "26", "Destino invalido", 20, invalidClock, ArrivalSource.SCHEDULED, fetchedAtMs, null),
+        )
+        val state = StopDetailUiState(
+            stopId = "1281",
+            name = "Boulevard 15",
+            lineIds = listOf("5", "13", "26", "28"),
+            view = ArrivalsView.Live(arrivals, notice = null, fetchedAtMs = fetchedAtMs),
+            rows = arrivals.mapIndexed { idx, arrival -> ArrivalRow("row-$idx", arrival, arrival.minutesAtFetch) },
+        )
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    StopDetailContent(
+                        state = state,
+                        highlightLine = null,
+                        sharedOrigin = null,
+                        hasDirections = false,
+                        onBack = {},
+                        onOpenDirections = {},
+                        onToggleStopStar = {},
+                        onSelectLine = {},
+                        onToggleFilteredLineStar = {},
+                        onToggleArrivalStar = {},
+                        onRefresh = {},
+                        onCreateAlert = { _, _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val listNode = compose.onNode(hasScrollToNodeAction())
+        listNode.performScrollToNode(hasText("Destino coherente"))
+        compose.waitForIdle()
+        compose.onNodeWithText(validRowClock).assertExists()
+
+        listNode.performScrollToNode(hasText("Destino desviado"))
+        compose.waitForIdle()
+        compose.onNodeWithText("Destino desviado").assertExists()
+        compose.onNodeWithText(driftedRowClock).assertDoesNotExist()
+
+        listNode.performScrollToNode(hasText("Destino invalido"))
+        compose.waitForIdle()
+        compose.onNodeWithText("Destino invalido").assertExists()
+        compose.onNodeWithText(invalidClock).assertDoesNotExist()
     }
 }

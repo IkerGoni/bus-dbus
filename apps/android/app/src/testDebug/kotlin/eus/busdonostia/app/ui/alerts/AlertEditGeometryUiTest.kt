@@ -15,7 +15,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -29,6 +32,7 @@ import androidx.test.core.app.ApplicationProvider
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.AlertDraft
 import eus.busdonostia.app.domain.AlertMode
+import eus.busdonostia.app.domain.DraftError
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.components.LocalRootInsets
 import eus.busdonostia.app.ui.components.RootInsets
@@ -311,5 +315,113 @@ class AlertEditGeometryUiTest {
             "El botón Volver debe quedar por encima de la barra inferior",
             boundsWithInset.bottom <= rootHeight - 48.dp,
         )
+    }
+
+    @Test
+    fun `errores de validacion hacen auto scroll sobre Guardar con IME sin swipe manual`() {
+        val base = filledState()
+        var uiState by mutableStateOf(
+            base.copy(
+                draft = base.draft.copy(lineId = null, destination = null),
+                errors = emptyList(),
+                showErrors = false,
+            ),
+        )
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(
+                    LocalReducedMotion provides true,
+                    LocalDensity provides Density(1f),
+                    LocalRootInsets provides RootInsets(
+                        topBar = 24.dp,
+                        bottomBar = 48.dp,
+                        imeBottom = 280.dp,
+                        dockVisible = false,
+                        horizontalConsumedByShell = true,
+                    ),
+                ) {
+                    Box(Modifier.fillMaxSize().testTag("edit-errors-root")) {
+                        AlertEditContentView(
+                            state = uiState,
+                            modeChannelNotice = BlockedChannelNotice.NONE,
+                            onDone = {},
+                            onOpenChannelSettings = {},
+                            onOpenStopPicker = {},
+                            onCloseStopPicker = {},
+                            onStopQuery = {},
+                            onSelectStop = {},
+                            onSelectLine = {},
+                            onSelectDestination = {},
+                            onSetMinutes = {},
+                            onSetMode = {},
+                            onSave = {},
+                            onConfirmConflict = {},
+                            onDismissConflict = {},
+                            bottomCtaInsets = WindowInsets(bottom = 280.dp),
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        uiState = uiState.copy(
+            errors = listOf(DraftError.NO_LINE),
+            showErrors = true,
+        )
+        compose.waitForIdle()
+
+        val saveLabel = context.getString(R.string.alert_save)
+        val errorLabel = context.getString(R.string.alert_error_no_line)
+        val saveBounds = compose.onNodeWithText(saveLabel).getBoundsInRoot()
+        val errorBounds = compose.onNodeWithText(errorLabel).getBoundsInRoot()
+
+        assertTrue("El error debe ser visible sin swipe manual", errorBounds.bottom > errorBounds.top)
+        assertTrue("El error debe quedar dentro de la parte superior del viewport", errorBounds.top >= 0.dp)
+        val gapAboveCta = saveBounds.top - errorBounds.bottom
+        assertTrue(
+            "El error debe quedar sobre el CTA Guardar con holgura acotada (gap=$gapAboveCta)",
+            gapAboveCta >= 8.dp && gapAboveCta <= 64.dp,
+        )
+    }
+
+    @Test
+    fun `selector de antelacion muestra slider sin chips rapidos clickables duplicados`() {
+        val state = filledState()
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(
+                    LocalReducedMotion provides true,
+                    LocalDensity provides Density(1f),
+                ) {
+                    AlertEditContentView(
+                        state = state,
+                        modeChannelNotice = BlockedChannelNotice.NONE,
+                        onDone = {},
+                        onOpenChannelSettings = {},
+                        onOpenStopPicker = {},
+                        onCloseStopPicker = {},
+                        onStopQuery = {},
+                        onSelectStop = {},
+                        onSelectLine = {},
+                        onSelectDestination = {},
+                        onSetMinutes = {},
+                        onSetMode = {},
+                        onSave = {},
+                        onConfirmConflict = {},
+                        onDismissConflict = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription(context.getString(R.string.alert_minutes_slider)).assertExists()
+        listOf(2, 5, 10, 15).forEach { minutes ->
+            val chipLabel = context.getString(R.string.alert_minutes_chip, minutes)
+            compose.onNode(hasText(chipLabel) and hasClickAction()).assertDoesNotExist()
+        }
     }
 }

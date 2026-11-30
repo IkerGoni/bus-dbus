@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -162,7 +163,11 @@ internal fun StopsContentView(
     Column(modifier.fillMaxSize()) {
         ScreenHeader(title = stringResource(R.string.stops_title)) {
             IconButton(onClick = onRefreshLocation) {
-                Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.stops_refresh_location))
+                Icon(
+                    Icons.Filled.MyLocation,
+                    contentDescription = stringResource(R.string.stops_refresh_location),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
         SearchPill(
@@ -373,7 +378,11 @@ private fun LocationPrompt(onAllow: () -> Unit) {
             ) {
                 EmptyStopsIllustration(size = DesignTokens.headerMinHeight)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
-                    Text(stringResource(R.string.stops_location_title), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.stops_location_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     Text(
                         stringResource(R.string.stops_location_body),
                         style = MaterialTheme.typography.bodyMedium,
@@ -419,7 +428,7 @@ fun distanceText(meters: Long): String =
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StopCard(
+internal fun StopCard(
     row: StopRow,
     lineColors: Map<String, Int>,
     origin: String,
@@ -438,18 +447,23 @@ private fun StopCard(
                 bottom = DesignTokens.spacingMd,
             ),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = row.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .optionalSharedElement(SharedKeys.stopTitle(row.stopId, origin)),
-                )
-                Spacer(Modifier.weight(1f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = row.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.optionalSharedElement(SharedKeys.stopTitle(row.stopId, origin)),
+                    )
+                }
                 FavoriteStar(
                     checked = row.starred,
                     onToggle = onStar,
@@ -488,14 +502,18 @@ private fun StopCard(
                         )
                     }
                 }
-                if (row.meters != null && row.walkMinutes != null) {
+                if (row.meters != null) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(DesignTokens.cornerRadiusPill),
                         modifier = Modifier.padding(start = DesignTokens.spacingSm),
                     ) {
                         Text(
-                            text = stringResource(R.string.stops_distance_walk, distanceText(row.meters), row.walkMinutes),
+                            text = if (row.walkMinutes != null) {
+                                stringResource(R.string.stops_distance_walk, distanceText(row.meters), row.walkMinutes)
+                            } else {
+                                distanceText(row.meters)
+                            },
                             style = MonoClock,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

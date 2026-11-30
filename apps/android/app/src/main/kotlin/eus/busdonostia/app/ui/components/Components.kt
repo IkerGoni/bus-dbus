@@ -179,6 +179,8 @@ fun MotionFilterChip(
         leadingIcon = leadingIcon,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+            iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
             selectedContainerColor = Color.Transparent,
             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
             selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -336,7 +338,11 @@ fun SearchPill(
                         onQueryChange("")
                     },
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.search_clear))
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.search_clear),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         },
@@ -507,7 +513,7 @@ fun MinutesLabel(
     val imminent = highlightImminent && live && minutes <= 2
     val tint = if (live) colors.live else colors.scheduled
     val sourceText = stringResource(if (live) R.string.source_live else R.string.source_scheduled)
-    val text = if (minutes <= 0) stringResource(R.string.minutes_now) else stringResource(R.string.minutes_short, minutes)
+    val text = arrivalMinutesText(minutes)
     val a11y = "$sourceText, $text"
 
     if (imminent) {
