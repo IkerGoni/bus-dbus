@@ -183,27 +183,29 @@ internal fun resolveRootBottomDockInset(
     imeVisible: Boolean,
 ): Dp = if (imeVisible) systemBottomInset else maxOf(dockInset, systemBottomInset)
 
-internal fun resolveSnackbarBottomClearance(
-    visibleDockHeight: Dp,
-    imeBottomInset: Dp,
-    systemBottomInset: Dp,
-): Dp {
-    val bottomObstacle = maxOf(systemBottomInset, visibleDockHeight, imeBottomInset)
-    return (bottomObstacle - systemBottomInset).coerceAtLeast(0.dp)
-}
-
-internal fun resolveAlertsFabAllowance(
+internal fun resolveAlertsFabObstacle(
     route: String?,
     visibleRoutes: List<String?>,
+    rootBottomInset: Dp,
     imeVisible: Boolean,
     imeBottomInset: Dp,
 ): Dp {
     val alertsVisible = route == Destination.ALERTS.route || Destination.ALERTS.route in visibleRoutes
     return if (alertsVisible && !imeVisible && imeBottomInset <= 0.dp) {
-        DesignTokens.floatingDockHeight + DesignTokens.spacingLg
+        rootBottomInset + DesignTokens.floatingDockHeight + DesignTokens.spacingLg
     } else {
         0.dp
     }
+}
+
+internal fun resolveSnackbarBottomClearance(
+    visibleDockHeight: Dp,
+    imeBottomInset: Dp,
+    alertsFabObstacle: Dp,
+    systemBottomInset: Dp,
+): Dp {
+    val bottomObstacle = maxOf(systemBottomInset, visibleDockHeight, imeBottomInset, alertsFabObstacle)
+    return (bottomObstacle - systemBottomInset).coerceAtLeast(0.dp)
 }
 
 internal data class AppNavTransitions(
@@ -405,15 +407,17 @@ internal fun AppShellScaffoldLayout(
         contentColor = MaterialTheme.colorScheme.onBackground,
         contentWindowInsets = contentWindowInsets,
         snackbarHost = {
-            val aboveAddAlert = resolveAlertsFabAllowance(
+            val alertsFabObstacle = resolveAlertsFabObstacle(
                 route = route,
                 visibleRoutes = visibleRoutes,
+                rootBottomInset = rootBottomInset,
                 imeVisible = imeVisible,
                 imeBottomInset = imeBottomInset,
             )
-            val aboveBottomObstacle = resolveSnackbarBottomClearance(
+            val extraBottomPadding = resolveSnackbarBottomClearance(
                 visibleDockHeight = visibleDockHeight,
                 imeBottomInset = imeBottomInset,
+                alertsFabObstacle = alertsFabObstacle,
                 systemBottomInset = systemBottomInset,
             )
             SnackbarHost(
@@ -423,7 +427,7 @@ internal fun AppShellScaffoldLayout(
                     .padding(
                         start = DesignTokens.spacingLg,
                         end = DesignTokens.spacingLg,
-                        bottom = aboveBottomObstacle + aboveAddAlert,
+                        bottom = extraBottomPadding,
                     ),
             )
         },

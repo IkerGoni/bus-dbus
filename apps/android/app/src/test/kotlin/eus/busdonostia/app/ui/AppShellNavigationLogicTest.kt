@@ -113,11 +113,13 @@ class AppShellNavigationLogicTest {
             48.dp,
             resolveRootBottomDockInset(dockInset = 32.dp, systemBottomInset = 48.dp, imeVisible = false),
         )
+        val expectedFabAllowance = DesignTokens.floatingDockHeight + DesignTokens.spacingLg
         assertEquals(
             81.dp,
             resolveSnackbarBottomClearance(
                 visibleDockHeight = 105.dp,
                 imeBottomInset = 0.dp,
+                alertsFabObstacle = 0.dp,
                 systemBottomInset = 24.dp,
             ),
         )
@@ -126,6 +128,7 @@ class AppShellNavigationLogicTest {
             resolveSnackbarBottomClearance(
                 visibleDockHeight = 68.dp,
                 imeBottomInset = 0.dp,
+                alertsFabObstacle = 0.dp,
                 systemBottomInset = 24.dp,
             ),
         )
@@ -134,6 +137,26 @@ class AppShellNavigationLogicTest {
             resolveSnackbarBottomClearance(
                 visibleDockHeight = 68.dp,
                 imeBottomInset = 280.dp,
+                alertsFabObstacle = 0.dp,
+                systemBottomInset = 48.dp,
+            ),
+        )
+        // Durante push Mis avisos -> Nuevo aviso con dock parcialmente oculto: gana el obstáculo
+        // estable del FAB (anclado a rootBottomInset) descontando una sola vez systemBottomInset.
+        val fabObstacle = resolveAlertsFabObstacle(
+            route = DetailRoutes.ALERT_NEW,
+            visibleRoutes = listOf(Destination.ALERTS.route, DetailRoutes.ALERT_NEW),
+            rootBottomInset = 144.dp,
+            imeVisible = false,
+            imeBottomInset = 0.dp,
+        )
+        assertEquals(144.dp + expectedFabAllowance, fabObstacle)
+        assertEquals(
+            (144.dp + expectedFabAllowance) - 48.dp,
+            resolveSnackbarBottomClearance(
+                visibleDockHeight = 60.dp,
+                imeBottomInset = 0.dp,
+                alertsFabObstacle = fabObstacle,
                 systemBottomInset = 48.dp,
             ),
         )
@@ -142,6 +165,7 @@ class AppShellNavigationLogicTest {
             resolveSnackbarBottomClearance(
                 visibleDockHeight = 0.dp,
                 imeBottomInset = 0.dp,
+                alertsFabObstacle = 0.dp,
                 systemBottomInset = 24.dp,
             ),
         )
@@ -150,42 +174,36 @@ class AppShellNavigationLogicTest {
             resolveSnackbarBottomClearance(
                 visibleDockHeight = 20.dp,
                 imeBottomInset = 0.dp,
+                alertsFabObstacle = 0.dp,
                 systemBottomInset = 24.dp,
             ),
         )
-        val expectedFab = DesignTokens.floatingDockHeight + DesignTokens.spacingLg
         assertEquals(
-            expectedFab,
-            resolveAlertsFabAllowance(
+            144.dp + expectedFabAllowance,
+            resolveAlertsFabObstacle(
                 route = Destination.ALERTS.route,
                 visibleRoutes = listOf(Destination.ALERTS.route),
-                imeVisible = false,
-                imeBottomInset = 0.dp,
-            ),
-        )
-        assertEquals(
-            expectedFab,
-            resolveAlertsFabAllowance(
-                route = DetailRoutes.ALERT_NEW,
-                visibleRoutes = listOf(Destination.ALERTS.route, DetailRoutes.ALERT_NEW),
+                rootBottomInset = 144.dp,
                 imeVisible = false,
                 imeBottomInset = 0.dp,
             ),
         )
         assertEquals(
             0.dp,
-            resolveAlertsFabAllowance(
+            resolveAlertsFabObstacle(
                 route = DetailRoutes.ALERT_NEW,
                 visibleRoutes = listOf(DetailRoutes.ALERT_NEW),
+                rootBottomInset = 144.dp,
                 imeVisible = false,
                 imeBottomInset = 0.dp,
             ),
         )
         assertEquals(
             0.dp,
-            resolveAlertsFabAllowance(
+            resolveAlertsFabObstacle(
                 route = Destination.ALERTS.route,
                 visibleRoutes = listOf(Destination.ALERTS.route),
+                rootBottomInset = 144.dp,
                 imeVisible = true,
                 imeBottomInset = 280.dp,
             ),
