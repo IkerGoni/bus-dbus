@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -58,6 +59,7 @@ import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.ComputedAlertStatus
 import eus.busdonostia.app.domain.DegradedReason
+import eus.busdonostia.app.domain.displayDestination
 import eus.busdonostia.app.domain.ClockDriftDiagnostic
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.components.clockOf
@@ -160,6 +162,45 @@ class AlertEditorSheetUiTest {
         compose.onNodeWithText(context.getString(R.string.alert_save_changes)).assertExists()
         compose.onNodeWithText(context.getString(R.string.alert_delete)).performClick()
         assertEquals(1, deleteClicks)
+    }
+
+    @Test
+    fun chipsDeDestinoMuestranElNombreNormalizadoYDevuelvenElTextoCrudo() {
+        val raw = "BentaBerri-Berio-Añorga-Belartza"
+        val selected = mutableListOf<String?>()
+        var state by mutableStateOf(
+            AlertEditUiState(
+                loading = false,
+                draft = AlertDraft(stopId = "1096", stopName = "Estaciones- Renfe- Bus- Geltokiak", lineId = "25", minutesAhead = 5),
+                stopName = "Estaciones- Renfe- Bus- Geltokiak",
+                stopLines = listOf("25"),
+                destinations = listOf(raw, "Boulevard"),
+            ),
+        )
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    AlertEditorSheetContent(
+                        state = state,
+                        onSelectDestination = { dest ->
+                            selected += dest
+                            state = state.copy(draft = state.draft.copy(destination = dest))
+                        },
+                    )
+                }
+            }
+        }
+
+        val shown = "Benta Berri-Berio-Añorga-Belartza"
+        compose.onNodeWithText("Estaciones - Renfe - Bus - Geltokiak").assertExists()
+        compose.onNodeWithText(raw).assertDoesNotExist()
+        compose.onNode(hasClickAction() and hasText(shown)).performClick()
+        compose.waitForIdle()
+
+        assertEquals("El callback devuelve el destino crudo", listOf<String?>(raw), selected)
+        // La comparación de la selección también usa el crudo: el chip queda marcado.
+        compose.onNode(hasClickAction() and hasText(shown)).assertIsSelected()
+        compose.onNodeWithText(raw).assertDoesNotExist()
     }
 
     @Test
@@ -624,6 +665,9 @@ class AlertEditorSheetUiTest {
         val scenario = mutableStateOf(scenarios.first())
         val destinations = TestData.catalog.itineraries.map { it.destination }.distinct()
         assertTrue(destinations.isNotEmpty())
+        // E1: la tarjeta pinta el nombre normalizado (`BIdebieta` → `Bidebieta`); el aviso conserva el crudo.
+        val shown = destinations.map(::displayDestination)
+        assertTrue("el catálogo trae destinos que cambian al mostrarlos", shown != destinations)
         compose.setContent { CatalogCards(scenario.value, destinations) }
 
         val fullWidthDestinations = mutableSetOf<String>()
@@ -663,7 +707,7 @@ class AlertEditorSheetUiTest {
                         assertTrue("$case: título solapa la ETA", bounds.right <= eta.left || bounds.bottom <= eta.top)
                     }
                     assertEquals(
-                        local.getString(R.string.alert_active_switch_for, "Boulevard 9", "28", destinations[index]),
+                        local.getString(R.string.alert_active_switch_for, "Boulevard 9", "28", shown[index]),
                         switches[index].config[SemanticsProperties.ContentDescription].single(),
                     )
                 }
@@ -680,7 +724,7 @@ class AlertEditorSheetUiTest {
                     }
                 }
                 val expectedFontSize = if (tag == "alert-card-bus") 12 else 16
-                for ((result, destination) in layouts.zip(destinations)) {
+                for ((result, destination) in layouts.zip(shown)) {
                     measuredLayouts++
                     if (case.notMonitored) interruptedLayouts++
                     if (case.inContractMatrix) contractLayouts++

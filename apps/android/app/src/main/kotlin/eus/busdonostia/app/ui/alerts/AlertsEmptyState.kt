@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import eus.busdonostia.app.R
+import eus.busdonostia.app.domain.displayDestination
 import eus.busdonostia.app.domain.searchKey
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
@@ -44,9 +45,11 @@ internal fun AlertsEmptyState(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm, Alignment.CenterHorizontally)) {
                         favoriteStops.forEach { stop ->
                             val distinguishName = nameCounts.getValue(searchKey(stop.name)) > 1
+                            // Homónimos por texto crudo; la etiqueta se normaliza solo al pintar.
+                            val name = displayDestination(stop.name)
                             val destination = stop.mainDestination?.takeIf { distinguishName && it.isNotBlank() }
-                            val label = destination?.let { stringResource(R.string.alerts_favorite_stop_direction, stop.name, it) }
-                                ?: stop.name
+                            val label = destination?.let { stringResource(R.string.alerts_favorite_stop_direction, name, displayDestination(it)) }
+                                ?: name
                             AssistChip(
                                 onClick = { onOpenFavoriteStop(stop.stopId) },
                                 label = { Text(label) },

@@ -74,6 +74,7 @@ import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.ComputedAlertStatus
 import eus.busdonostia.app.domain.DegradedReason
 import eus.busdonostia.app.domain.FreshnessConfig
+import eus.busdonostia.app.domain.displayDestination
 import eus.busdonostia.app.domain.normalizeLine
 import eus.busdonostia.app.ui.Destination
 import eus.busdonostia.app.ui.LocalAppSnackbarHostState
@@ -352,7 +353,7 @@ private fun SearchResults(
                     modifier = motionAnimateItem(),
                 ) {
                     Text(
-                        text = stop.desc,
+                        text = displayDestination(stop.desc),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -379,7 +380,7 @@ private fun SearchResults(
                 ) {
                     LineBadge(line.cod, size = DesignTokens.lineBadgeMinWidth)
                     Text(
-                        text = line.destinations.joinToString(" · "),
+                        text = line.destinations.joinToString(" · ", transform = ::displayDestination),
                         style = MaterialTheme.typography.bodyLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -505,7 +506,7 @@ private fun FavoriteCard(
         modifier = modifier,
         header = {
             Text(
-                text = row.name,
+                text = displayDestination(row.name),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.optionalSharedElement(SharedKeys.stopTitle(row.stopId, card.key)),
             )
@@ -646,7 +647,8 @@ private fun FavoriteDepartureGroup(
 ) {
     val first = rows.first()
     val arrival = first.arrival
-    val destination = arrival.destination.ifBlank { stringResource(R.string.destination_unknown) }
+    // Solo al pintar (texto y accesibilidad); el aviso que se crea conserva `arrival.destination` crudo.
+    val destination = displayDestination(arrival.destination).ifBlank { stringResource(R.string.destination_unknown) }
     val target = if (frozenAtMs == null) {
         ArrivalDisplayFormatter.alertTarget(first, null, arrivalDisplayConfig)
             ?: rows.asSequence().drop(1).firstNotNullOfOrNull {

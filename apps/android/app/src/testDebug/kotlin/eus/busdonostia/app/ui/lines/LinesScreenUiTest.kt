@@ -201,4 +201,56 @@ class LinesScreenUiTest {
         compose.onNodeWithText(context.getString(R.string.lines_itinerary_empty_title)).assertIsDisplayed()
         compose.onNodeWithTag(LINE_ITINERARY_REVERSE_TAG).assertDoesNotExist()
     }
+
+    @Test
+    fun nombresSuciosDelCatalogoSeVenNormalizadosEnSelectorYTimeline() {
+        val res = context.resources
+        // 45: el origen «Estaciones- Renfe- Bus- Geltokiak» es un nombre de parada sucio.
+        val state = lineDetailState(index, "45", 0, emptySet())
+        assertEquals("Estaciones- Renfe- Bus- Geltokiak", state.options[0].origin)
+        setDetail(state)
+
+        val shownOrigin = "Estaciones - Renfe - Bus - Geltokiak"
+        compose.onNodeWithText(res.getQuantityString(R.plurals.lines_itinerary_route, 21, shownOrigin, "Antiguo - Uniber - Etxadi", 21))
+            .assertIsDisplayed()
+        // Timeline: el mismo nombre normalizado, y en negrita por ser el origen.
+        assertEquals(FontWeight.Bold, fontWeightOf(shownOrigin))
+        compose.onNodeWithText("Estaciones- Renfe- Bus- Geltokiak", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun destinoSucioEnSelectorYListaDeRadioSinTocarElEstado() {
+        // 14/4: destino «BIdebieta»; se agrupa con «Bidebieta» por el texto crudo (sin tildes ni mayúsculas).
+        val state = lineDetailState(index, "14", 4, emptySet())
+        assertEquals("BIdebieta", state.options[4].destination)
+        val res = context.resources
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    LineDetailContentView(
+                        lineId = "14",
+                        state = state,
+                        onBack = {},
+                        onSelectDirection = {},
+                        onToggleStar = {},
+                        onOpenStop = { _, _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText(
+            res.getQuantityString(R.plurals.lines_itinerary_route, 12, "Pinudi/ Pinares - Mirakruz 14", "Bidebieta", 12),
+        ).assertIsDisplayed()
+        compose.onNodeWithText("BIdebieta", substring = true).assertDoesNotExist()
+        assertTrue(state.groups.any { group -> group.options.map { it.index } == listOf(0, 4) })
+    }
+
+    @Test
+    fun listaDeLineasPintaElNombreNormalizado() {
+        // La 25 empieza por «Benta Berri - Añorga - Belartza» (limpio); se fuerza un nombre sucio del catálogo.
+        val row = LineRow("25", listOf("BentaBerri-Berio-Añorga-Belartza"), night = false, starred = false)
+        setLines(LinesUiState(catalogReady = true, rows = listOf(row)))
+        compose.onNodeWithText("Benta Berri-Berio-Añorga-Belartza").assertIsDisplayed()
+        compose.onNodeWithText(row.destinations.first()).assertDoesNotExist()
+    }
 }

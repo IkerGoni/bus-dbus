@@ -98,4 +98,35 @@ class HomeArrivalsUiTest {
         assertTrue(req.target?.earliestArrivalAtMs != null)
     }
 
+    @Test
+    fun destinoSucioSeVeNormalizadoYElAvisoConservaElTextoCrudo() {
+        val now = 1_700_000_000_000L
+        val raw = "BIdebieta"
+        val arrivals = listOf(4, 9).map { Arrival("14", "10", raw, it, null, ArrivalSource.LIVE, now, null) }
+        val card = FavoriteStopCard(
+            row = StopRow("2001", "Serapio Mujika 29", listOf("14"), starred = true),
+            view = ArrivalsView.Live(arrivals, null, now),
+            arrivals = arrivals,
+            rows = arrivals.mapIndexed { idx, a -> ArrivalRow("k-$idx", a, a.minutesAtFetch) },
+        )
+        val requests = mutableListOf<AlertEditorRequest>()
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    FavoriteArrivals(card = card, onRetry = {}, onOpenAlertEditor = { requests += it })
+                }
+            }
+        }
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.onNodeWithText("Bidebieta").assertExists()
+        compose.onNodeWithText(raw).assertDoesNotExist()
+        // La accesibilidad de la campana lee lo mismo que se ve.
+        compose.onNodeWithContentDescription(context.getString(R.string.a11y_alert_for_arrival, "14", "Bidebieta")).performClick()
+
+        val req = requests.single() as AlertEditorRequest.New
+        assertEquals("El aviso se crea con el destino crudo de Dbus", raw, req.destination)
+        assertEquals(raw, req.target?.arrival?.destination)
+    }
 }

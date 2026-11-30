@@ -67,6 +67,7 @@ import eus.busdonostia.app.domain.CatalogItinerary
 import eus.busdonostia.app.domain.CatalogLine
 import eus.busdonostia.app.domain.ItineraryGroup
 import eus.busdonostia.app.domain.ItineraryOption
+import eus.busdonostia.app.domain.displayDestination
 import eus.busdonostia.app.domain.groupItineraryOptions
 import eus.busdonostia.app.domain.itineraryOptions
 import eus.busdonostia.app.ui.ScreenChrome
@@ -238,7 +239,7 @@ private fun LineCard(
         ) {
             LineBadge(row.lineId, size = DesignTokens.lineBadgeLarge)
             Text(
-                text = row.destinations.firstOrNull().orEmpty(),
+                text = displayDestination(row.destinations.firstOrNull().orEmpty()),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
@@ -293,7 +294,7 @@ internal fun LineDetailContentView(
     Column(modifier.fillMaxSize()) {
         ScreenChrome {
             ScreenHeader(
-                title = line?.destinations?.firstOrNull().orEmpty(),
+                title = displayDestination(line?.destinations?.firstOrNull().orEmpty()),
                 titleMaxLines = 2,
                 navigation = {
                     IconButton(onClick = onBack) {
@@ -399,14 +400,18 @@ internal fun LineDetailContentView(
     }
 }
 
-/** `Origen → Destino · N paradas`; sin origen conocido, `Destino · N paradas`. */
+/**
+ * `Origen → Destino · N paradas`; sin origen conocido, `Destino · N paradas`. Los nombres se
+ * normalizan solo aquí, al pintar; el estado y la agrupación conservan el texto del catálogo.
+ */
 @Composable
 private fun itineraryRouteText(option: ItineraryOption): String {
     val n = option.stopCount
+    val destination = displayDestination(option.destination)
     return if (option.origin != null) {
-        pluralStringResource(R.plurals.lines_itinerary_route, n, option.origin, option.destination, n)
+        pluralStringResource(R.plurals.lines_itinerary_route, n, displayDestination(option.origin), destination, n)
     } else {
-        pluralStringResource(R.plurals.lines_itinerary_route_no_origin, n, option.destination, n)
+        pluralStringResource(R.plurals.lines_itinerary_route_no_origin, n, destination, n)
     }
 }
 
@@ -414,10 +419,11 @@ private fun itineraryRouteText(option: ItineraryOption): String {
 @Composable
 private fun itineraryRouteDescription(option: ItineraryOption): String {
     val n = option.stopCount
+    val destination = displayDestination(option.destination)
     return if (option.origin != null) {
-        pluralStringResource(R.plurals.lines_itinerary_a11y, n, option.origin, option.destination, n)
+        pluralStringResource(R.plurals.lines_itinerary_a11y, n, displayDestination(option.origin), destination, n)
     } else {
-        pluralStringResource(R.plurals.lines_itinerary_route_no_origin, n, option.destination, n)
+        pluralStringResource(R.plurals.lines_itinerary_route_no_origin, n, destination, n)
     }
 }
 
@@ -492,7 +498,7 @@ internal fun ItineraryPickerContent(
         groups.forEach { group ->
             if (group.options.size > 1) {
                 Text(
-                    text = group.destination,
+                    text = displayDestination(group.destination),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -508,8 +514,8 @@ internal fun ItineraryPickerContent(
             group.options.forEach { option ->
                 val n = option.stopCount
                 val label = when {
-                    !option.ambiguous -> option.destination
-                    option.origin != null -> pluralStringResource(R.plurals.lines_itinerary_from, n, option.origin, n)
+                    !option.ambiguous -> displayDestination(option.destination)
+                    option.origin != null -> pluralStringResource(R.plurals.lines_itinerary_from, n, displayDestination(option.origin), n)
                     else -> pluralStringResource(R.plurals.stops_count, n, n)
                 }
                 ItineraryRadioRow(
@@ -601,7 +607,7 @@ private fun TimelineRow(
     ) {
         Spacer(Modifier.width(columnWidthToken))
         Text(
-            text = stop.name ?: stringResource(R.string.stop_unnamed),
+            text = stop.name?.let(::displayDestination) ?: stringResource(R.string.stop_unnamed),
             style = if (terminal) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
             fontWeight = if (terminal) FontWeight.Bold else null,
             color = MaterialTheme.colorScheme.onSurface,

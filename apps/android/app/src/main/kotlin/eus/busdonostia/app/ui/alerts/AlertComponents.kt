@@ -44,6 +44,7 @@ import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.FeedHint
 import eus.busdonostia.app.domain.FreshnessConfig
+import eus.busdonostia.app.domain.displayDestination
 import eus.busdonostia.app.domain.feedHint
 import eus.busdonostia.app.ui.components.ArrivalEtaCell
 import eus.busdonostia.app.ui.components.BorderedCard
@@ -53,9 +54,10 @@ import eus.busdonostia.app.ui.components.clockOf
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
 
-/** Destino del aviso o `Cualquier destino`. */
+/** Destino del aviso, normalizado solo para mostrarlo, o `Cualquier destino`. El cotejo usa `rule.destination` crudo. */
 @Composable
-fun alertDestination(rule: AlertRule): String = rule.destination ?: stringResource(R.string.alert_any_destination)
+fun alertDestination(rule: AlertRule): String =
+    rule.destination?.let(::displayDestination) ?: stringResource(R.string.alert_any_destination)
 
 /**
  * Icono de Ajustes con punto opcional de atención cuando la batería está restringida o hay
@@ -119,7 +121,7 @@ fun AlertSummaryCard(
     val rule = item.rule
     val colors = LocalStatusColors.current
     val destination = alertDestination(rule)
-    val stopName = rule.stopName.ifBlank { stringResource(R.string.stop_unnamed) }
+    val stopName = displayDestination(rule.stopName).ifBlank { stringResource(R.string.stop_unnamed) }
     val switchLabel = stringResource(R.string.alert_active_switch_for, stopName, rule.lineId, destination)
     val openStopLabel = stringResource(R.string.a11y_open_stop_detail, stopName)
     val hint = feedHintText(rule, stopView)
