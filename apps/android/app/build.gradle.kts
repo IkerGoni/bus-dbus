@@ -93,6 +93,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
         val pulse = section(motion, "livePulse")
         val stagger = section(motion, "stagger")
         val celebration = section(motion, "celebration")
+        val scrim = section(motion, "statusBarScrim")
 
         val style = section(root, "style")
         val spacing = section(style, "spacingDp")
@@ -129,6 +130,10 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
         requireKeys(pulse, "motion.livePulse", "durationMs", "shimmerDurationMs", "minAlpha", "maxAlpha")
         requireKeys(stagger, "motion.stagger", "itemDelayMs", "maxAnimatedIndex")
         requireKeys(celebration, "motion.celebration", "particlesDurationMs")
+        requireKeys(
+            scrim, "motion.statusBarScrim",
+            "statusBarScrimHeightMultiplier", "statusBarScrimTopAlpha", "statusBarScrimMidAlpha",
+        )
         requireKeys(spacing, "style.spacingDp", "xxs", "xs", "sm", "md", "lg", "xl", "xxl")
         requireKeys(radius, "style.cornerRadiusDp", "chip", "banner", "card", "hero", "dock", "pill")
         requireKeys(
@@ -162,7 +167,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     if (path.endsWith("Alpha") && (number < 0f || number > 1f)) {
                         fail("'$path' debe estar en [0,1]")
                     }
-                    if ((path.endsWith("Scale") || path.endsWith("ScaleFactor")) && number <= 0f) {
+                    if ((path.endsWith("Scale") || path.endsWith("ScaleFactor") || path.endsWith("Multiplier")) && number <= 0f) {
                         fail("'$path' debe ser > 0")
                     }
                 }
@@ -240,6 +245,12 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
 
                 object Celebration {
                     const val PARTICLES_DURATION_MS = ${intVal(celebration, "particlesDurationMs")}
+                }
+
+                object StatusBarScrim {
+                    const val HEIGHT_MULTIPLIER = ${floatLiteral(scrim, "statusBarScrimHeightMultiplier")}
+                    const val TOP_ALPHA = ${floatLiteral(scrim, "statusBarScrimTopAlpha")}
+                    const val MID_ALPHA = ${floatLiteral(scrim, "statusBarScrimMidAlpha")}
                 }
 
                 data class ResolvedMotionTokens(

@@ -33,8 +33,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -362,10 +362,11 @@ fun ScreenHeader(
     navigation: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val topChrome = topSystemChromeInsets()
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
+            .then(if (applyStatusBarPadding) Modifier.windowInsetsPadding(topChrome) else Modifier)
             .heightIn(min = DesignTokens.headerMinHeight)
             .padding(
                 start = if (navigation == null) DesignTokens.spacingLg else DesignTokens.spacingXs,
