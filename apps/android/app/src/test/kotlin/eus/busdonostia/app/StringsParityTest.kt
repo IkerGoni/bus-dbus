@@ -74,4 +74,14 @@ class StringsParityTest {
             assertTrue("stops_walk_estimate_note en $dir debe contener %1\$d: $walkNote", walkNote!!.contains("%1\$d"))
         }
     }
+
+    @Test
+    fun badgeNocturnoA11yContienePlaceholderEnTodosLosIdiomas() {
+        listOf("values", "values-eu", "values-en").forEach { dir ->
+            val strings = load(dir)
+            val nightLine = strings["a11y_line_night"]
+            assertNotNull("a11y_line_night debe existir en $dir", nightLine)
+            assertTrue("a11y_line_night en $dir debe contener %1\$s: $nightLine", nightLine!!.contains("%1\$s"))
+        }
+    }
 }

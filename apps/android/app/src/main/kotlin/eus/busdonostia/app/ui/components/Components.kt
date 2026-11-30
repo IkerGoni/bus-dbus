@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -69,14 +70,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eus.busdonostia.app.R
@@ -84,65 +89,98 @@ import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.CountdownRow
 import eus.busdonostia.app.ui.theme.DesignTokens
+import eus.busdonostia.app.ui.theme.LineBadgeColors
 import eus.busdonostia.app.ui.theme.LocalDarkTheme
 import eus.busdonostia.app.ui.theme.LocalLineColorRegistry
 import eus.busdonostia.app.ui.theme.LocalStatusColors
 import eus.busdonostia.app.ui.theme.MonoFamily
+import eus.busdonostia.app.ui.theme.hctColor
+
+internal const val LINE_BADGE_NIGHT_ICON_TAG = "line_badge_night_icon"
+internal const val LINE_BADGE_CODE_TAG = "line_badge_code"
+
+// Borde lunar claro en modo oscuro: separa el contenedor nocturno (HCT tono 22) de fondos y selecciones oscuras (tonos 18–30).
+private val NocturnalDarkBorder = hctColor(260.0, 20.0, 78.0)
+
+internal fun effectiveLineBadgeBorder(colors: LineBadgeColors, darkTheme: Boolean): Color? =
+    colors.border ?: if (darkTheme && colors.nocturnal) NocturnalDarkBorder else null
 
 @Composable
 fun lineColor(lineId: String): Color =
     LocalLineColorRegistry.current.colors(lineId, LocalDarkTheme.current).container
 
-/** Cuadrado/píldora oficial de línea Dbus: 28 dp en listas, 36-40 dp en cabeceras/Hero. */
+/**
+ * Distintivo oficial de línea Dbus con tamaño mínimo en alto y ancho (`size` por defecto 28 dp,
+ * 40 dp en cabeceras/Hero). Las nocturnas muestran `[☾ B4]` solo en tamaño grande (`>= lineBadgeLarge`);
+ * en compacto se reconocen por su paleta nocturna y prefijo `B`.
+ */
 @Composable
 fun LineBadge(
     lineId: String,
     modifier: Modifier = Modifier,
     size: Dp = DesignTokens.lineBadgeSize,
 ) {
-    val colors = LocalLineColorRegistry.current.colors(lineId, LocalDarkTheme.current)
-    val description = stringResource(R.string.a11y_line, lineId)
+    val darkTheme = LocalDarkTheme.current
+    val colors = LocalLineColorRegistry.current.colors(lineId, darkTheme)
+    val isLarge = size >= DesignTokens.lineBadgeLarge
+    val showNightMoon = colors.nocturnal && isLarge
+    val description = if (colors.nocturnal) {
+        stringResource(R.string.a11y_line_night, lineId)
+    } else {
+        stringResource(R.string.a11y_line, lineId)
+    }
     val corner = when {
-        size >= DesignTokens.lineBadgeLarge -> DesignTokens.cornerRadiusBanner
+        isLarge -> DesignTokens.cornerRadiusBanner
         size > DesignTokens.lineBadgeSize -> DesignTokens.cornerRadiusBanner
         else -> DesignTokens.cornerRadiusChip
     }
     val fontSize = when {
-        size >= DesignTokens.lineBadgeLarge && lineId.length <= 2 -> 15.sp
-        size >= DesignTokens.lineBadgeLarge -> 12.sp
-        lineId.length > 2 -> 10.sp
-        else -> 12.sp
+        isLarge && lineId.length <= 2 -> DesignTokens.lineBadgeLargeFontSize
+        isLarge -> DesignTokens.lineBadgeRegularFontSize
+        lineId.length > 2 -> DesignTokens.lineBadgeCompactFontSize
+        else -> DesignTokens.lineBadgeRegularFontSize
     }
+    val horizontalPadding = if (isLarge) DesignTokens.spacingSm else DesignTokens.spacingXs
     val shape = RoundedCornerShape(corner)
-    val border = colors.border?.let { Modifier.border(1.dp, it, shape) } ?: Modifier
+    val effectiveBorder = effectiveLineBadgeBorder(colors, darkTheme)
+    val border = effectiveBorder?.let { Modifier.border(1.dp, it, shape) } ?: Modifier
     Box(
         modifier = modifier
-            .size(size)
+            .sizeIn(minWidth = size, minHeight = size)
+            .semantics(mergeDescendants = true) { contentDescription = description }
             .clip(shape)
             .background(colors.container)
             .then(border)
-            .semantics { contentDescription = description },
+            .padding(horizontal = horizontalPadding, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = lineId,
-            color = colors.content,
-            fontFamily = MonoFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = fontSize,
-            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-            maxLines = 1,
-            softWrap = false,
-        )
-        if (colors.nocturnal) {
-            Icon(
-                imageVector = Icons.Outlined.NightsStay,
-                contentDescription = null,
-                tint = colors.content,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(2.dp)
-                    .size(DesignTokens.spacingSm),
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showNightMoon) {
+                Icon(
+                    imageVector = Icons.Outlined.NightsStay,
+                    contentDescription = null,
+                    tint = colors.content,
+                    modifier = Modifier
+                        .size(DesignTokens.iconSmall)
+                        .testTag(LINE_BADGE_NIGHT_ICON_TAG),
+                )
+            }
+            Text(
+                text = lineId,
+                color = colors.content,
+                fontFamily = MonoFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = fontSize,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFeatureSettings = "tnum",
+                    lineHeight = TextUnit.Unspecified,
+                ),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.clearAndSetSemantics { testTag = LINE_BADGE_CODE_TAG },
             )
         }
     }
