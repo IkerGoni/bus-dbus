@@ -26,6 +26,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -533,8 +535,17 @@ class DiscoveryInsetsGeometryTest {
         val imeHeight = 260.dp
         val viewportHeight = 384.dp // 100 dp exactos de franja segura [24, 124]
         val imeTop = viewportHeight - imeHeight
+        val manyLines = listOf("5", "28", "13", "16", "24", "25", "27", "40", "B4")
         val rows = (1..8).map { idx ->
-            StopRow("st$idx", "Parada Compacta $idx", listOf("5"), starred = false)
+            StopRow(
+                stopId = "st$idx",
+                name = "Parada Compacta $idx",
+                lineIds = manyLines,
+                meters = 140L,
+                walkMinutes = 2,
+                mainDestination = "Hacia Ospitaleak",
+                starred = false,
+            )
         }
         var currentIme by mutableStateOf(0.dp)
         var state by mutableStateOf(
@@ -582,12 +593,48 @@ class DiscoveryInsetsGeometryTest {
         assertNodeWithinSafeBandUnclipped(searchMatcher, "SearchPill Paradas", topInset, imeTop)
         compose.onNode(searchMatcher).assertIsFocused()
 
-        // Transicion vacio -> resultados de busqueda -> sin resultados manteniendo foco
+        // Transicion vacio -> resultados de busqueda realistas (destino, distancia, multiples lineas) manteniendo foco
         state = StopsUiState(catalogReady = true, query = "Parada", rows = rows)
         compose.waitForIdle()
         compose.onNode(searchMatcher).assertIsFocused()
 
-        assertNodeWithinSafeBandUnclipped(hasText("Parada Compacta 8"), "Parada Compacta 8", topInset, imeTop)
+        val targetCardMatcher = hasClickAction() and hasText("Parada Compacta 8")
+        assertNodeWithinSafeBandUnclipped(targetCardMatcher, "StopCard Parada Compacta 8", topInset, imeTop)
+
+        val density = Density(1f)
+        val cardNode = compose.onNode(targetCardMatcher)
+        val cardBounds = cardNode.getBoundsInRoot()
+        assertTrue(
+            "La variante compacta de StopCard debe medir < 90 dp (${cardBounds.height})",
+            cardBounds.height < 90.dp,
+        )
+
+        // Comprueba que el nodo clicable contiene titulo, distancia y destino, y que badges + FavoriteStar caben integros
+        val expectedDistance = context.getString(R.string.stops_distance_walk, context.getString(R.string.distance_m, 140L), 2)
+        val cardTexts = cardNode.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }
+        assertTrue("El card compacto debe exponer el nombre de parada", "Parada Compacta 8" in cardTexts)
+        assertTrue("El card compacto debe exponer la distancia a pie", expectedDistance in cardTexts)
+        assertTrue("El card compacto debe exponer el destino principal", "Hacia Ospitaleak" in cardTexts)
+
+        val starDesc = context.getString(R.string.a11y_favorite_stop, "Parada Compacta 8")
+        val starNode = compose.onNodeWithContentDescription(starDesc)
+        val starBounds = starNode.getBoundsInRoot()
+        val starMeasured = with(density) { starNode.fetchSemanticsNode().size.height.toDp() }
+        assertTrue("FavoriteStar debe quedar dentro de [topInset, imeTop]", starBounds.top >= topInset - 0.5.dp && starBounds.bottom <= imeTop + 0.5.dp)
+        assertEquals("FavoriteStar no debe recortarse", starMeasured.value, starBounds.height.value, 0.5f)
+
+        // Todas las LineBadge permanecen compuestas (sin truncar lineas) y la fila de badges cae integra en [topInset, imeTop]
+        val firstBadge = compose.onAllNodesWithContentDescription(context.getString(R.string.a11y_line, "5"), useUnmergedTree = true)[0]
+        val firstBadgeBounds = firstBadge.getBoundsInRoot()
+        assertTrue(
+            "Los badges del card compacto deben quedar integros en [topInset, imeTop]",
+            firstBadgeBounds.top >= topInset - 0.5.dp && firstBadgeBounds.bottom <= imeTop + 0.5.dp,
+        )
+        assertTrue(
+            "Todas las lineas (incluyendo la ultima B4) deben existir sin truncarse",
+            compose.onAllNodesWithContentDescription(context.getString(R.string.a11y_line, "B4"), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
 
         compose.onNode(hasVerticalScroll).performScrollToIndex(1)
         compose.waitForIdle()
@@ -729,6 +776,20 @@ class DiscoveryInsetsGeometryTest {
             "El buscador de Lineas no debe quedar bajo topSafeInset",
             compose.onNode(searchMatcher).getBoundsInRoot().top >= topInset - 0.5.dp,
         )
+
+        // Con IME aun abierto, volver de lista poblada a vacio conservando foco y estado vacio en [topInset, imeTop]
+        state = LinesUiState(catalogReady = true, query = "inexistente", filter = LinesFilter.ALL, rows = emptyList())
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+        assertNodeWithinSafeBandUnclipped(
+            hasText(context.getString(R.string.lines_no_results_body)),
+            "Estado vacio Lineas",
+            topInset,
+            imeTop,
+        )
+        compose.onNode(hasVerticalScroll).performScrollToIndex(1)
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
 
         currentIme = 0.dp
         compose.waitForIdle()
