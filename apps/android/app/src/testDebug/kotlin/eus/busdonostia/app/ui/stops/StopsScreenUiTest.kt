@@ -45,6 +45,8 @@ import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.Favorite
 import eus.busdonostia.app.domain.FavoriteType
 import eus.busdonostia.app.domain.GeoConfig
+import eus.busdonostia.app.domain.displayDestination
+import eus.busdonostia.app.domain.searchStops
 import eus.busdonostia.app.ui.components.LocalBottomDockInset
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.components.SEGMENTED_LEADING_ICON_TAG_PREFIX
@@ -88,6 +90,7 @@ class StopsScreenUiTest {
         localeHolder: androidx.compose.runtime.MutableState<String>,
         fontScaleHolder: androidx.compose.runtime.MutableState<Float>,
         onTabChange: (StopsTab) -> Unit = {},
+        onToggleStar: (StopRow) -> Unit = {},
     ) {
         compose.setContent {
             val context = localizedContext(localeHolder.value, fontScaleHolder.value)
@@ -113,7 +116,7 @@ class StopsScreenUiTest {
                                 onTabChange = onTabChange,
                                 onRefreshLocation = {},
                                 onOpenStop = { _, _, _ -> },
-                                onToggleStar = {},
+                                onToggleStar = onToggleStar,
                                 onAskLocation = {},
                                 onRetryLocation = {},
                             )
@@ -249,9 +252,10 @@ class StopsScreenUiTest {
             compose.waitForIdle()
 
             for (row in rows) {
-                val tag = "${row.name}@${fontScale}x"
-                compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(row.name))
-                val textNode = compose.onNodeWithText(row.name, useUnmergedTree = true)
+                val shown = displayDestination(row.name)
+                val tag = "$shown@${fontScale}x"
+                compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(shown))
+                val textNode = compose.onNodeWithText(shown, useUnmergedTree = true)
                     .assertIsDisplayed()
                 val layouts = mutableListOf<TextLayoutResult>()
                 textNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -260,7 +264,7 @@ class StopsScreenUiTest {
                 assertTrue("$tag: máximo 2 líneas (tuvo ${layout.lineCount})", layout.lineCount in 1..2)
                 assertFalse("$tag: sin desbordamiento vertical", layout.didOverflowHeight)
                 val lastLine = layout.lineCount - 1
-                assertEquals("$tag: texto completo sin truncado", row.name.length, layout.getLineEnd(lastLine))
+                assertEquals("$tag: texto completo sin truncado", shown.length, layout.getLineEnd(lastLine))
                 for (line in 0..lastLine) {
                     assertFalse("$tag: sin puntos suspensivos en línea $line", layout.isLineEllipsized(line))
                 }
@@ -269,8 +273,8 @@ class StopsScreenUiTest {
                 }
                 if (layout.lineCount == 2) {
                     val splitIndex = layout.getLineEnd(0)
-                    val charBefore = row.name[splitIndex - 1]
-                    val charAfter = row.name[splitIndex]
+                    val charBefore = shown[splitIndex - 1]
+                    val charAfter = shown[splitIndex]
                     assertFalse(
                         "$tag: no debe cortar palabras en medio ('$charBefore'|'$charAfter')",
                         charBefore.isLetterOrDigit() && charAfter.isLetterOrDigit(),
@@ -284,7 +288,7 @@ class StopsScreenUiTest {
     fun ningunNombreDelCatalogoSeTruncaNiParteUnaPalabraConElAnchoDeLaTarjeta() {
         val app = ApplicationProvider.getApplicationContext<BusDonostiaApp>()
         val catalog = runBlocking { withTimeout(10_000) { app.container.catalog.filterNotNull().first().getOrThrow() } }
-        val names = catalog.stops.map { it.desc }.distinct()
+        val names = catalog.stops.map { displayDestination(it.desc) }.distinct()
         val probe = names.first { it == "Campo futbol zelaia" }
         val fontScaleHolder = mutableStateOf(1.0f)
         var measurer: TextMeasurer? = null
@@ -355,6 +359,42 @@ class StopsScreenUiTest {
             }
             assertEquals("${fontScale}x con $maxWidth px para el nombre (${names.size} nombres)", emptyList<String>(), failures)
         }
+    }
+
+    @Test
+    fun nombresSuciosSeNormalizanSoloAlPintarEnTarjetaYAccesibilidad() {
+        val app = ApplicationProvider.getApplicationContext<BusDonostiaApp>()
+        val catalog = runBlocking { withTimeout(10_000) { app.container.catalog.filterNotNull().first().getOrThrow() } }
+        val rawErrondo = "Errondo -J.M. Salaberria"
+        val rawAskatasuna = "Askatasuna  21"
+        val rawCorridor = "Estaciones- Renfe- Bus- Geltokiak"
+        val errondo = catalog.stops.first { it.desc == rawErrondo }
+        val askatasuna = catalog.stops.first { it.desc == rawAskatasuna }
+        val rows = listOf(
+            StopRow(errondo.cod, errondo.desc, errondo.lines, mainDestination = rawCorridor, starred = false),
+            StopRow(askatasuna.cod, askatasuna.desc, listOf("28"), favoriteLineId = "28", starred = true),
+        )
+        var toggled: StopRow? = null
+        val stateHolder = mutableStateOf(StopsUiState(catalogReady = true, tab = StopsTab.RECENTS, rows = rows))
+        setStopsContent(stateHolder, mutableStateOf("es"), mutableStateOf(1.0f), onToggleStar = { toggled = it })
+
+        val ctx = localizedContext("es")
+        compose.onNodeWithText("Errondo - J.M. Salaberria", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Askatasuna 21", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Estaciones - Renfe - Bus - Geltokiak", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription(ctx.getString(R.string.a11y_favorite_stop_line, "28", "Askatasuna 21"))
+            .assertIsDisplayed()
+        val allTexts = collectAllSemanticsStrings(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode())
+        for (raw in listOf(rawErrondo, rawAskatasuna, rawCorridor)) {
+            assertFalse("No debe verse ni leerse el texto crudo '$raw': $allTexts", allTexts.any { it.contains(raw) })
+        }
+
+        // El callback conserva la fila cruda y la búsqueda sigue operando sobre el catálogo sin normalizar.
+        compose.onNodeWithContentDescription(ctx.getString(R.string.a11y_favorite_stop, "Errondo - J.M. Salaberria"))
+            .performClick()
+        compose.runOnIdle { assertEquals(rows.first(), toggled) }
+        assertTrue(searchStops(catalog, rawErrondo).any { it.cod == errondo.cod })
+        assertTrue(searchStops(catalog, rawAskatasuna).any { it.cod == askatasuna.cod })
     }
 
     @Test

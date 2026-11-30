@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +58,7 @@ import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.GeoConfig
+import eus.busdonostia.app.domain.displayDestination
 import eus.busdonostia.app.ui.ScreenChrome
 import eus.busdonostia.app.ui.StickySectionChrome
 import eus.busdonostia.app.ui.appViewModel
@@ -422,6 +424,9 @@ private fun StopCard(
     onStar: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Solo al pintar: búsqueda, estado, claves y callbacks siguen con el texto crudo del catálogo.
+    val name = remember(row.name) { displayDestination(row.name) }
+    val corridor = remember(row.mainDestination) { row.mainDestination?.let(::displayDestination) }
     BorderedCard(
         modifier = modifier.padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingXxs),
         onClick = onClick,
@@ -440,7 +445,7 @@ private fun StopCard(
                 verticalAlignment = Alignment.Top,
             ) {
                 Text(
-                    text = row.name,
+                    text = name,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
@@ -459,9 +464,9 @@ private fun StopCard(
                     checked = row.starred,
                     onToggle = onStar,
                     description = if (row.favoriteLineId != null) {
-                        stringResource(R.string.a11y_favorite_stop_line, row.favoriteLineId, row.name)
+                        stringResource(R.string.a11y_favorite_stop_line, row.favoriteLineId, name)
                     } else {
-                        stringResource(R.string.a11y_favorite_stop, row.name)
+                        stringResource(R.string.a11y_favorite_stop, name)
                     },
                 )
             }
@@ -504,7 +509,7 @@ private fun StopCard(
                     }
                 }
             }
-            row.mainDestination?.let { dest ->
+            corridor?.let { dest ->
                 Text(
                     text = dest,
                     style = MaterialTheme.typography.bodySmall,
