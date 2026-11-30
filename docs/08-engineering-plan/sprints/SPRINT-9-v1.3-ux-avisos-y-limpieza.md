@@ -33,6 +33,12 @@ y se mantiene visible que la app es no oficial.
 
 ## P0 — Calidad percibida
 
+**Paquete A (P0-1 y P0-2) integrado** en `android/sprint-9-ux` con el merge
+`f3b6cd6d54e6d49e16d4ac3a26b0393de0c02043`. En ese SHA, `./gradlew check assembleDebug`
+pasó con 316/316 tests debug, 258/258 release, lint (0 errores, 40 advertencias) y APK debug.
+`pnpm run verify` pasó con 55/55 tests, y el guard de identidad pública dio 0 correos no
+aprobados y 0 rutas locales. Queda pendiente el vídeo de las transiciones en móvil físico.
+
 ### P0-1 · Pantalla anterior visible durante las transiciones
 - **Causa** (`ui/AppShell.kt`): la salida usa `ExitTransition.KeepUntilTransitionsFinished`
   (sigue dibujada al 100 %), la entrada es `slideIn + fadeIn` (semitransparente ~220 ms) y ningún
@@ -106,9 +112,10 @@ Config: `alerts.maxMinutesAhead` 30 → 60 en `assets/config.json` (la validaci�
   (medido: 76 % en Ubarburu 54, 67,7 % en Ibaialde).
 - **Solución:** `Text(weight(1f))` sin Spacer; estrella 48 dp arriba a la derecha; sin chevron;
   fila 2 = badges + distancia a la derecha; fila 3 = corredor.
-- **Distancia:** hoy se oculta por encima de 5 km (constante escrita a mano en
-  `ArrivalDisplayFormatter`). Mostrarla siempre con ubicación; sin minutos a pie por encima de
-  `geo.maxWalkMeters`; aviso «Estás a X km de la red Dbus» si la más cercana queda fuera.
+- **Distancia:** mostrarla siempre que haya ubicación y se pueda calcular. `geo.maxWalkMeters`
+  (2 km) solo suprime los minutos a pie al superar ese límite. Mostrar «Estás a X km de la red
+  Dbus» solo si la parada más cercana supera 5 km, con un umbral de configuración independiente.
+  D comprueba el comportamiento en ambos límites exactos y justo por encima.
 - **Filtros:** segmented a ancho completo `Cercanas | Favoritas | Recientes` reutilizando
   `TransitSegmentedControl` (tras P1-2), sin iconos. Fuera «Cerca de ti · Por distancia» y el
   botón de GPS de la barra superior mientras no haya permiso.
@@ -148,7 +155,11 @@ Config: `alerts.maxMinutesAhead` 30 → 60 en `assets/config.json` (la validaci�
   + «5 min antes»; derecha: ETA + Switch); fuera la franja lateral de color en Inicio, Mis avisos y
   Líneas.
 - Tocar la tarjeta abre la hoja en `Edit` (sin acordeón).
-- Banner de batería compacto y descartable, con punto en Ajustes; reaparece si un aviso llega tarde.
+- Banner de batería compacto y descartable, con punto en Ajustes. Se reactiva si el aviso dispara
+  con al menos 1 minuto menos de antelación que el margen elegido. El umbral es un parámetro
+  tipado y validado en configuración. Se excluye el disparo inmediato previsto que la hoja
+  anuncia como «Sonará al guardar». C prueba el límite, el caso inmediato previsto, el descarte
+  y la reactivación.
 - Cabecera «Activos N» solo si también hay avisos en pausa.
 - Inicio: «Tu próximo aviso» prioriza el aviso («Te aviso en 21 min · 09:49») y deja el bus como
   dato secundario; tocar la tarjeta abre la hoja de aviso en `Edit` y el nombre de la parada abre
@@ -182,9 +193,12 @@ licencias y privacidad.
   franja de 100 dp y lectura a fuente grande.
 - Eliminar los campos reservados `frozenAtMs` / `nextAlertFrozenAtMs` (siempre null) y su
   presentación.
-- Nivel 1 de `AGENTS.md`: mover a `assets/config.json` (con validación en `ConfigRepository` y
-  tests) las constantes de negocio escritas a mano en `ui/components/ArrivalDisplayFormatter.kt`
-  (`ACTIONABLE_MIN`, `WALKING_LIMIT_METERS`, `DISTANCE_LIMIT_METERS`, presets iniciales).
+- Nivel 1 y regla Boy Scout de `AGENTS.md`: C extrae todas las constantes operativas de
+  `ui/components/ArrivalDisplayFormatter.kt` en su primera edición del archivo, las lleva a
+  `assets/config.json` y añade validación en `ConfigRepository` y tests. Los presets iniciales
+  pasan a configuración con P1-1. D consume los parámetros y conserva el comportamiento de
+  distancias definido en P1-4. H cubre las demás regresiones de P2-4 y la retirada del estado
+  congelado.
 
 ## Convenciones del sprint
 
