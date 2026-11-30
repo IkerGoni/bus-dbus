@@ -1,27 +1,50 @@
 package eus.busdonostia.app.engine
 
 import android.content.Context
+import eus.busdonostia.app.domain.AlertMode
 import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.AlertsConfig
-import eus.busdonostia.app.domain.isWatching
+import eus.busdonostia.app.domain.monitorableRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /**
- * Arranca el servicio si algún aviso está en vigilancia y no está ya vivo. Se llama en
- * cada cambio de avisos (guardar, switch, Deshacer) y al abrir la app; si
- * Android no deja arrancar desde segundo plano, no pasa nada y se retoma al abrir la app.
+ * Arranca el servicio si algún aviso está en vigilancia con canal disponible y no está ya vivo.
+ * Se llama en cada cambio de avisos (guardar, switch, Deshacer) y al abrir la app; si Android no
+ * deja arrancar desde segundo plano o por cuota `dataSync`, devuelve `false` sin tumbar la app.
  */
 fun ensureMonitoring(
     context: Context,
     rules: List<AlertRule>,
     nowMs: Long,
     alertsConfig: AlertsConfig = AlertsConfig(),
+): Boolean = ensureMonitoring(
+    rules = rules,
+    nowMs = nowMs,
+    alertsConfig = alertsConfig,
+    isRunning = { AlertMonitorService.running },
+    canNotifyAlert = { canNotifyAlert(context, it) },
+    canNotifyWatchExpired = { canNotifyArrivals(context) },
+    unnotified = AlertMonitorService.unnotifiedAlerts,
+    startService = { AlertMonitorService.start(context) },
+)
+
+internal fun ensureMonitoring(
+    rules: List<AlertRule>,
+    nowMs: Long,
+    alertsConfig: AlertsConfig = AlertsConfig(),
+    isRunning: () -> Boolean,
+    canNotifyAlert: (AlertMode) -> Boolean,
+    canNotifyWatchExpired: () -> Boolean,
+    unnotified: UnnotifiedAlertRegistry,
+    startService: () -> Boolean,
 ): Boolean {
-    if (AlertMonitorService.running || rules.none { isWatching(it, nowMs, alertsConfig) }) return true
-    return AlertMonitorService.start(context)
+    val suppressed = unnotified.prune(rules, canNotifyAlert, canNotifyWatchExpired)
+    if (isRunning()) return true
+    if (monitorableRules(rules, nowMs, canNotifyAlert, suppressed, alertsConfig).isEmpty()) return true
+    return startService()
 }
 
 /**

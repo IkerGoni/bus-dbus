@@ -98,6 +98,134 @@ fun isFetchDue(
 ): Boolean = lastFetchedAtMs == null || nowMs - lastFetchedAtMs >= intervalMs - config.fetchSlackSec * 1_000L
 
 /**
+ * Decide si toca consultar una parada teniendo en cuenta el estado y frescura de [latest]:
+ * - Un [StopFeedStatus.API_ERROR] reciente no se reutiliza como dato fresco durante todo el
+ *   intervalo (permite recuperación), manteniendo el margen mínimo `config.fetchSlackSec` para
+ *   evitar martilleo ante ráfagas de despertares si el upstream sigue fallando.
+ * - Un feed ya caducado (`FreshnessLevel.EXPIRED` según [freshnessConfig]) tampoco se reutiliza
+ *   aunque `intervalMs - fetchSlackSec` supere `staleMaxSec` (p. ej. sondeo de 120 s con
+ *   `staleMaxSec = 90` y feed de 100 s).
+ */
+fun isFeedFetchDue(
+    latest: StopFeed?,
+    nowMs: Long,
+    intervalMs: Long,
+    config: PollingConfig = PollingConfig(),
+    freshnessConfig: FreshnessConfig = FreshnessConfig(),
+): Boolean = when {
+    latest == null -> true
+    latest.status == StopFeedStatus.API_ERROR -> {
+        val minRetryGapMs = (config.fetchSlackSec * 1_000L).coerceAtLeast(0L)
+        nowMs < latest.fetchedAtMs || nowMs - latest.fetchedAtMs >= minRetryGapMs
+    }
+    computeFreshness(latest.fetchedAtMs, nowMs, freshnessConfig) == FreshnessLevel.EXPIRED -> true
+    else -> isFetchDue(latest.fetchedAtMs, nowMs, intervalMs, config)
+}
+
+/**
+ * Indica si [stopId] tiene algún aviso en vigilancia que ya alcanzó `alertsConfig.maxWatchHours`
+ * sin llegada coincidente en [view]: requiere consulta real nueva antes de poder agotarse.
+ */
+fun hasWatchExpiryCandidate(
+    rules: List<AlertRule>,
+    stopId: String,
+    view: ArrivalsView,
+    nowMs: Long,
+    alertsConfig: AlertsConfig = AlertsConfig(),
+): Boolean {
+    val maxWatchMs = alertsConfig.maxWatchHours * 3_600_000L
+    val arrivals = usableArrivals(view)
+    return rules.any { rule ->
+        rule.stopId == stopId &&
+            isWatching(rule, nowMs, alertsConfig) &&
+            nowMs - rule.createdAtMs >= maxWatchMs &&
+            nextArrivalFor(arrivals, rule.lineId, rule.destination, nowMs) == null
+    }
+}
+
+/**
+ * Reconciliación de reglas entre la lectura previa al fetch ([beforeFetch]) y la lectura
+ * posterior ([afterFetch]). Solo [unchanged] (mismo snapshot completo) puede disparar o agotar
+ * vigilancia en esta vuelta; [changedOrAdded] se reevalúa en la siguiente vuelta con estado limpio.
+ */
+data class ReconciledRules(
+    val unchanged: List<AlertRule>,
+    val changedOrAdded: List<AlertRule>,
+)
+
+fun reconcileRulesAfterFetch(
+    beforeFetch: List<AlertRule>,
+    afterFetch: List<AlertRule>,
+): ReconciledRules {
+    val beforeById = beforeFetch.associateBy { it.id }
+    val unchanged = mutableListOf<AlertRule>()
+    val changedOrAdded = mutableListOf<AlertRule>()
+    for (rule in afterFetch) {
+        if (beforeById[rule.id] == rule) {
+            unchanged += rule
+        } else {
+            changedOrAdded += rule
+        }
+    }
+    return ReconciledRules(unchanged = unchanged, changedOrAdded = changedOrAdded)
+}
+
+/** Motivo por el que un aviso agotado se retuvo en BD al no poder notificarse. */
+enum class UnnotifiedReason {
+    FIRING,
+    WATCH_EXPIRED,
+    /** Falló la publicación (p. ej. `SecurityException`): retenido hasta editar/rearmar la regla. */
+    PUBLISH_FAILED,
+}
+
+/** Snapshot exacto de un aviso agotado que no pudo notificarse ni borrarse. */
+data class UnnotifiedAlert(
+    val rule: AlertRule,
+    val reason: UnnotifiedReason,
+)
+
+/**
+ * Depura el registro de avisos agotados sin notificar:
+ * - Sale si el aviso ya no existe o cambió su snapshot en BD (editado, pausado o rearmado).
+ * - Para bloqueos de canal (`FIRING`/`WATCH_EXPIRED`), sale si el canal vuelve a estar disponible.
+ * - Para `PUBLISH_FAILED`, permanece retenido hasta que el usuario cambie o rearme la regla.
+ */
+fun pruneUnnotifiedAlerts(
+    recorded: Map<String, UnnotifiedAlert>,
+    currentRules: List<AlertRule>,
+    canNotifyAlert: (AlertMode) -> Boolean,
+    canNotifyWatchExpired: () -> Boolean,
+): Map<String, UnnotifiedAlert> {
+    if (recorded.isEmpty()) return emptyMap()
+    val byId = currentRules.associateBy { it.id }
+    return recorded.filter { (id, entry) ->
+        val current = byId[id]
+        if (current != entry.rule) return@filter false
+        when (entry.reason) {
+            UnnotifiedReason.FIRING -> !canNotifyAlert(current.mode)
+            UnnotifiedReason.WATCH_EXPIRED -> !canNotifyWatchExpired()
+            UnnotifiedReason.PUBLISH_FAILED -> true
+        }
+    }
+}
+
+/**
+ * Avisos elegibles para vigilar ahora: activos sin caducar ([isWatching]), con su canal
+ * disponible ([canNotifyAlert]) y no retenidos en [suppressed] tras agotarse sin canal.
+ */
+fun monitorableRules(
+    rules: List<AlertRule>,
+    nowMs: Long,
+    canNotifyAlert: (AlertMode) -> Boolean,
+    suppressed: Map<String, UnnotifiedAlert> = emptyMap(),
+    alertsConfig: AlertsConfig = AlertsConfig(),
+): List<AlertRule> = rules.filter { rule ->
+    isWatching(rule, nowMs, alertsConfig) &&
+        canNotifyAlert(rule.mode) &&
+        suppressed[rule.id]?.rule != rule
+}
+
+/**
  * Respuesta que el sondeo de la UI puede reutilizar en vez de pedir otra (H16): la de
  * alguien (el motor) que consultó la parada hace menos de un intervalo; null = hay que pedir.
  */
@@ -143,6 +271,7 @@ fun evaluateTick(
     troubleSinceMs: Long?,
     alertsConfig: AlertsConfig = AlertsConfig(),
     pollingConfig: PollingConfig = PollingConfig(),
+    watchExpiryEligibleStops: Set<String>? = null,
 ): EngineTick {
     val firings = rules.mapNotNull { rule ->
         val item = alertItem(rule, usableArrivals(views[rule.stopId] ?: ArrivalsView.Loading), nowMs, alertsConfig)
@@ -153,11 +282,16 @@ fun evaluateTick(
     val candidates = rules.filter { it.id !in fired && isWatching(it, nowMs, alertsConfig) }
 
     // Tope de vigilancia (A5-09): N horas desde que se guardó sin un bus que coincida ahora.
-    // Si la línea sí tiene llegadas (aunque lejos), se sigue vigilando: el aviso es legítimo.
+    // Solo se permite agotar cuando hay respuesta real no errónea (y, si se pasa
+    // [watchExpiryEligibleStops], exclusivamente para paradas con respuesta válida de esa vuelta).
     val maxWatchMs = alertsConfig.maxWatchHours * 3_600_000L
     val (watchExpired, watching) = candidates.partition { rule ->
+        val view = views[rule.stopId] ?: ArrivalsView.Loading
         nowMs - rule.createdAtMs >= maxWatchMs &&
-            nextArrivalFor(usableArrivals(views[rule.stopId] ?: ArrivalsView.Loading), rule.lineId, rule.destination, nowMs) == null
+            (watchExpiryEligibleStops == null || rule.stopId in watchExpiryEligibleStops) &&
+            view != ArrivalsView.Loading &&
+            view != ArrivalsView.Error &&
+            nextArrivalFor(usableArrivals(view), rule.lineId, rule.destination, nowMs) == null
     }
 
     val polled = stopsToPoll(rules, nowMs, alertsConfig).mapNotNull { views[it] }.filter { it != ArrivalsView.Loading }
