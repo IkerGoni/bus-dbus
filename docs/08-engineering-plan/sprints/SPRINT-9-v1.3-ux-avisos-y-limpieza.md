@@ -235,6 +235,25 @@ y el guard de identidad pública (0 correos no aprobados y 0 rutas locales).
 - P1-7 requiere una decisión de producto sobre la colocación de la ETA bajo el título de la tarjeta.
 - Paquete IME. Se reprodujo en emulador que, al cerrar el teclado con Atrás y cambiar de pestaña,
   el buscador de destino recibe el foco y vuelve a abrir el teclado sin intervención del usuario.
+  **Resuelto en Robolectric** con la integración del paquete IME; pendiente de confirmar en
+  emulador o dispositivo.
+
+## Integración del paquete IME
+
+La corrección del foco del buscador al cambiar de pestaña quedó integrada en
+`android/sprint-9-ux` con el merge `0ce3754e537b3136808103d43e42736d901718aa`. La auditoría
+ciega R1, hecha por una familia de modelos distinta de la del autor, dio `PASS` sobre el
+candidato `680b2c764644d7b58e713416b17424103aeaffcb`, sin hallazgos BLOCKER, MAJOR ni MEDIUM.
+
+En el merge, `check assembleDebug --no-parallel` pasó en la primera ejecución con 376/376 tests
+debug y 278/278 release, sin fallos, errores ni omisiones. Se generó el APK debug. Lint registró
+0 errores y 50 advertencias. Sobre el merge pasaron `pnpm run verify` (55/55) y el guard de
+identidad pública, que también pasó en el candidato (0 correos no aprobados y 0 rutas locales).
+
+**Pendientes tras IME (LOW, solo confirmables en dispositivo)**
+
+- En modo D-pad, posible parpadeo del teclado.
+- En modo D-pad, el foco vuelve a la pestaña y no al elemento de la lista.
 
 ## Convenciones del sprint
 
