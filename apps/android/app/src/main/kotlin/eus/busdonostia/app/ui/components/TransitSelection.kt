@@ -1,7 +1,7 @@
 package eus.busdonostia.app.ui.components
 
 import android.content.res.Configuration
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,8 +28,12 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,20 +44,109 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import eus.busdonostia.app.R
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalSelectionTokens
+import kotlinx.coroutines.launch
 
 internal val SelectionBorder = 1.dp
 internal val SelectedBorder = 2.dp
 internal const val SEGMENTED_LEADING_ICON_TAG_PREFIX = "segmented_leading_icon_"
+
+/**
+ * Reparte `totalWidth` entre `desiredWidths.size` segmentos:
+ * - Si el reparto equitativo ya cubre todos los anchos naturales, mantiene segmentos iguales.
+ * - Si algún segmento necesita más ancho (p. ej. con icono a 1.3x en 288 dp), garantiza cada ancho
+ *   natural (y al menos `minWidth`) y reparte el sobrante elevando los más estrechos (water-filling).
+ * - Si la suma de anchos naturales supera `totalWidth`, respeta `minWidth` cuando cabe y reparte el
+ *   resto proporcionalmente al exceso de cada segmento.
+ */
+internal fun computeSegmentWidths(
+    totalWidth: Int,
+    desiredWidths: IntArray,
+    minWidth: Int,
+): IntArray {
+    val n = desiredWidths.size
+    if (n == 0 || totalWidth <= 0) return IntArray(n)
+    val baseEqual = totalWidth / n
+    val remainderEqual = totalWidth % n
+    if (desiredWidths.all { it <= baseEqual }) {
+        return IntArray(n) { i -> baseEqual + if (i < remainderEqual) 1 else 0 }
+    }
+
+    val effectiveMin = minOf(minWidth, baseEqual)
+    val needed = IntArray(n) { i -> maxOf(desiredWidths[i], effectiveMin) }
+    val neededSum = needed.sum()
+
+    if (neededSum <= totalWidth) {
+        val widths = needed.copyOf()
+        var slack = totalWidth - neededSum
+        while (slack > 0) {
+            val lowest = widths.min()
+            var nextHigher = Int.MAX_VALUE
+            var lowestCount = 0
+            for (w in widths) {
+                if (w == lowest) {
+                    lowestCount++
+                } else if (w < nextHigher) {
+                    nextHigher = w
+                }
+            }
+            val maxRaisePerSlot = if (nextHigher == Int.MAX_VALUE) Int.MAX_VALUE else nextHigher - lowest
+            val raise = minOf(maxRaisePerSlot, slack / lowestCount)
+            if (raise > 0) {
+                for (i in widths.indices) {
+                    if (widths[i] == lowest) {
+                        widths[i] += raise
+                        slack -= raise
+                    }
+                }
+            } else {
+                for (i in widths.indices) {
+                    if (slack == 0) break
+                    if (widths[i] == lowest) {
+                        widths[i]++
+                        slack--
+                    }
+                }
+            }
+        }
+        return widths
+    }
+
+    val baseTotal = effectiveMin * n
+    val distributable = (totalWidth - baseTotal).coerceAtLeast(0)
+    val excess = IntArray(n) { i -> (needed[i] - effectiveMin).coerceAtLeast(0) }
+    val excessSum = excess.sum()
+    val widths = IntArray(n) { effectiveMin }
+    if (excessSum > 0 && distributable > 0) {
+        var assigned = 0
+        for (i in widths.indices) {
+            val share = (distributable.toLong() * excess[i] / excessSum).toInt()
+            widths[i] += share
+            assigned += share
+        }
+        var leftover = distributable - assigned
+        var idx = 0
+        while (leftover > 0) {
+            widths[idx % n]++
+            leftover--
+            idx++
+        }
+    }
+    return widths
+}
 
 @Composable
 fun TransitSelectableChip(
@@ -99,6 +192,11 @@ fun TransitSelectableChip(
     }
 }
 
+private class SegmentBoundsHolder(count: Int) {
+    val lefts = IntArray(count)
+    val widths = IntArray(count)
+}
+
 @Composable
 fun TransitSegmentedControl(
     labels: List<String>,
@@ -114,14 +212,90 @@ fun TransitSegmentedControl(
     val base = if (enabled) tokens.unselected else tokens.disabled
     val radius = DesignTokens.cornerRadiusChip
     val shape = RoundedCornerShape(radius)
-    val selectedPosition by animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        animationSpec = rememberMotionSpring(),
-        label = "segmentedSelection",
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val springSpec = rememberMotionSpring<Float>()
+
+    val bounds = remember(labels.size) { SegmentBoundsHolder(labels.size) }
+    var layoutTick by remember(labels.size) { mutableIntStateOf(0) }
+    var previousSelected by remember(labels.size) { mutableIntStateOf(selectedIndex) }
+    var indicatorInitialized by remember(labels.size) { mutableStateOf(false) }
+    val indicatorLeft = remember(labels.size) { Animatable(0f) }
+    val indicatorWidth = remember(labels.size) { Animatable(0f) }
+
+    LaunchedEffect(selectedIndex, layoutTick, reducedMotion) {
+        val targetLeft = bounds.lefts[selectedIndex].toFloat()
+        val targetWidth = bounds.widths[selectedIndex].toFloat()
+        if (targetWidth <= 0f) return@LaunchedEffect
+        val animate = indicatorInitialized && !reducedMotion && previousSelected != selectedIndex
+        previousSelected = selectedIndex
+        if (!animate) {
+            indicatorLeft.snapTo(targetLeft)
+            indicatorWidth.snapTo(targetWidth)
+            indicatorInitialized = true
+        } else {
+            launch { indicatorLeft.animateTo(targetLeft, springSpec) }
+            launch { indicatorWidth.animateTo(targetWidth, springSpec) }
+        }
+    }
+
     val indicator = if (enabled) tokens.selected.container else Color.Transparent
     val indicatorBorder = if (enabled) tokens.selected.border else null
-    Row(
+    Layout(
+        content = {
+            labels.forEachIndexed { index, label ->
+                val interactionSource = remember { MutableInteractionSource() }
+                val pressed by interactionSource.collectIsPressedAsState()
+                val selected = index == selectedIndex
+                val colors = tokens.colors(selected, pressed, enabled)
+                val icon = leadingIcons.getOrNull(index)
+                val textStyle = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                )
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = DesignTokens.touchTargetMin)
+                        .then(if (pressed && enabled) Modifier.background(colors.container, shape) else Modifier)
+                        .selectable(
+                            selected = selected,
+                            enabled = enabled,
+                            role = Role.RadioButton,
+                            interactionSource = interactionSource,
+                            indication = null,
+                        ) { onSelected(index) }
+                        .padding(horizontal = DesignTokens.spacingXs, vertical = DesignTokens.spacingXxs),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (icon != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = colors.content,
+                                modifier = Modifier
+                                    .size(DesignTokens.iconSmall)
+                                    .testTag("$SEGMENTED_LEADING_ICON_TAG_PREFIX$index"),
+                            )
+                            Text(
+                                text = label,
+                                color = colors.content,
+                                style = textStyle,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = label,
+                            color = colors.content,
+                            style = textStyle,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        },
         modifier = modifier
             .fillMaxWidth()
             .selectableGroup()
@@ -129,17 +303,14 @@ fun TransitSegmentedControl(
             .background(base.container)
             .border(SelectionBorder, checkNotNull(base.border), shape)
             .drawBehind {
-                val segment = size.width / labels.size
-                val position = when (layoutDirection) {
-                    LayoutDirection.Ltr -> selectedPosition
-                    LayoutDirection.Rtl -> labels.lastIndex - selectedPosition
-                }
-                val left = segment * position
+                val drawLeft = if (indicatorInitialized) indicatorLeft.value else bounds.lefts[selectedIndex].toFloat()
+                val drawWidth = if (indicatorInitialized) indicatorWidth.value else bounds.widths[selectedIndex].toFloat()
+                if (drawWidth <= 0f) return@drawBehind
                 val cornerPx = radius.toPx()
                 drawRoundRect(
                     color = indicator,
-                    topLeft = Offset(left, 0f),
-                    size = Size(segment, size.height),
+                    topLeft = Offset(drawLeft, 0f),
+                    size = Size(drawWidth, size.height),
                     cornerRadius = CornerRadius(cornerPx),
                 )
                 if (indicatorBorder != null) {
@@ -148,67 +319,62 @@ fun TransitSegmentedControl(
                     val innerCorner = (cornerPx - inset).coerceAtLeast(0f)
                     drawRoundRect(
                         color = indicatorBorder,
-                        topLeft = Offset(left + inset, inset),
-                        size = Size((segment - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f)),
+                        topLeft = Offset(drawLeft + inset, inset),
+                        size = Size((drawWidth - strokePx).coerceAtLeast(0f), (size.height - strokePx).coerceAtLeast(0f)),
                         cornerRadius = CornerRadius(innerCorner),
                         style = Stroke(width = strokePx),
                     )
                 }
             },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        labels.forEachIndexed { index, label ->
-            val interactionSource = remember { MutableInteractionSource() }
-            val pressed by interactionSource.collectIsPressedAsState()
-            val selected = index == selectedIndex
-            val colors = tokens.colors(selected, pressed, enabled)
-            val icon = leadingIcons.getOrNull(index)
-            val textStyle = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+    ) { measurables, constraints ->
+        val minTouchPx = DesignTokens.touchTargetMin.roundToPx()
+        val desiredWidths = IntArray(measurables.size) { i ->
+            measurables[i].maxIntrinsicWidth(Constraints.Infinity)
+        }
+        val totalWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            desiredWidths.sum().coerceAtLeast(minTouchPx * measurables.size)
+        }
+        val segmentWidths = computeSegmentWidths(totalWidth, desiredWidths, minTouchPx)
+        val placeables = measurables.mapIndexed { i, measurable ->
+            measurable.measure(
+                Constraints(
+                    minWidth = segmentWidths[i],
+                    maxWidth = segmentWidths[i],
+                    minHeight = minTouchPx,
+                    maxHeight = constraints.maxHeight,
+                ),
             )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = DesignTokens.touchTargetMin)
-                    .then(if (pressed && enabled) Modifier.background(colors.container, shape) else Modifier)
-                    .selectable(
-                        selected = selected,
-                        enabled = enabled,
-                        role = Role.RadioButton,
-                        interactionSource = interactionSource,
-                        indication = null,
-                    ) { onSelected(index) }
-                    .padding(horizontal = DesignTokens.spacingXs, vertical = DesignTokens.spacingXxs),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (icon != null) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = colors.content,
-                            modifier = Modifier
-                                .size(DesignTokens.iconSmall)
-                                .testTag("$SEGMENTED_LEADING_ICON_TAG_PREFIX$index"),
-                        )
-                        Text(
-                            text = label,
-                            color = colors.content,
-                            style = textStyle,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                } else {
-                    Text(
-                        text = label,
-                        color = colors.content,
-                        style = textStyle,
-                        textAlign = TextAlign.Center,
-                    )
+        }
+        val height = placeables.maxOfOrNull { it.height }?.coerceAtLeast(minTouchPx) ?: minTouchPx
+        val finalPlaceables = placeables.mapIndexed { i, placeable ->
+            if (placeable.height == height) {
+                placeable
+            } else {
+                measurables[i].measure(
+                    Constraints.fixed(width = segmentWidths[i], height = height),
+                )
+            }
+        }
+        layout(totalWidth, height) {
+            var x = 0
+            var changed = false
+            finalPlaceables.forEachIndexed { i, placeable ->
+                val placedLeft = when (layoutDirection) {
+                    LayoutDirection.Ltr -> x
+                    LayoutDirection.Rtl -> totalWidth - x - segmentWidths[i]
                 }
+                if (bounds.lefts[i] != placedLeft || bounds.widths[i] != segmentWidths[i]) {
+                    bounds.lefts[i] = placedLeft
+                    bounds.widths[i] = segmentWidths[i]
+                    changed = true
+                }
+                placeable.place(placedLeft, 0)
+                x += segmentWidths[i]
+            }
+            if (changed) {
+                layoutTick++
             }
         }
     }
@@ -226,17 +392,38 @@ private fun TransitSelectionPreview() {
             verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm)) {
-                TransitSelectableChip(selected = true, onClick = {}, label = { Text("5 min") })
-                TransitSelectableChip(selected = false, onClick = {}, label = { Text("10 min") })
-                TransitSelectableChip(selected = false, enabled = false, onClick = {}, label = { Text("15 min") })
+                TransitSelectableChip(
+                    selected = true,
+                    onClick = {},
+                    label = { Text(stringResource(R.string.alert_minutes_chip, 5)) },
+                )
+                TransitSelectableChip(
+                    selected = false,
+                    onClick = {},
+                    label = { Text(stringResource(R.string.alert_minutes_chip, 10)) },
+                )
+                TransitSelectableChip(
+                    selected = false,
+                    enabled = false,
+                    onClick = {},
+                    label = { Text(stringResource(R.string.alert_minutes_chip, 15)) },
+                )
             }
             TransitSegmentedControl(
-                labels = listOf("Cercanas", "Favoritas", "Recientes"),
+                labels = listOf(
+                    stringResource(R.string.stops_tab_nearby),
+                    stringResource(R.string.stops_tab_favorites),
+                    stringResource(R.string.stops_tab_recents),
+                ),
                 selectedIndex = 0,
                 onSelected = {},
             )
             TransitSegmentedControl(
-                labels = listOf("Todas", "Favoritas", "Nocturnas"),
+                labels = listOf(
+                    stringResource(R.string.filter_all),
+                    stringResource(R.string.stops_tab_favorites),
+                    stringResource(R.string.lines_filter_night),
+                ),
                 selectedIndex = 2,
                 onSelected = {},
                 leadingIcons = listOf(null, Icons.Filled.Star, Icons.Outlined.NightsStay),

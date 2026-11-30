@@ -60,22 +60,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -96,8 +99,15 @@ import eus.busdonostia.app.ui.theme.LocalStatusColors
 import eus.busdonostia.app.ui.theme.MonoFamily
 import eus.busdonostia.app.ui.theme.hctColor
 
-internal const val LINE_BADGE_NIGHT_ICON_TAG = "line_badge_night_icon"
-internal const val LINE_BADGE_CODE_TAG = "line_badge_code"
+internal data class LineBadgeMeasuredLayout(
+    val badgeBounds: Rect?,
+    val moonBounds: Rect?,
+    val codeBounds: Rect?,
+    val codeTextLayout: TextLayoutResult?,
+)
+
+internal val LocalLineBadgeLayoutProbe =
+    staticCompositionLocalOf<((lineId: String, layout: LineBadgeMeasuredLayout) -> Unit)?> { null }
 
 // Borde lunar claro en modo oscuro: separa el contenedor nocturno (HCT tono 22) de fondos y selecciones oscuras (tonos 18–30).
 private val NocturnalDarkBorder = hctColor(260.0, 20.0, 78.0)
@@ -144,10 +154,47 @@ fun LineBadge(
     val shape = RoundedCornerShape(corner)
     val effectiveBorder = effectiveLineBadgeBorder(colors, darkTheme)
     val border = effectiveBorder?.let { Modifier.border(1.dp, it, shape) } ?: Modifier
+    val layoutProbe = LocalLineBadgeLayoutProbe.current
+    val probeState = if (layoutProbe != null) {
+        remember(lineId, showNightMoon) {
+            object {
+                var badgeBounds: Rect? = null
+                var moonBounds: Rect? = null
+                var codeBounds: Rect? = null
+                var codeTextLayout: TextLayoutResult? = null
+
+                fun emit() {
+                    layoutProbe(
+                        lineId,
+                        LineBadgeMeasuredLayout(
+                            badgeBounds = badgeBounds,
+                            moonBounds = if (showNightMoon) moonBounds else null,
+                            codeBounds = codeBounds,
+                            codeTextLayout = codeTextLayout,
+                        ),
+                    )
+                }
+            }
+        }
+    } else {
+        null
+    }
     Box(
         modifier = modifier
             .sizeIn(minWidth = size, minHeight = size)
-            .semantics(mergeDescendants = true) { contentDescription = description }
+            // clearAndSetSemantics (sin mergeDescendants) limpia la lectura duplicada del código y permite
+            // que un padre seleccionable (p. ej. TransitSelectableChip) fusione el nombre en un único nodo.
+            .clearAndSetSemantics { contentDescription = description }
+            .then(
+                if (probeState != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        probeState.badgeBounds = coords.boundsInRoot()
+                        probeState.emit()
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .clip(shape)
             .background(colors.container)
             .then(border)
@@ -165,7 +212,16 @@ fun LineBadge(
                     tint = colors.content,
                     modifier = Modifier
                         .size(DesignTokens.iconSmall)
-                        .testTag(LINE_BADGE_NIGHT_ICON_TAG),
+                        .then(
+                            if (probeState != null) {
+                                Modifier.onGloballyPositioned { coords ->
+                                    probeState.moonBounds = coords.boundsInRoot()
+                                    probeState.emit()
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
             Text(
@@ -180,7 +236,22 @@ fun LineBadge(
                 ),
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.clearAndSetSemantics { testTag = LINE_BADGE_CODE_TAG },
+                onTextLayout = if (probeState != null) {
+                    { result ->
+                        probeState.codeTextLayout = result
+                        probeState.emit()
+                    }
+                } else {
+                    null
+                },
+                modifier = if (probeState != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        probeState.codeBounds = coords.boundsInRoot()
+                        probeState.emit()
+                    }
+                } else {
+                    Modifier
+                },
             )
         }
     }
