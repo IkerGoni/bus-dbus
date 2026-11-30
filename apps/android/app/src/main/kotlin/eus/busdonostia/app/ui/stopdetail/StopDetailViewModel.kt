@@ -132,7 +132,7 @@ class StopDetailViewModel internal constructor(
     private val config: StateFlow<ApiConfig>,
     private val favorites: StateFlow<List<Favorite>>,
     private val lineColors: StateFlow<Map<String, Int>>,
-    private val pollStop: suspend (String, FreshnessConfig) -> StopFeed,
+    private val pollStop: suspend (String) -> StopFeed,
     private val fetchStop: suspend (String) -> StopFeed,
     private val recordRecentStop: suspend (String, Long, Int) -> Unit,
     private val toggleFavorite: suspend (FavoriteType, String, String?, Long) -> Unit,
@@ -151,7 +151,7 @@ class StopDetailViewModel internal constructor(
         config = container.configRepository.config,
         favorites = container.favorites,
         lineColors = container.lineColors,
-        pollStop = { id, freshness -> container.live.pollStop(id, freshness) },
+        pollStop = container.live::pollStop,
         fetchStop = container.live::fetchStop,
         recordRecentStop = { id, atMs, limit -> container.database.recentStops().record(id, atMs, limit) },
         toggleFavorite = { type, id, lineId, atMs -> container.database.favorites().toggle(type, id, lineId, atMs) },
@@ -261,7 +261,7 @@ class StopDetailViewModel internal constructor(
         if (catalogResult?.isSuccess == true && catalogResult.getOrNull()?.stopByCode(stopId) == null) return@withLock
         refreshing.value = true
         try {
-            if (reuseRecent) pollStop(stopId, config.value.freshness) else fetchStop(stopId)
+            if (reuseRecent) pollStop(stopId) else fetchStop(stopId)
         } finally {
             refreshing.value = false
         }

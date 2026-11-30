@@ -141,37 +141,39 @@ class LiveRepositoryTest {
         server.enqueue(MockResponse().setBody(TestData.fixture("tiemposParada-1.json")))
         server.enqueue(MockResponse().setBody(TestData.fixture("tiemposParada-1.json")))
         server.enqueue(MockResponse().setBody(TestData.fixture("tiemposParada-1.json")))
-        val cfg = ApiConfig.parse(TestData.bundledConfigJson)!!.copy(apiBaseUrl = server.url("/ws/").toString())
+        var cfg = ApiConfig.parse(TestData.bundledConfigJson)!!.copy(
+            apiBaseUrl = server.url("/ws/").toString(),
+            polling = PollingConfig(foregroundVisibleSec = 120, fetchSlackSec = 5),
+            freshness = FreshnessConfig(freshMaxSec = 10, staleMaxSec = 60),
+        )
         val live = LiveRepository(
             client = DbusClient(OkHttpClient(), { cfg }, nowMs = { now }, warn = { _, _ -> }),
             language = { "es" },
-            pollIntervalMs = { 120_000L },
+            config = { cfg },
             onLiveFetch = { liveFetches += it },
             onLineColors = { colors += it },
             scope = backgroundScope,
             nowMs = { now },
-            pollingConfig = { PollingConfig(foregroundVisibleSec = 120, fetchSlackSec = 5) },
-            freshnessConfig = { FreshnessConfig(freshMaxSec = 45, staleMaxSec = 90) },
         )
 
         val first = live.fetchStop("1")
         assertEquals(1, server.requestCount)
 
-        // Ventana de isFetchDue = 120 - 5 = 115 s; con 80 s (STALE, no EXPIRED) sí se reutiliza.
-        now += 80_000
+        // Ventana de isFetchDue = 120 - 5 = 115 s; con 50 s (STALE <= 60) sí se reutiliza.
+        now += 50_000
         assertEquals(first, live.pollStop("1"))
         assertEquals(1, server.requestCount)
 
-        // Con 100 s (< 115 s de isFetchDue, pero > 90 s staleMaxSec → EXPIRED), NO puede reutilizarse.
-        now += 20_000
+        // Caso obligatorio R2: fresh=10, stale=60, margen=5, intervalo=120, edad=75 (> 60 EXPIRED, < 115 y < 90 default).
+        now += 25_000
         val refreshed = live.pollStop("1")
         assertEquals(2, server.requestCount)
         assertEquals(now, refreshed.fetchedAtMs)
 
-        // Override explícito de FreshnessConfig en pollStop también impide reutilizar datos expirados.
+        // Un cambio dinámico en el proveedor único de config activa surte efecto inmediato en pollStop.
+        cfg = cfg.copy(freshness = FreshnessConfig(freshMaxSec = 10, staleMaxSec = 30))
         now += 35_000
-        val customFreshness = FreshnessConfig(freshMaxSec = 10, staleMaxSec = 30)
-        val refreshedAgain = live.pollStop("1", freshness = customFreshness)
+        val refreshedAgain = live.pollStop("1")
         assertEquals(3, server.requestCount)
         assertEquals(now, refreshedAgain.fetchedAtMs)
     }

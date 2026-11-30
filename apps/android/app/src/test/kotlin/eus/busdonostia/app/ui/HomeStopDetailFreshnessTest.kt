@@ -244,7 +244,7 @@ class HomeStopDetailFreshnessTest {
             config = cfg,
             favorites = MutableStateFlow(fav340),
             lineColors = MutableStateFlow(emptyMap()),
-            pollStop = { _, _ -> error("no network") },
+            pollStop = { error("no network") },
             fetchStop = { error("no network") },
             recordRecentStop = { _, _, _ -> },
             toggleFavorite = { _, _, _, _ -> },
@@ -308,7 +308,7 @@ class HomeStopDetailFreshnessTest {
             config = cfg,
             favorites = MutableStateFlow(fav340),
             lineColors = MutableStateFlow(emptyMap()),
-            pollStop = { _, _ -> error("no network") },
+            pollStop = { error("no network") },
             fetchStop = { error("no network") },
             recordRecentStop = { _, _, _ -> },
             toggleFavorite = { _, _, _, _ -> },
@@ -370,19 +370,17 @@ class HomeStopDetailFreshnessTest {
             val longPollingCfg = ApiConfig.parse(TestData.bundledConfigJson)!!.copy(
                 apiBaseUrl = server.url("/ws/").toString(),
                 polling = PollingConfig(foregroundVisibleSec = 120, fetchSlackSec = 5),
-                freshness = FreshnessConfig(freshMaxSec = 45, staleMaxSec = 90),
+                freshness = FreshnessConfig(freshMaxSec = 10, staleMaxSec = 60),
             )
             val cfgFlow = MutableStateFlow(longPollingCfg)
             val repo = LiveRepository(
                 client = DbusClient(OkHttpClient(), { cfgFlow.value }, nowMs = now, warn = { _, _ -> }),
                 language = { "es" },
-                pollIntervalMs = { cfgFlow.value.polling.foregroundVisibleSec * 1_000L },
+                config = { cfgFlow.value },
                 onLiveFetch = {},
                 onLineColors = {},
                 scope = ioScope,
                 nowMs = now,
-                pollingConfig = { cfgFlow.value.polling },
-                freshnessConfig = { cfgFlow.value.freshness },
             )
 
             server.enqueue(MockResponse().setBody(TestData.fixture("tiemposParada-340-datos-avisos.json")))
@@ -405,7 +403,7 @@ class HomeStopDetailFreshnessTest {
             )
 
             // 1. Inicio consulta la parada 340.
-            repo.pollStop("340", cfgFlow.value.freshness)
+            repo.pollStop("340")
             assertEquals(1, server.requestCount)
 
             // 2. Detalle abre 10 s después: arranca Live desde el feed compartido y pollWhileVisible no duplica HTTP.
@@ -419,7 +417,7 @@ class HomeStopDetailFreshnessTest {
                 config = cfgFlow,
                 favorites = MutableStateFlow(fav340),
                 lineColors = MutableStateFlow(emptyMap()),
-                pollStop = { id, freshness -> repo.pollStop(id, freshness) },
+                pollStop = repo::pollStop,
                 fetchStop = repo::fetchStop,
                 recordRecentStop = { _, _, _ -> },
                 toggleFavorite = { _, _, _, _ -> },
@@ -433,12 +431,12 @@ class HomeStopDetailFreshnessTest {
             runCurrent()
             assertEquals(1, server.requestCount)
 
-            // 3. Pasa a segundo plano (sin suscriptores) y el dato caduca a los 100 s (< 115 s de isFetchDue).
+            // 3. Pasa a segundo plano (sin suscriptores) y el dato caduca a los 75 s (> 60 stale, < 115 isFetchDue, < 90 default).
             pollJob.cancel()
             detailJob.cancel()
             homeJob.cancel()
             runCurrent()
-            clockMs = t0 + 100_000L
+            clockMs = t0 + 75_000L
 
             // 4. Vuelve a visible: ambos ven Error inmediatamente (sin flash Live) y pollWhileVisible pide dato nuevo.
             val detailSeenAfterResume = mutableListOf<ArrivalsView>()
@@ -453,7 +451,7 @@ class HomeStopDetailFreshnessTest {
             val resumePollJob = ioScope.launch { detailVm.pollWhileVisible() }
             withContext(Dispatchers.Default) {
                 withTimeout(5_000L) {
-                    repo.feeds.first { it["340"]?.latest?.fetchedAtMs == t0 + 100_000L }
+                    repo.feeds.first { it["340"]?.latest?.fetchedAtMs == t0 + 75_000L }
                 }
             }
             resumePollJob.cancel()

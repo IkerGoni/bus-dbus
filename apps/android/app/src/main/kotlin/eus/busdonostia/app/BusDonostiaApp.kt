@@ -35,14 +35,20 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /** Contenedor de dependencias sin framework de DI (ADR 009). Uno por proceso. */
-class AppContainer(private val app: Application) {
+class AppContainer internal constructor(
+    private val app: Application,
+    httpClient: OkHttpClient?,
+    nowMs: () -> Long,
+) {
+    constructor(app: Application) : this(app, httpClient = null, nowMs = System::currentTimeMillis)
+
     /** Vive lo que el proceso: carga del catálogo, config remota y escrituras que no deben cancelarse. */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val defaultConfig = ApiConfig.default()
 
     /** Dbus responde en < 0,3 s; timeouts configurados desde el esquema v2 (H7). */
-    val http: OkHttpClient = OkHttpClient.Builder()
+    val http: OkHttpClient = httpClient ?: OkHttpClient.Builder()
         .connectTimeout(defaultConfig.connectTimeoutSec.toLong(), TimeUnit.SECONDS)
         .callTimeout(defaultConfig.callTimeoutSec.toLong(), TimeUnit.SECONDS)
         .build()
@@ -54,9 +60,10 @@ class AppContainer(private val app: Application) {
         cacheFileProvider = { File(app.filesDir, "remote-config.json") },
         remoteUrl = ConfigRepository.remoteConfigUrl(BuildConfig.REMOTE_CONFIG_URL),
         http = http,
+        nowMs = nowMs,
     )
 
-    val dbusClient = DbusClient(http, config = { configRepository.config.value })
+    val dbusClient = DbusClient(http, config = { configRepository.config.value }, nowMs = nowMs)
 
     /** Catálogo offline del APK, parseado fuera del hilo principal. null = cargando; fallo = bug de build. */
     val catalog: StateFlow<Result<Catalog>?> = flow { emit(runCatching { app.assets.loadCatalog() }) }
@@ -87,21 +94,20 @@ class AppContainer(private val app: Application) {
 
     fun apiLanguage(): String = currentAppLanguage(resources.configuration.locales[0].language).tag
 
-    /** Llegadas en vivo: única puerta a `tiemposParada` (UI y motor). */
+    /** Llegadas en vivo: única puerta a `tiemposParada` (UI y motor), con un único proveedor de config activa. */
     val live = LiveRepository(
         client = dbusClient,
         language = ::apiLanguage,
-        pollIntervalMs = { configRepository.config.value.polling.foregroundVisibleSec * 1_000L },
+        config = { configRepository.config.value },
         onLiveFetch = settings::recordLiveFetch,
         onLineColors = { database.lineColors().upsertAll(it) },
         scope = appScope,
-        historySize = { configRepository.config.value.freshness.liveFeedHistorySize },
-        pollingConfig = { configRepository.config.value.polling },
+        nowMs = nowMs,
     )
 
     val ticker = Ticker(
         scope = appScope,
-        nowMs = System::currentTimeMillis,
+        nowMs = nowMs,
         periodMs = { configRepository.config.value.polling.uiTickerSec * 1_000L },
     )
 
