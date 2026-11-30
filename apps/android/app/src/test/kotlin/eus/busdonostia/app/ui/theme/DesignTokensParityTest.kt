@@ -49,8 +49,21 @@ class DesignTokensParityTest {
             .associateBy { it.name }
         val checked = mutableSetOf<String>()
 
+        val staticScrim = mapOf(
+            "statusBarScrim.statusBarScrimHeightMultiplier" to MotionTokens.StatusBarScrim.HEIGHT_MULTIPLIER,
+            "statusBarScrim.statusBarScrimTopAlpha" to MotionTokens.StatusBarScrim.TOP_ALPHA,
+            "statusBarScrim.statusBarScrimMidAlpha" to MotionTokens.StatusBarScrim.MID_ALPHA,
+        )
+        val checkedStaticScrim = mutableSetOf<String>()
+
         leaves.forEach { (path, value) ->
             if (path == "maxBlockingDurationMs") return@forEach
+            if (path.startsWith("statusBarScrim.")) {
+                val expected = checkNotNull(staticScrim[path]) { "El JSON tiene '$path' y MotionTokens.StatusBarScrim no lo cubre" }
+                assertEquals("Desalineado: $path", value.float, expected, 0f)
+                checkedStaticScrim += path
+                return@forEach
+            }
             val fieldName = motionFieldName(path)
             val field = checkNotNull(fields[fieldName]) { "El JSON tiene '$path' y ResolvedMotionTokens no tiene '$fieldName'" }
             field.isAccessible = true
@@ -60,6 +73,7 @@ class DesignTokensParityTest {
         }
 
         assertEquals("El JSON y ResolvedMotionTokens deben cubrir los mismos campos", fields.keys, checked)
+        assertEquals("El JSON y MotionTokens.StatusBarScrim deben cubrir los mismos campos", staticScrim.keys, checkedStaticScrim)
         assertEquals(
             MotionTokens.MAX_BLOCKING_DURATION_MS,
             root.getValue("motion").jsonObject.getValue("maxBlockingDurationMs").jsonPrimitive.int,
@@ -104,7 +118,6 @@ class DesignTokensParityTest {
             "componentsDp.progressIndicatorSize" to DesignTokens.progressIndicatorSize.value,
             "componentsDp.progressIndicatorStroke" to DesignTokens.progressIndicatorStroke.value,
             "componentsDp.arrivalRowMinHeight" to DesignTokens.arrivalRowMinHeight.value,
-            "componentsDp.arrivalDividerInset" to DesignTokens.arrivalDividerInset.value,
             "componentsDp.stateMessageVerticalPadding" to DesignTokens.stateMessageVerticalPadding.value,
             "componentsDp.floatingDockHeight" to DesignTokens.floatingDockHeight.value,
             "componentsDp.bottomDockClearance" to DesignTokens.bottomDockClearance.value,
@@ -112,6 +125,7 @@ class DesignTokensParityTest {
             "componentsDp.illustrationSize" to DesignTokens.illustrationSize.value,
             "componentsDp.timelineColumnWidth" to DesignTokens.timelineColumnWidth.value,
             "componentsDp.timelineStroke" to DesignTokens.timelineStroke.value,
+            "alpha.headerWashAlpha" to DesignTokens.headerWashAlpha,
         )
         assertEquals("El JSON y DesignTokens deben cubrir los mismos estilos", actual.keys, leaves.keys)
         leaves.forEach { (path, value) ->

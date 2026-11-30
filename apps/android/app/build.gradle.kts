@@ -93,11 +93,13 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
         val pulse = section(motion, "livePulse")
         val stagger = section(motion, "stagger")
         val celebration = section(motion, "celebration")
+        val scrim = section(motion, "statusBarScrim")
 
         val style = section(root, "style")
         val spacing = section(style, "spacingDp")
         val radius = section(style, "cornerRadiusDp")
         val comps = section(style, "componentsDp")
+        val alpha = section(style, "alpha")
 
         // Validación defensiva: el build falla con el nombre exacto de la clave, no con un NPE opaco.
         fun fail(message: String): Nothing = throw GradleException("design-tokens.json: $message")
@@ -126,9 +128,17 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
             "springNoBounceDamping", "springMediumBounceDamping", "springMediumStiffness",
             "searchClearScaleFactor", "chipIndicatorStartScale",
         )
-        requireKeys(pulse, "motion.livePulse", "durationMs", "shimmerDurationMs", "minAlpha", "maxAlpha")
+        requireKeys(
+            pulse, "motion.livePulse",
+            "durationMs", "shimmerDurationMs", "minAlpha", "maxAlpha",
+            "radarMinScale", "radarMaxScale", "radarMaxAlpha",
+        )
         requireKeys(stagger, "motion.stagger", "itemDelayMs", "maxAnimatedIndex")
         requireKeys(celebration, "motion.celebration", "particlesDurationMs")
+        requireKeys(
+            scrim, "motion.statusBarScrim",
+            "statusBarScrimHeightMultiplier", "statusBarScrimTopAlpha", "statusBarScrimMidAlpha",
+        )
         requireKeys(spacing, "style.spacingDp", "xxs", "xs", "sm", "md", "lg", "xl", "xxl")
         requireKeys(radius, "style.cornerRadiusDp", "chip", "banner", "card", "hero", "dock", "pill")
         requireKeys(
@@ -138,10 +148,11 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
             "skeletonRowHeight", "heroSkeletonHeight", "alertSkeletonHeight",
             "iconSmall", "iconMedium", "iconDefault", "iconLarge", "lineBadgeChipSize",
             "progressIndicatorSize", "progressIndicatorStroke",
-            "arrivalRowMinHeight", "arrivalDividerInset", "stateMessageVerticalPadding",
+            "arrivalRowMinHeight", "stateMessageVerticalPadding",
             "floatingDockHeight", "bottomDockClearance", "accentRailWidth", "illustrationSize",
             "timelineColumnWidth", "timelineStroke",
         )
+        requireKeys(alpha, "style.alpha", "headerWashAlpha")
 
         val maxBlockingMs = intVal(motion, "maxBlockingDurationMs")
 
@@ -162,7 +173,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     if (path.endsWith("Alpha") && (number < 0f || number > 1f)) {
                         fail("'$path' debe estar en [0,1]")
                     }
-                    if ((path.endsWith("Scale") || path.endsWith("ScaleFactor")) && number <= 0f) {
+                    if ((path.endsWith("Scale") || path.endsWith("ScaleFactor") || path.endsWith("Multiplier")) && number <= 0f) {
                         fail("'$path' debe ser > 0")
                     }
                 }
@@ -231,6 +242,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     const val SHIMMER_DURATION_MS = ${intVal(pulse, "shimmerDurationMs")}
                     const val MIN_ALPHA = ${floatLiteral(pulse, "minAlpha")}
                     const val MAX_ALPHA = ${floatLiteral(pulse, "maxAlpha")}
+                    const val RADAR_MIN_SCALE = ${floatLiteral(pulse, "radarMinScale")}
+                    const val RADAR_MAX_SCALE = ${floatLiteral(pulse, "radarMaxScale")}
+                    const val RADAR_MAX_ALPHA = ${floatLiteral(pulse, "radarMaxAlpha")}
                 }
 
                 object Stagger {
@@ -240,6 +254,12 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
 
                 object Celebration {
                     const val PARTICLES_DURATION_MS = ${intVal(celebration, "particlesDurationMs")}
+                }
+
+                object StatusBarScrim {
+                    const val HEIGHT_MULTIPLIER = ${floatLiteral(scrim, "statusBarScrimHeightMultiplier")}
+                    const val TOP_ALPHA = ${floatLiteral(scrim, "statusBarScrimTopAlpha")}
+                    const val MID_ALPHA = ${floatLiteral(scrim, "statusBarScrimMidAlpha")}
                 }
 
                 data class ResolvedMotionTokens(
@@ -273,6 +293,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val livePulseShimmerDurationMs: Int,
                     val livePulseMinAlpha: Float,
                     val livePulseMaxAlpha: Float,
+                    val livePulseRadarMinScale: Float,
+                    val livePulseRadarMaxScale: Float,
+                    val livePulseRadarMaxAlpha: Float,
                     val staggerItemDelayMs: Int,
                     val staggerMaxAnimatedIndex: Int,
                     val particlesDurationMs: Int,
@@ -309,6 +332,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             livePulseShimmerDurationMs = LivePulse.SHIMMER_DURATION_MS,
                             livePulseMinAlpha = LivePulse.MIN_ALPHA,
                             livePulseMaxAlpha = LivePulse.MAX_ALPHA,
+                            livePulseRadarMinScale = LivePulse.RADAR_MIN_SCALE,
+                            livePulseRadarMaxScale = LivePulse.RADAR_MAX_SCALE,
+                            livePulseRadarMaxAlpha = LivePulse.RADAR_MAX_ALPHA,
                             staggerItemDelayMs = Stagger.ITEM_DELAY_MS,
                             staggerMaxAnimatedIndex = Stagger.MAX_ANIMATED_INDEX,
                             particlesDurationMs = Celebration.PARTICLES_DURATION_MS,
@@ -345,6 +371,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             livePulseShimmerDurationMs = 0,
                             livePulseMinAlpha = 1f,
                             livePulseMaxAlpha = 1f,
+                            livePulseRadarMinScale = 1f,
+                            livePulseRadarMaxScale = 1f,
+                            livePulseRadarMaxAlpha = 1f,
                             staggerItemDelayMs = 0,
                             staggerMaxAnimatedIndex = 0,
                             particlesDurationMs = 0,
@@ -404,7 +433,6 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val PROGRESS_INDICATOR_SIZE = ${intVal(comps, "progressIndicatorSize")}.dp
                     val PROGRESS_INDICATOR_STROKE = ${intVal(comps, "progressIndicatorStroke")}.dp
                     val ARRIVAL_ROW_MIN_HEIGHT = ${intVal(comps, "arrivalRowMinHeight")}.dp
-                    val ARRIVAL_DIVIDER_INSET = ${intVal(comps, "arrivalDividerInset")}.dp
                     val STATE_MESSAGE_VERTICAL_PADDING = ${intVal(comps, "stateMessageVerticalPadding")}.dp
                     val FLOATING_DOCK_HEIGHT = ${intVal(comps, "floatingDockHeight")}.dp
                     val BOTTOM_DOCK_CLEARANCE = ${intVal(comps, "bottomDockClearance")}.dp
@@ -412,6 +440,10 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val ILLUSTRATION_SIZE = ${intVal(comps, "illustrationSize")}.dp
                     val TIMELINE_COLUMN_WIDTH = ${intVal(comps, "timelineColumnWidth")}.dp
                     val TIMELINE_STROKE = ${intVal(comps, "timelineStroke")}.dp
+                }
+
+                object Alpha {
+                    const val HEADER_WASH_ALPHA = ${floatLiteral(alpha, "headerWashAlpha")}
                 }
 
                 val spacingXxs: Dp = Spacing.XXS
@@ -449,7 +481,6 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                 val progressIndicatorSize: Dp = Components.PROGRESS_INDICATOR_SIZE
                 val progressIndicatorStroke: Dp = Components.PROGRESS_INDICATOR_STROKE
                 val arrivalRowMinHeight: Dp = Components.ARRIVAL_ROW_MIN_HEIGHT
-                val arrivalDividerInset: Dp = Components.ARRIVAL_DIVIDER_INSET
                 val stateMessageVerticalPadding: Dp = Components.STATE_MESSAGE_VERTICAL_PADDING
                 val floatingDockHeight: Dp = Components.FLOATING_DOCK_HEIGHT
                 val bottomDockClearance: Dp = Components.BOTTOM_DOCK_CLEARANCE
@@ -457,6 +488,8 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                 val illustrationSize: Dp = Components.ILLUSTRATION_SIZE
                 val timelineColumnWidth: Dp = Components.TIMELINE_COLUMN_WIDTH
                 val timelineStroke: Dp = Components.TIMELINE_STROKE
+
+                const val headerWashAlpha: Float = Alpha.HEADER_WASH_ALPHA
             }
         """.trimIndent() + "\n"
 

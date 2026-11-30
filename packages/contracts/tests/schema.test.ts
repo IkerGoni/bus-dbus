@@ -44,14 +44,28 @@ describe('contratos de línea', () => {
   });
 
   it('valida una línea de catálogo', () => {
-    expect(() =>
-      CatalogLineSchema.parse({
-        id: '1',
-        cod: '5',
-        destinations: ['Benta Berri'],
-        stops: ['34'],
-      })
-    ).not.toThrow();
+    const base = {
+      id: '32',
+      cod: '28',
+      destinations: ['Ospitaleak'],
+      stops: ['1'],
+    };
+    expect(CatalogLineSchema.parse({ ...base, color: -811520 }).color).toBe(
+      -811520
+    );
+    expect(CatalogLineSchema.parse({ ...base, color: null }).color).toBeNull();
+    expect(CatalogLineSchema.parse(base).color).toBeUndefined();
+  });
+
+  it('valida los colores oficiales de todas las líneas del catálogo', () => {
+    const parsed = catalog.lines.map((line) => CatalogLineSchema.parse(line));
+    expect(parsed.length).toBeGreaterThan(0);
+    for (const line of parsed) {
+      expect(Number.isInteger(line.color)).toBe(true);
+      expect(line.color).not.toBe(0);
+    }
+    const line28 = parsed.find((line) => line.cod === '28');
+    expect(line28?.color).toBe(-811520);
   });
 });
 

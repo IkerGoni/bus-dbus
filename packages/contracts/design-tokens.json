@@ -39,7 +39,10 @@
       "durationMs": 1100,
       "shimmerDurationMs": 1200,
       "minAlpha": 0.3,
-      "maxAlpha": 1.0
+      "maxAlpha": 1.0,
+      "radarMinScale": 0.55,
+      "radarMaxScale": 1.3,
+      "radarMaxAlpha": 0.32
     },
     "stagger": {
       "itemDelayMs": 35,
@@ -47,6 +50,11 @@
     },
     "celebration": {
       "particlesDurationMs": 800
+    },
+    "statusBarScrim": {
+      "statusBarScrimHeightMultiplier": 1.15,
+      "statusBarScrimTopAlpha": 0.92,
+      "statusBarScrimMidAlpha": 0.55
     }
   },
   "style": {
@@ -88,7 +96,6 @@
       "progressIndicatorSize": 20,
       "progressIndicatorStroke": 2,
       "arrivalRowMinHeight": 56,
-      "arrivalDividerInset": 60,
       "stateMessageVerticalPadding": 32,
       "floatingDockHeight": 64,
       "bottomDockClearance": 96,
@@ -96,6 +103,9 @@
       "illustrationSize": 96,
       "timelineColumnWidth": 32,
       "timelineStroke": 4
+    },
+    "alpha": {
+      "headerWashAlpha": 0.08
     }
   }
 }

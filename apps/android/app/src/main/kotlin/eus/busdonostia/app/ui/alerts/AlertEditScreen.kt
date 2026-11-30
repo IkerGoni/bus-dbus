@@ -14,15 +14,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +49,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -68,7 +68,6 @@ import eus.busdonostia.app.domain.AlertDraft
 import eus.busdonostia.app.domain.AlertMode
 import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.DraftError
-import eus.busdonostia.app.domain.QUICK_MINUTES
 import eus.busdonostia.app.domain.destinationChoices
 import eus.busdonostia.app.engine.CHANNEL_ALARM
 import eus.busdonostia.app.engine.CHANNEL_ARRIVALS
@@ -79,11 +78,14 @@ import eus.busdonostia.app.ui.components.BorderedCard
 import eus.busdonostia.app.ui.components.ErrorSignalIllustration
 import eus.busdonostia.app.ui.components.InfoBanner
 import eus.busdonostia.app.ui.components.LineBadge
+import eus.busdonostia.app.ui.components.LocalReducedMotion
+import eus.busdonostia.app.ui.components.LocalRootInsets
 import eus.busdonostia.app.ui.components.MotionFilterChip
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SearchPill
 import eus.busdonostia.app.ui.components.SectionLabel
 import eus.busdonostia.app.ui.components.SkeletonList
+import eus.busdonostia.app.ui.components.bottomChromeOrImeInsets
 import eus.busdonostia.app.ui.components.lineColor
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
 import eus.busdonostia.app.ui.screens.EmptyAction
@@ -182,13 +184,19 @@ internal fun AlertEditContentView(
     onConfirmConflict: () -> Unit,
     onDismissConflict: () -> Unit,
     modifier: Modifier = Modifier,
+    bottomCtaInsets: WindowInsets = bottomChromeOrImeInsets(),
 ) {
+    val bottomContent = LocalRootInsets.current.bottomContent
     Column(modifier.fillMaxSize()) {
         ScreenHeader(
             title = stringResource(if (state.editing) R.string.alert_edit_title else R.string.alert_new_title),
             navigation = {
                 IconButton(onClick = onDone) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.back),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             },
         )
@@ -197,21 +205,39 @@ internal fun AlertEditContentView(
             state.catalogError -> EmptyState(
                 title = stringResource(R.string.catalog_error_title),
                 body = stringResource(R.string.catalog_error_body),
+                modifier = Modifier.padding(bottom = bottomContent),
                 illustration = { ErrorSignalIllustration() },
             )
             state.notFound -> EmptyState(
                 title = stringResource(R.string.alert_not_found_title),
                 body = stringResource(R.string.alert_not_found_body),
                 actions = listOf(EmptyAction(stringResource(R.string.back), primary = true, onClick = onDone)),
+                modifier = Modifier.padding(bottom = bottomContent),
                 illustration = { ErrorSignalIllustration() },
             )
             else -> {
+                val scrollState = rememberScrollState()
+                val reducedMotion = LocalReducedMotion.current
+                var saveAttempt by remember { mutableIntStateOf(0) }
+                LaunchedEffect(state.showErrors, saveAttempt) {
+                    if (state.showErrors && state.errors.isNotEmpty()) {
+                        withFrameNanos { }
+                        if (reducedMotion) {
+                            scrollState.scrollTo(scrollState.maxValue)
+                        } else {
+                            scrollState.animateScrollTo(scrollState.maxValue)
+                        }
+                    }
+                }
                 Column(
                     Modifier
                         .weight(1f)
-                        .imePadding()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = DesignTokens.spacingLg),
+                        .verticalScroll(scrollState)
+                        .padding(
+                            start = DesignTokens.spacingLg,
+                            end = DesignTokens.spacingLg,
+                            bottom = DesignTokens.spacingLg,
+                        ),
                     verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
                 ) {
                     StopAndLine(
@@ -264,13 +290,20 @@ internal fun AlertEditContentView(
                             }
                         }
                     }
-                    Spacer(Modifier.size(DesignTokens.spacingSm))
                 }
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(bottomCtaInsets)
+                            .consumeWindowInsets(bottomCtaInsets),
+                    ) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Button(
-                            onClick = onSave,
+                            onClick = {
+                                saveAttempt++
+                                onSave()
+                            },
                             enabled = !state.saving,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -344,7 +377,13 @@ private fun StopAndLine(
                             .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingSm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(stop.desc, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            stop.desc,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -375,6 +414,7 @@ private fun StopAndLine(
             Text(
                 state.stopName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.stop_unnamed),
                 style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -403,7 +443,11 @@ private fun StopAndLine(
     val destinations = state.destinations
     val chosen = state.draft.destination
     if (state.draft.lineId != null && (destinations.size > 1 || chosen != null)) {
-        Text(stringResource(R.string.alert_destination_label), style = MaterialTheme.typography.labelLarge)
+        Text(
+            stringResource(R.string.alert_destination_label),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
@@ -425,10 +469,9 @@ private fun StopAndLine(
 }
 
 /**
- * Signature Moment 3 · Tactile Detent Time Dial: readout monumental `42.sp` `tnum`,
- * chips rápidos `MotionFilterChip` y slider con feedback háptico al cruzar cada minuto entero.
+ * Signature Moment 3 · Tactile Detent Time Dial: readout monumental `42.sp` `tnum`
+ * y slider con pasos discretos y feedback háptico al cruzar cada minuto entero.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MinutesAhead(minutes: Int, range: IntRange, onChange: (Int) -> Unit) {
     val haptic = LocalHapticFeedback.current
@@ -458,23 +501,6 @@ private fun MinutesAhead(minutes: Int, range: IntRange, onChange: (Int) -> Unit)
                     modifier = Modifier.padding(bottom = DesignTokens.spacingXs),
                 )
             }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
-                verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
-            ) {
-                QUICK_MINUTES.filter { it in range }.forEach { value ->
-                    MotionFilterChip(
-                        selected = minutes == value,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            lastDetent = value
-                            onChange(value)
-                        },
-                        label = { Text(stringResource(R.string.alert_minutes_chip, value), fontFamily = MonoFamily, maxLines = 1) },
-                        modifier = Modifier.widthIn(min = DesignTokens.touchTargetMin),
-                    )
-                }
-            }
             val sliderLabel = stringResource(R.string.alert_minutes_slider)
             Slider(
                 value = minutes.toFloat(),
@@ -487,11 +513,29 @@ private fun MinutesAhead(minutes: Int, range: IntRange, onChange: (Int) -> Unit)
                     onChange(rounded)
                 },
                 valueRange = range.first.toFloat()..range.last.toFloat(),
+                steps = (range.last - range.first - 1).coerceAtLeast(0),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = DesignTokens.touchTargetMin)
                     .semantics { contentDescription = sliderLabel },
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.alert_minutes_chip, range.first),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = MonoFamily,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.alert_minutes_chip, range.last),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = MonoFamily,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

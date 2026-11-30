@@ -5,9 +5,6 @@ package eus.busdonostia.app.domain
  * Puro: sin Android ni java.*. La UI solo pinta y llama a estas funciones.
  */
 
-/** Chips rápidos de antelación, sincronizados con el slider. */
-val QUICK_MINUTES = listOf(2, 3, 5, 8, 10, 15)
-
 data class AlertDraft(
     val stopId: String? = null,
     val stopName: String? = null,

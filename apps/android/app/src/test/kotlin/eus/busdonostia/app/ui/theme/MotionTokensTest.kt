@@ -23,6 +23,9 @@ class MotionTokensTest {
         assertEquals(1100, full.livePulseDurationMs)
         assertEquals(0.3f, full.livePulseMinAlpha, 0f)
         assertEquals(1f, full.livePulseMaxAlpha, 0f)
+        assertEquals(0.55f, full.livePulseRadarMinScale, 0f)
+        assertEquals(1.3f, full.livePulseRadarMaxScale, 0f)
+        assertEquals(0.32f, full.livePulseRadarMaxAlpha, 0f)
         assertEquals(200, full.minutesSlideInMs)
         assertEquals(160, full.minutesSlideOutMs)
         assertEquals(35, full.staggerItemDelayMs)
@@ -72,7 +75,7 @@ class MotionTokensTest {
         assertEquals(12.dp, DesignTokens.cornerRadiusBanner)
         assertEquals(24.dp, DesignTokens.lineBadgeChipSize)
         assertEquals(56.dp, DesignTokens.arrivalRowMinHeight)
-        assertEquals(60.dp, DesignTokens.arrivalDividerInset)
         assertEquals(32.dp, DesignTokens.iconLarge)
+        assertEquals(0.08f, DesignTokens.headerWashAlpha, 0f)
     }
 }

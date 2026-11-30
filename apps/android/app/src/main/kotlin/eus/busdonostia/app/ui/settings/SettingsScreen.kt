@@ -4,11 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -60,9 +61,12 @@ import eus.busdonostia.app.data.settings.currentAppLanguage
 import eus.busdonostia.app.data.settings.setAppLanguage
 import eus.busdonostia.app.domain.Catalog
 import eus.busdonostia.app.ui.components.BorderedCard
+import eus.busdonostia.app.ui.components.LocalRootInsets
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SectionLabel
 import eus.busdonostia.app.ui.components.SkeletonList
+import eus.busdonostia.app.ui.components.bottomSystemChromeInsets
+import eus.busdonostia.app.ui.system.SystemStatus
 import eus.busdonostia.app.ui.system.batterySettingsIntent
 import eus.busdonostia.app.ui.system.notificationSettingsIntent
 import eus.busdonostia.app.ui.system.openExternalUrl
@@ -95,14 +99,50 @@ fun SettingsScreen(onBack: () -> Unit) {
         onPauseOrDispose { }
     }
 
+    SettingsContentView(
+        theme = theme,
+        appLanguage = appLanguage,
+        locale = locale,
+        status = status,
+        catalog = catalog,
+        lastFetchMs = lastFetchMs,
+        onBack = onBack,
+        onSelectTheme = container.settings::setTheme,
+        onSelectLanguage = ::setAppLanguage,
+        onOpenNotificationSettings = { context.openSettings(notificationSettingsIntent(context)) },
+        onOpenBatterySettings = { context.openSettings(batterySettingsIntent()) },
+        onOpenPrivacyPolicy = { context.openExternalUrl(privacyPolicyIntent(appLanguage)) },
+    )
+}
+
+@Composable
+internal fun SettingsContentView(
+    theme: ThemeMode,
+    appLanguage: AppLanguage,
+    locale: Locale,
+    status: SystemStatus,
+    catalog: Result<Catalog>?,
+    lastFetchMs: Long?,
+    onBack: () -> Unit,
+    onSelectTheme: (ThemeMode) -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onOpenPrivacyPolicy: () -> Unit,
+    modifier: Modifier = Modifier,
+    bottomChromeInsets: WindowInsets = bottomSystemChromeInsets(),
+) {
     val colors = LocalStatusColors.current
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val bottomChromePadding = with(density) { bottomChromeInsets.getBottom(density).toDp() }
+    val bottomInset = maxOf(LocalRootInsets.current.bottomContent, bottomChromePadding)
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .navigationBarsPadding(),
+            .padding(bottom = bottomInset),
     ) {
         ScreenHeader(
             title = stringResource(R.string.settings_title),
@@ -123,7 +163,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
                 Segmented(modes.map { stringResource(it.second) }, modes.indexOfFirst { it.first == theme }) { idx ->
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    container.settings.setTheme(modes[idx].first)
+                    onSelectTheme(modes[idx].first)
                 }
             }
         }
@@ -138,7 +178,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
                 Segmented(langs.map { stringResource(it.second) }, langs.indexOfFirst { it.first == appLanguage }) { idx ->
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    setAppLanguage(langs[idx].first)
+                    onSelectLanguage(langs[idx].first)
                 }
             }
         }
@@ -165,9 +205,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 } else if (hasBlockedChannels) {
                     Hint(stringResource(R.string.settings_notifications_channels_blocked_hint))
                 }
-                ActionButton(stringResource(R.string.settings_open_system)) {
-                    context.openSettings(notificationSettingsIntent(context))
-                }
+                ActionButton(stringResource(R.string.settings_open_system), onOpenNotificationSettings)
             }
         }
 
@@ -184,9 +222,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     warnFg = colors.onWarningContainer,
                 )
                 if (!status.batteryUnrestricted) {
-                    ActionButton(stringResource(R.string.settings_battery_change)) {
-                        context.openSettings(batterySettingsIntent())
-                    }
+                    ActionButton(stringResource(R.string.settings_battery_change), onOpenBatterySettings)
                 }
             }
         }
@@ -234,9 +270,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         ?: stringResource(R.string.settings_credit_osm),
                 )
                 Hint(stringResource(R.string.settings_credit_fonts))
-                ActionButton(stringResource(R.string.settings_privacy_policy)) {
-                    context.openExternalUrl(privacyPolicyIntent(appLanguage))
-                }
+                ActionButton(stringResource(R.string.settings_privacy_policy), onOpenPrivacyPolicy)
             }
         }
         Spacer(Modifier.height(DesignTokens.spacingXl))

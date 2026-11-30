@@ -1,7 +1,7 @@
 # Índice de documentación — bus-dbus
 
 Qué doc mirar para cada cosa. Si un doc contradice a
-[`AGENTS.md`](../AGENTS.md), manda `AGENTS.md`. Revisado el 2026-11-29.
+[`AGENTS.md`](../AGENTS.md), manda `AGENTS.md`. Revisado el 2026-11-30.
 
 ## Por pregunta
 
@@ -25,6 +25,7 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | Resultado de esa auditoría (veredicto y hallazgos A5-NN) | [`auditoria/2026-11-sprint5-adversarial.md`](auditoria/2026-11-sprint5-adversarial.md) |
 | Plan y estado de la remediación de A5-NN | [`auditoria/2026-11-sprint5-remediacion.md`](auditoria/2026-11-sprint5-remediacion.md) |
 | Resumen final de esa remediación | [`auditoria/2026-11-sprint5-remediacion-final.md`](auditoria/2026-11-sprint5-remediacion-final.md) |
+| Cierre de remediación de auditoría Android v1.3 (`M1`–`n2`) | [`auditoria/2026-11-v13-remediacion.md`](auditoria/2026-11-v13-remediacion.md) |
 | Reauditoría de publicación (GitHub y Play, hallazgos y pasos pendientes) | [`auditoria/2026-11-reauditoria-publicacion.md`](auditoria/2026-11-reauditoria-publicacion.md) |
 | Prompt para la auditoría externa del plan de publicación | [`07-android-mvp/prompts/AUDIT-PUBLICACION-PLAN.md`](07-android-mvp/prompts/AUDIT-PUBLICACION-PLAN.md) |
 | Prompt de ejecución controlada de publicación (paquete Play + GitHub + Pages) | [`07-android-mvp/prompts/EJECUCION-PUBLICACION.md`](07-android-mvp/prompts/EJECUCION-PUBLICACION.md) |

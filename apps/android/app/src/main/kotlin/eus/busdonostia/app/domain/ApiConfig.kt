@@ -31,6 +31,10 @@ data class FreshnessConfig(
     val freshMaxSec: Int = 45,
     val staleMaxSec: Int = 90,
     val liveFeedHistorySize: Int = 3,
+    /** Tolerancia máxima (en minutos) entre `hora` de Dbus y `fetchedAtMs + minutesAtFetch`. */
+    val clockDriftMaxMinutes: Int = 5,
+    /** Zona horaria IANA de las horas `HH:mm` emitidas por Dbus. */
+    val clockTimeZoneId: String = "Europe/Madrid",
 )
 
 @Serializable
@@ -53,6 +57,12 @@ data class AlertsConfig(
 @Serializable
 data class GeoConfig(
     val walkingSpeedKmh: Double = 4.8,
+    /** Factor de recorrido urbano sobre distancia en línea recta. */
+    val routeFactor: Double = 1.3,
+    /** Distancia máxima en metros para mostrar minutos a pie estimados. */
+    val maxWalkMeters: Int = 2_000,
+    /** Tope máximo de minutos a pie para mostrar estimación. */
+    val maxWalkMinutes: Int = 30,
     /** Antigüedad máxima de la última posición del sistema para usarla como atajo. */
     val lastKnownMaxAgeSec: Int = 120,
     /** Espera máxima por proveedor antes de probar el siguiente. */

@@ -12,22 +12,29 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Directions
@@ -53,11 +60,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -69,6 +79,7 @@ import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.DegradedReason
+import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.ui.appViewModel
 import eus.busdonostia.app.ui.components.AccentRailCard
 import eus.busdonostia.app.ui.components.AnimatedMinutesText
@@ -79,6 +90,7 @@ import eus.busdonostia.app.ui.components.FavoriteStar
 import eus.busdonostia.app.ui.components.InfoBanner
 import eus.busdonostia.app.ui.components.LineBadge
 import eus.busdonostia.app.ui.components.LiveRadarBeacon
+import eus.busdonostia.app.ui.components.LocalRootInsets
 import eus.busdonostia.app.ui.components.MinutesLabel
 import eus.busdonostia.app.ui.components.MotionFilterChip
 import eus.busdonostia.app.ui.components.NoServiceIllustration
@@ -87,14 +99,20 @@ import eus.busdonostia.app.ui.components.SectionLabel
 import eus.busdonostia.app.ui.components.SharedKeys
 import eus.busdonostia.app.ui.components.SkeletonList
 import eus.busdonostia.app.ui.components.SkeletonVariant
+import eus.busdonostia.app.ui.components.arrivalMinutesText
+import eus.busdonostia.app.ui.components.bottomSystemChromeInsets
 import eus.busdonostia.app.ui.components.clockOf
 import eus.busdonostia.app.ui.components.lineColor
 import eus.busdonostia.app.ui.components.motionAnimateItem
 import eus.busdonostia.app.ui.components.optionalSharedElement
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
+import eus.busdonostia.app.ui.components.resolveClockZone
+import eus.busdonostia.app.ui.components.splitArrivalMinutes
+import eus.busdonostia.app.ui.components.validatedClockTime
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
+import eus.busdonostia.app.ui.theme.CountdownCard
 import eus.busdonostia.app.ui.theme.CountdownHero
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
@@ -157,9 +175,14 @@ internal fun StopDetailContent(
     onRefresh: () -> Unit,
     onCreateAlert: (stopId: String, lineId: String?, destination: String?) -> Unit,
     modifier: Modifier = Modifier,
+    bottomChrome: WindowInsets = bottomSystemChromeInsets(),
 ) {
     val stopId = state.stopId
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val rootInsets = LocalRootInsets.current
+    val ctaBottomInsets = resolveBottomInsets(bottomChrome, rootInsets.bottomBar)
+    val notFoundBottomInsets = resolveBottomInsets(bottomChrome, rootInsets.bottomContent)
 
     Column(modifier.fillMaxSize()) {
         ScreenHeader(
@@ -171,13 +194,21 @@ internal fun StopDetailContent(
             },
             navigation = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.back),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             },
         ) {
             if (hasDirections) {
                 IconButton(onClick = onOpenDirections) {
-                    Icon(Icons.Filled.Directions, contentDescription = stringResource(R.string.stop_directions))
+                    Icon(
+                        Icons.Filled.Directions,
+                        contentDescription = stringResource(R.string.stop_directions),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
             if (!state.notFound) {
@@ -190,13 +221,30 @@ internal fun StopDetailContent(
         }
 
         if (state.notFound) {
-            Box(Modifier.weight(1f)) {
-                EmptyState(
-                    title = stringResource(R.string.stop_not_found_title),
-                    body = stringResource(R.string.stop_not_found_body),
-                    actions = listOf(EmptyAction(stringResource(R.string.back), primary = true, onClick = onBack)),
-                    illustration = { ErrorSignalIllustration() },
-                )
+            val notFoundBottomPadding = with(density) { notFoundBottomInsets.getBottom(density).toDp() }
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                val minContentHeight = (maxHeight - notFoundBottomPadding).coerceAtLeast(0.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .windowInsetsPadding(notFoundBottomInsets)
+                        .consumeWindowInsets(notFoundBottomInsets),
+                ) {
+                    EmptyState(
+                        title = stringResource(R.string.stop_not_found_title),
+                        body = stringResource(R.string.stop_not_found_body),
+                        actions = listOf(EmptyAction(stringResource(R.string.back), primary = true, onClick = onBack)),
+                        illustration = { ErrorSignalIllustration() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = minContentHeight),
+                    )
+                }
             }
         } else {
             LineChips(stopId, state, highlightLine, sharedOrigin, onSelectLine)
@@ -223,13 +271,14 @@ internal fun StopDetailContent(
                         Spacer(Modifier.width(DesignTokens.spacingSm))
                         Text(
                             text = stringResource(if (state.lineStarred) R.string.stop_line_starred else R.string.stop_line_star, selected),
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
-            Box(Modifier.weight(1f)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 Arrivals(
                     state = state,
                     onRetry = onRefresh,
@@ -237,8 +286,14 @@ internal fun StopDetailContent(
                 ) { arrival -> onCreateAlert(stopId, arrival.lineId, arrival.destination.ifEmpty { null }) }
             }
             // Dock inferior fijo exclusivo de A05 (AppShell oculta el dock principal en esta ruta).
+            // El fondo cubre edge-to-edge y el contenedor interno es el único consumidor de cromo inferior.
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(ctaBottomInsets)
+                        .consumeWindowInsets(ctaBottomInsets),
+                ) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Button(
                         onClick = { onCreateAlert(stopId, null, null) },
@@ -256,6 +311,14 @@ internal fun StopDetailContent(
         }
     }
 }
+
+/** Combina el cromo inferior real con el contrato raíz sin duplicar padding vertical. */
+private fun resolveBottomInsets(
+    bottomChrome: WindowInsets,
+    rootInset: Dp,
+): WindowInsets = bottomChrome
+    .union(WindowInsets(bottom = rootInset.coerceAtLeast(0.dp)))
+    .only(WindowInsetsSides.Bottom)
 
 @Composable
 private fun LineChips(
@@ -359,6 +422,8 @@ private fun LazyListScope.stopDetailItems(
                         horizontal = DesignTokens.spacingLg,
                         vertical = DesignTokens.spacingXs,
                     ),
+                    clockDriftMaxMinutes = state.clockDriftMaxMinutes,
+                    clockTimeZoneId = state.clockTimeZoneId,
                 )
             }
             val following = state.rows.drop(1)
@@ -366,7 +431,7 @@ private fun LazyListScope.stopDetailItems(
                 item(key = "following-label", contentType = "section_label") {
                     SectionLabel(stringResource(R.string.stop_following_arrivals))
                 }
-                items(following, key = { it.key }, contentType = { "arrival_row" }) { row ->
+                itemsIndexed(following, key = { _, row -> row.key }, contentType = { _, _ -> "arrival_row" }) { index, row ->
                     val arrival = row.arrival
                     Column(modifier = motionAnimateItem()) {
                         ArrivalRow(
@@ -376,11 +441,16 @@ private fun LazyListScope.stopDetailItems(
                             stopName = stopName,
                             starred = arrival.lineId in state.starredLines,
                             onStar = { onStar(arrival) },
-                        ) { onBell(arrival) }
-                        HorizontalDivider(
-                            Modifier.padding(start = DesignTokens.arrivalDividerInset),
-                            color = MaterialTheme.colorScheme.outlineVariant,
+                            onBell = { onBell(arrival) },
+                            clockDriftMaxMinutes = state.clockDriftMaxMinutes,
+                            clockTimeZoneId = state.clockTimeZoneId,
                         )
+                        if (index < following.lastIndex) {
+                            HorizontalDivider(
+                                Modifier.padding(horizontal = DesignTokens.spacingLg),
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -391,7 +461,7 @@ private fun LazyListScope.stopDetailItems(
         item(key = "stop-attribution", contentType = "attribution") {
             Text(
                 stringResource(R.string.osm_attribution, attribution),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingMd),
             )
@@ -419,7 +489,11 @@ private fun ArrivalsHeader(refreshing: Boolean, onRetry: () -> Unit) {
                 )
             } else {
                 IconButton(onClick = onRetry) {
-                    Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.refresh))
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = stringResource(R.string.refresh),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }
@@ -428,7 +502,7 @@ private fun ArrivalsHeader(refreshing: Boolean, onRetry: () -> Unit) {
 
 /**
  * Signature Moment 1 (`NextBusHeroBoard`): eleva la primera llegada en vivo o programada
- * a un tablero protagonista con raíl cromático Dbus, cuenta atrás `42.sp` y acciones rápidas `48.dp`.
+ * a un tablero protagonista con raíl cromático Dbus, cuenta atrás adaptativa (`42.sp` / `24.sp` ≥ 60 min) y acciones rápidas `48.dp`.
  */
 @Composable
 internal fun NextBusHeroBoard(
@@ -439,6 +513,8 @@ internal fun NextBusHeroBoard(
     onStar: () -> Unit,
     onBell: () -> Unit,
     modifier: Modifier = Modifier,
+    clockDriftMaxMinutes: Int = FreshnessConfig().clockDriftMaxMinutes,
+    clockTimeZoneId: String = FreshnessConfig().clockTimeZoneId,
 ) {
     val arrival = row.arrival
     val colors = LocalStatusColors.current
@@ -516,7 +592,13 @@ internal fun NextBusHeroBoard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    arrival.clockTime?.let { clock ->
+                    validatedClockTime(
+                        arrival.clockTime,
+                        arrival.fetchedAtMs,
+                        arrival.minutesAtFetch,
+                        zone = resolveClockZone(clockTimeZoneId),
+                        maxDriftMinutes = clockDriftMaxMinutes,
+                    )?.let { clock ->
                         Text(
                             text = clock,
                             style = MonoClock,
@@ -530,14 +612,17 @@ internal fun NextBusHeroBoard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AnimatedMinutesText(
                     minutes = row.minutes,
-                    formattedText = if (row.minutes <= 0) stringResource(R.string.minutes_now) else stringResource(R.string.minutes_short, row.minutes),
-                    style = CountdownHero,
+                    formattedText = arrivalMinutesText(row.minutes),
+                    style = if (splitArrivalMinutes(row.minutes).hours > 0) CountdownCard else CountdownHero,
                     color = metricColor,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    softWrap = true,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FavoriteStar(
@@ -654,6 +739,8 @@ private fun ArrivalRow(
     starred: Boolean,
     onStar: () -> Unit,
     onBell: () -> Unit,
+    clockDriftMaxMinutes: Int = FreshnessConfig().clockDriftMaxMinutes,
+    clockTimeZoneId: String = FreshnessConfig().clockTimeZoneId,
 ) {
     Row(
         modifier = Modifier
@@ -677,7 +764,13 @@ private fun ArrivalRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            arrival.clockTime?.let { clock ->
+            validatedClockTime(
+                arrival.clockTime,
+                arrival.fetchedAtMs,
+                arrival.minutesAtFetch,
+                zone = resolveClockZone(clockTimeZoneId),
+                maxDriftMinutes = clockDriftMaxMinutes,
+            )?.let { clock ->
                 Text(
                     text = clock,
                     style = MonoClock,
@@ -701,6 +794,7 @@ private fun ArrivalRow(
                 Icon(
                     Icons.Outlined.NotificationAdd,
                     contentDescription = stringResource(R.string.a11y_alert_for_arrival, arrival.lineId, arrival.destination),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

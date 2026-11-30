@@ -2,6 +2,7 @@ package eus.busdonostia.app.data.api
 
 import eus.busdonostia.app.domain.Arrival
 import eus.busdonostia.app.domain.ArrivalSource
+import eus.busdonostia.app.domain.CLOCK_TIME_24H
 import eus.busdonostia.app.domain.StopFeed
 import eus.busdonostia.app.domain.StopFeedStatus
 import kotlinx.serialization.SerializationException
@@ -30,6 +31,12 @@ private fun JsonElement?.array(): List<JsonElement> = (this as? JsonArray).orEmp
 
 private val LINE_DIGITS = Regex("\\d+")
 
+/** Valida formato estricto 24 h `HH:mm`; devuelve `null` si no cumple. */
+fun sanitizeClockTime(raw: String): String? {
+    val trimmed = raw.trim()
+    return trimmed.takeIf { CLOCK_TIME_24H.matches(it) }
+}
+
 private fun parseArrival(raw: JsonObject, fetchedAtMs: Long): Arrival? {
     val itinerario = raw["itinerario"].obj() ?: return null
     val linea = itinerario["linea"].obj()
@@ -43,7 +50,7 @@ private fun parseArrival(raw: JsonObject, fetchedAtMs: Long): Arrival? {
         internalLineId = linea?.get("id").str(),
         destination = itinerario["destino"].str().ifEmpty { itinerario["nombre"].str() },
         minutesAtFetch = maxOf(0, minutes.roundToInt()),
-        clockTime = raw["hora"].str().ifEmpty { null },
+        clockTime = sanitizeClockTime(raw["hora"].str()),
         source = if (raw["tipo"].double() == 1.0) ArrivalSource.LIVE else ArrivalSource.SCHEDULED,
         fetchedAtMs = fetchedAtMs,
         colorArgb = linea?.get("color").double()?.toLong()?.toInt(),
