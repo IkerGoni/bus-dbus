@@ -29,8 +29,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -123,9 +123,38 @@ class DiscoveryInsetsGeometryTest {
         }
     }
 
+    private fun assertNodeWithinSafeBandUnclipped(
+        matcher: SemanticsMatcher,
+        label: String,
+        safeTop: Dp,
+        safeBottom: Dp,
+    ) {
+        val density = Density(1f)
+        compose.onNode(hasVerticalScroll).performScrollToNode(matcher)
+        compose.waitForIdle()
+        val node = compose.onNode(matcher)
+        val bounds = node.getBoundsInRoot()
+        val measuredHeight = with(density) { node.fetchSemanticsNode().size.height.toDp() }
+        assertTrue(
+            "'$label' debe quedar por debajo del inset superior seguro (${bounds.top} >= $safeTop)",
+            bounds.top >= safeTop - 0.5.dp,
+        )
+        assertTrue(
+            "'$label' debe quedar integro por encima del limite inferior seguro (${bounds.bottom} <= $safeBottom)",
+            bounds.bottom <= safeBottom + 0.5.dp,
+        )
+        assertEquals(
+            "'$label' no debe sufrir recorte en getBoundsInRoot()",
+            measuredHeight.value,
+            bounds.height.value,
+            0.5f,
+        )
+    }
+
     @Test
     fun `Inicio vacio mantiene CTAs sobre dock y sobre IME incluso con consulta vacia`() {
         val viewportHeight = 800.dp
+        val topInset = 24.dp
         val bottomBar = 48.dp
         val dockTotal = DesignTokens.bottomDockClearance + bottomBar
         var imeHeight by mutableStateOf(0.dp)
@@ -133,6 +162,7 @@ class DiscoveryInsetsGeometryTest {
         compose.setContent {
             InsetViewport(
                 height = viewportHeight,
+                topInset = topInset,
                 bottomInset = bottomBar,
                 imeInset = imeHeight,
             ) {
@@ -155,7 +185,11 @@ class DiscoveryInsetsGeometryTest {
         val linesLabel = context.getString(R.string.home_cta_lines)
 
         compose.onNodeWithTag("test-dock").assertExists()
-        val linesClosed = compose.onNodeWithText(linesLabel).getBoundsInRoot()
+        val listClosed = compose.onNode(hasVerticalScroll).getBoundsInRoot()
+        assertEquals("El scroll de Inicio debe respetar topSafeInset", topInset.value, listClosed.top.value, 1f)
+        assertEquals("Con teclado cerrado Inicio debe ser edge-to-edge hasta el borde inferior", viewportHeight.value, listClosed.bottom.value, 1f)
+
+        val linesClosed = compose.onNode(hasClickAction() and hasText(linesLabel)).getBoundsInRoot()
         assertTrue(
             "Con teclado cerrado el segundo CTA debe quedar sobre el dock (${linesClosed.bottom} <= ${viewportHeight - dockTotal})",
             linesClosed.bottom <= viewportHeight - dockTotal,
@@ -165,8 +199,8 @@ class DiscoveryInsetsGeometryTest {
         compose.waitForIdle()
 
         compose.onNodeWithTag("test-dock").assertDoesNotExist()
-        val nearbyOpen = compose.onNodeWithText(nearbyLabel).getBoundsInRoot()
-        val linesOpen = compose.onNodeWithText(linesLabel).getBoundsInRoot()
+        val nearbyOpen = compose.onNode(hasClickAction() and hasText(nearbyLabel)).getBoundsInRoot()
+        val linesOpen = compose.onNode(hasClickAction() and hasText(linesLabel)).getBoundsInRoot()
         val imeTop = viewportHeight - imeHeight
         assertTrue(
             "Con consulta vacia e IME abierto el CTA primario debe quedar sobre el IME (${nearbyOpen.bottom} <= $imeTop)",
@@ -179,100 +213,31 @@ class DiscoveryInsetsGeometryTest {
     }
 
     @Test
-    fun `Inicio vacio en pantalla compacta con IME abierto mantiene foco y desplaza ambos CTAs completos sobre el teclado`() {
-        val viewportHeight = 360.dp
+    fun `Inicio en franja segura de 100 dp sobre IME mantiene CTAs y filas integros, foco estable y safe top`() {
+        val topInset = 24.dp
         val imeHeight = 260.dp
-        val imeTop = viewportHeight - imeHeight
-
-        compose.setContent {
-            InsetViewport(
-                height = viewportHeight,
-                topInset = 24.dp,
-                bottomInset = 48.dp,
-                imeInset = imeHeight,
-            ) {
-                HomeContent(
-                    state = HomeUiState(catalogReady = true, alertsLoaded = true, query = ""),
-                    snackbar = remember { SnackbarHostState() },
-                    onNavigate = {},
-                    onOpenStop = { _, _, _ -> },
-                    onOpenLine = {},
-                    onOpenSettings = {},
-                    onQueryChange = {},
-                    onRefresh = {},
-                    onPause = {},
-                    onUnstar = {},
-                )
-            }
-        }
-
-        val searchField = compose.onNode(hasSetTextAction())
-        searchField.performClick()
-        searchField.assertIsFocused()
-
-        val density = Density(1f)
-        val nearbyLabel = context.getString(R.string.home_cta_nearby)
-        val linesLabel = context.getString(R.string.home_cta_lines)
-
-        listOf(nearbyLabel, linesLabel).forEach { label ->
-            val button = compose.onNode(hasClickAction() and hasText(label))
-            button.performScrollTo()
-            compose.waitForIdle()
-
-            val bounds = button.getBoundsInRoot()
-            val measuredHeight = with(density) { button.fetchSemanticsNode().size.height.toDp() }
-            assertTrue(
-                "El CTA '$label' debe empezar dentro del viewport visible (${bounds.top} >= 0.dp)",
-                bounds.top >= 0.dp,
-            )
-            assertTrue(
-                "El CTA '$label' debe quedar integro sobre el IME (${bounds.bottom} <= $imeTop)",
-                bounds.bottom <= imeTop,
-            )
-            assertEquals(
-                "El CTA '$label' no debe recortarse en getBoundsInRoot()",
-                measuredHeight.value,
-                bounds.height.value,
-                0.5f,
-            )
-        }
-
-        // El buscador sigue compuesto en el arbol no-lazy y conserva el foco al hacer scroll.
-        searchField.assertIsFocused()
-        searchField.performScrollTo()
-        compose.waitForIdle()
-        val searchBounds = searchField.getBoundsInRoot()
-        assertTrue("El buscador debe quedar dentro de [0, imeTop] tras volver arriba", searchBounds.top >= 0.dp && searchBounds.bottom <= imeTop)
-    }
-
-    @Test
-    fun `Inicio resultados con IME en viewport compacto compacta cabecera y conserva altura positiva en LazyColumn`() {
-        val viewportHeight = 360.dp
-        val imeHeight = 260.dp
+        val viewportHeight = 384.dp // 384 - 260 - 24 = 100 dp exactos de franja segura
         val imeTop = viewportHeight - imeHeight
         val stops = (1..8).map { idx ->
             CatalogStop(
                 cod = "cs$idx",
-                desc = "Parada Compacta $idx",
+                desc = "Parada Franja $idx",
                 lines = listOf("28"),
                 destinations = listOf("Centro"),
             )
         }
+        var currentIme by mutableStateOf(0.dp)
+        var state by mutableStateOf(HomeUiState(catalogReady = true, alertsLoaded = true, query = ""))
 
         compose.setContent {
             InsetViewport(
                 height = viewportHeight,
-                topInset = 24.dp,
+                topInset = topInset,
                 bottomInset = 48.dp,
-                imeInset = imeHeight,
+                imeInset = currentIme,
             ) {
                 HomeContent(
-                    state = HomeUiState(
-                        catalogReady = true,
-                        alertsLoaded = true,
-                        query = "Parada",
-                        stopResults = stops,
-                    ),
+                    state = state,
                     snackbar = remember { SnackbarHostState() },
                     onNavigate = {},
                     onOpenStop = { _, _, _ -> },
@@ -286,100 +251,61 @@ class DiscoveryInsetsGeometryTest {
             }
         }
 
-        compose.onNodeWithText(context.getString(R.string.app_name)).assertDoesNotExist()
-        val searchField = compose.onNode(hasSetTextAction())
-        searchField.performClick()
-        searchField.assertIsFocused()
+        // 1. Enfocar buscador con IME cerrado y abrir IME dinamicamente
+        val searchMatcher = hasSetTextAction()
+        compose.onNode(searchMatcher).performClick()
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        currentIme = imeHeight
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
 
         val listBounds = compose.onNode(hasVerticalScroll).getBoundsInRoot()
+        assertEquals("La franja segura debe empezar exactamente en topSafeInset", topInset.value, listBounds.top.value, 0.5f)
+        assertEquals("La franja segura con IME debe terminar exactamente en imeTop", imeTop.value, listBounds.bottom.value, 0.5f)
+
+        // 2. Ambos CTAs de Inicio vacio alcanzables e integros dentro de [topInset, imeTop]
+        val nearbyLabel = context.getString(R.string.home_cta_nearby)
+        val linesLabel = context.getString(R.string.home_cta_lines)
+        assertNodeWithinSafeBandUnclipped(hasClickAction() and hasText(nearbyLabel), nearbyLabel, topInset, imeTop)
+        assertNodeWithinSafeBandUnclipped(hasClickAction() and hasText(linesLabel), linesLabel, topInset, imeTop)
+
+        // 3. Volver al buscador: nunca debajo de topSafeInset y sigue enfocado
+        assertNodeWithinSafeBandUnclipped(searchMatcher, "SearchPill Inicio", topInset, imeTop)
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        // 4. Transiciones vacio -> lista de resultados -> busqueda vacia -> vacio conservando foco real
+        state = HomeUiState(catalogReady = true, alertsLoaded = true, query = "Parada", stopResults = stops)
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        assertNodeWithinSafeBandUnclipped(hasText("Parada Franja 1"), "Parada Franja 1", topInset, imeTop)
+        assertNodeWithinSafeBandUnclipped(hasText("Parada Franja 8"), "Parada Franja 8", topInset, imeTop)
+
+        compose.onNode(hasVerticalScroll).performScrollToIndex(1)
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+        val searchAfterResults = compose.onNode(searchMatcher).getBoundsInRoot()
+        assertTrue("El buscador nunca debe quedar bajo topSafeInset", searchAfterResults.top >= topInset - 0.5.dp)
+
+        state = HomeUiState(catalogReady = true, alertsLoaded = true, query = "sin-match")
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        state = HomeUiState(catalogReady = true, alertsLoaded = true, query = "")
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        // 5. Cerrar IME dinamicamente: mantiene foco y recupera scroll edge-to-edge
+        currentIme = 0.dp
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
         assertEquals(
-            "El LazyColumn en modo compacto debe seguir siendo edge-to-edge",
+            "Al cerrar el IME el LazyColumn debe recuperar el borde inferior edge-to-edge",
             viewportHeight.value,
-            listBounds.bottom.value,
-            1f,
+            compose.onNode(hasVerticalScroll).getBoundsInRoot().bottom.value,
+            0.5f,
         )
-        assertTrue(
-            "El LazyColumn debe conservar altura visible positiva por encima del IME (${listBounds.top} < $imeTop)",
-            listBounds.top < imeTop,
-        )
-    }
-
-    @Test
-    fun `Paradas y Lineas vacios en viewport compacto con IME mantienen foco y desplazan CTAs completos sobre el teclado`() {
-        val viewportHeight = 360.dp
-        val imeHeight = 260.dp
-        val imeTop = viewportHeight - imeHeight
-        val density = Density(1f)
-        var showLines by mutableStateOf(false)
-
-        compose.setContent {
-            InsetViewport(
-                height = viewportHeight,
-                topInset = 24.dp,
-                bottomInset = 48.dp,
-                imeInset = imeHeight,
-            ) {
-                if (!showLines) {
-                    StopsContentView(
-                        state = StopsUiState(
-                            catalogReady = true,
-                            query = "",
-                            tab = StopsTab.FAVORITES,
-                            rows = emptyList(),
-                        ),
-                        onQueryChange = {},
-                        onTabChange = {},
-                        onRefreshLocation = {},
-                        onOpenStop = { _, _, _ -> },
-                        onToggleStar = {},
-                        onAskLocation = {},
-                        onRetryLocation = {},
-                    )
-                } else {
-                    LinesContentView(
-                        state = LinesUiState(
-                            catalogReady = true,
-                            query = "",
-                            filter = LinesFilter.FAVORITES,
-                            rows = emptyList(),
-                        ),
-                        onQueryChange = {},
-                        onFilterChange = {},
-                        onOpenLine = {},
-                        onToggleStar = {},
-                    )
-                }
-            }
-        }
-
-        val stopsSearch = compose.onNode(hasSetTextAction())
-        stopsSearch.performClick()
-        stopsSearch.assertIsFocused()
-
-        val stopsCta = compose.onNode(hasClickAction() and hasText(context.getString(R.string.home_cta_nearby)))
-        stopsCta.performScrollTo()
-        compose.waitForIdle()
-        val stopsCtaBounds = stopsCta.getBoundsInRoot()
-        val stopsMeasured = with(density) { stopsCta.fetchSemanticsNode().size.height.toDp() }
-        assertTrue("El CTA de Paradas vacias debe quedar integro en [0, imeTop]", stopsCtaBounds.top >= 0.dp && stopsCtaBounds.bottom <= imeTop)
-        assertEquals("El CTA de Paradas vacias no debe recortarse", stopsMeasured.value, stopsCtaBounds.height.value, 0.5f)
-        stopsSearch.assertIsFocused()
-
-        showLines = true
-        compose.waitForIdle()
-
-        val linesSearch = compose.onNode(hasSetTextAction())
-        linesSearch.performClick()
-        linesSearch.assertIsFocused()
-
-        val linesCta = compose.onNode(hasClickAction() and hasText(context.getString(R.string.lines_show_all)))
-        linesCta.performScrollTo()
-        compose.waitForIdle()
-        val linesCtaBounds = linesCta.getBoundsInRoot()
-        val linesMeasured = with(density) { linesCta.fetchSemanticsNode().size.height.toDp() }
-        assertTrue("El CTA de Lineas vacias debe quedar integro en [0, imeTop]", linesCtaBounds.top >= 0.dp && linesCtaBounds.bottom <= imeTop)
-        assertEquals("El CTA de Lineas vacias no debe recortarse", linesMeasured.value, linesCtaBounds.height.value, 0.5f)
-        linesSearch.assertIsFocused()
     }
 
     @Test
@@ -444,9 +370,10 @@ class DiscoveryInsetsGeometryTest {
     }
 
     @Test
-    fun `Inicio resultados de busqueda conserva scroll edge-to-edge y despeja IME sin duplicar dock`() {
+    fun `Inicio resultados de busqueda despeja IME sin duplicar dock y conserva edge-to-edge sin IME`() {
         val viewportHeight = 800.dp
-        val imeHeight = 280.dp
+        val topInset = 24.dp
+        var imeHeight by mutableStateOf(280.dp)
         val stops = (1..14).map { idx ->
             CatalogStop(
                 cod = "s$idx",
@@ -459,6 +386,7 @@ class DiscoveryInsetsGeometryTest {
         compose.setContent {
             InsetViewport(
                 height = viewportHeight,
+                topInset = topInset,
                 bottomInset = 48.dp,
                 imeInset = imeHeight,
             ) {
@@ -482,32 +410,32 @@ class DiscoveryInsetsGeometryTest {
             }
         }
 
-        val listBounds = compose.onNode(hasVerticalScroll).getBoundsInRoot()
-        assertEquals(
-            "El LazyColumn de resultados debe mantener viewport edge-to-edge sin recortar con imePadding",
-            viewportHeight.value,
-            listBounds.bottom.value,
-            1f,
-        )
-
-        // Índice 0 es SectionLabel + 14 paradas -> último índice = 14
-        compose.onNode(hasVerticalScroll).performScrollToIndex(stops.size)
-        compose.waitForIdle()
-
+        val imeTop = viewportHeight - imeHeight
+        assertNodeWithinSafeBandUnclipped(hasText("Parada Busqueda 14"), "Parada Busqueda 14", topInset, imeTop)
         val lastItem = compose.onNodeWithText("Parada Busqueda 14").getBoundsInRoot()
-        val expectedBottom = viewportHeight - imeHeight - DesignTokens.spacingLg
+        val expectedBottom = imeTop - DesignTokens.spacingLg
         assertEquals(
-            "El ultimo resultado debe quedar exactamente sobre IME + spacingLg sin sumar dock",
+            "El ultimo resultado debe quedar sobre IME + spacingLg sin sumar dock",
             expectedBottom.value,
             lastItem.bottom.value,
             2f,
         )
+
+        imeHeight = 0.dp
+        compose.waitForIdle()
+        assertEquals(
+            "Sin IME el LazyColumn de resultados debe ser edge-to-edge",
+            viewportHeight.value,
+            compose.onNode(hasVerticalScroll).getBoundsInRoot().bottom.value,
+            1f,
+        )
     }
 
     @Test
-    fun `Inicio con favoritas y consulta vacia despeja IME en scroll edge-to-edge`() {
+    fun `Inicio con favoritas y consulta vacia despeja IME y mantiene edge-to-edge sin IME`() {
         val viewportHeight = 800.dp
-        val imeHeight = 280.dp
+        val topInset = 24.dp
+        var imeHeight by mutableStateOf(280.dp)
         val now = 1_700_000_000_000L
         val arrival = Arrival("28", "32", "Ospitaleak", 4, "10:15", ArrivalSource.LIVE, now, null)
         val favorites = (1..10).map { idx ->
@@ -522,6 +450,7 @@ class DiscoveryInsetsGeometryTest {
         compose.setContent {
             InsetViewport(
                 height = viewportHeight,
+                topInset = topInset,
                 bottomInset = 48.dp,
                 imeInset = imeHeight,
             ) {
@@ -545,27 +474,23 @@ class DiscoveryInsetsGeometryTest {
             }
         }
 
-        val listBounds = compose.onNode(hasVerticalScroll).getBoundsInRoot()
-        assertEquals(
-            "La lista de favoritas en Inicio debe seguir siendo edge-to-edge",
-            viewportHeight.value,
-            listBounds.bottom.value,
-            1f,
-        )
+        val imeTop = viewportHeight - imeHeight
+        assertNodeWithinSafeBandUnclipped(hasText("Favorita Inicio 10"), "Favorita Inicio 10", topInset, imeTop)
 
-        compose.onNode(hasVerticalScroll).performScrollToIndex(favorites.size)
+        imeHeight = 0.dp
         compose.waitForIdle()
-
-        val lastTitle = compose.onNodeWithText("Favorita Inicio 10").getBoundsInRoot()
-        assertTrue(
-            "La ultima tarjeta favorita debe despejar el IME con consulta vacia (${lastTitle.bottom} <= ${viewportHeight - imeHeight})",
-            lastTitle.bottom <= viewportHeight - imeHeight,
+        assertEquals(
+            "Sin IME la lista de favoritas en Inicio debe ser edge-to-edge",
+            viewportHeight.value,
+            compose.onNode(hasVerticalScroll).getBoundsInRoot().bottom.value,
+            1f,
         )
     }
 
     @Test
     fun `Inicio error de catalogo y busqueda vacia despejan dock e IME`() {
         val viewportHeight = 800.dp
+        val topInset = 24.dp
         val imeHeight = 280.dp
         val imeTop = viewportHeight - imeHeight
         var state by mutableStateOf(HomeUiState(catalogReady = false))
@@ -573,6 +498,7 @@ class DiscoveryInsetsGeometryTest {
         compose.setContent {
             InsetViewport(
                 height = viewportHeight,
+                topInset = topInset,
                 bottomInset = 48.dp,
                 imeInset = imeHeight,
             ) {
@@ -592,35 +518,43 @@ class DiscoveryInsetsGeometryTest {
         }
 
         val errorBody = compose.onNodeWithText(context.getString(R.string.catalog_error_body)).getBoundsInRoot()
-        assertTrue("El error de catalogo en Inicio debe quedar sobre el IME", errorBody.bottom <= imeTop)
+        assertTrue("El error de catalogo en Inicio debe quedar en [topInset, imeTop]", errorBody.top >= topInset && errorBody.bottom <= imeTop)
 
         state = HomeUiState(catalogReady = true, alertsLoaded = true, query = "inexistente")
         compose.waitForIdle()
 
         val emptySearchBody = compose.onNodeWithText(context.getString(R.string.home_search_empty_body)).getBoundsInRoot()
-        assertTrue("La busqueda vacia en Inicio debe quedar sobre el IME", emptySearchBody.bottom <= imeTop)
+        assertTrue("La busqueda vacia en Inicio debe quedar en [topInset, imeTop]", emptySearchBody.top >= topInset && emptySearchBody.bottom <= imeTop)
     }
 
     @Test
-    fun `Paradas busqueda con resultados conserva edge-to-edge y despeja IME sin sumar dock`() {
-        val viewportHeight = 800.dp
-        val imeHeight = 280.dp
-        val rows = (1..12).map { idx ->
-            StopRow("st$idx", "Parada Lista $idx", listOf("5", "28"), starred = false)
+    fun `Paradas en franja de 100 dp sobre IME mantiene foco en transiciones vacio-lista y CTAs o filas integros`() {
+        val topInset = 24.dp
+        val imeHeight = 260.dp
+        val viewportHeight = 384.dp // 100 dp exactos de franja segura [24, 124]
+        val imeTop = viewportHeight - imeHeight
+        val rows = (1..8).map { idx ->
+            StopRow("st$idx", "Parada Compacta $idx", listOf("5"), starred = false)
         }
+        var currentIme by mutableStateOf(0.dp)
+        var state by mutableStateOf(
+            StopsUiState(
+                catalogReady = true,
+                query = "",
+                tab = StopsTab.FAVORITES,
+                rows = emptyList(),
+            ),
+        )
 
         compose.setContent {
             InsetViewport(
                 height = viewportHeight,
+                topInset = topInset,
                 bottomInset = 48.dp,
-                imeInset = imeHeight,
+                imeInset = currentIme,
             ) {
                 StopsContentView(
-                    state = StopsUiState(
-                        catalogReady = true,
-                        query = "Parada",
-                        rows = rows,
-                    ),
+                    state = state,
                     onQueryChange = {},
                     onTabChange = {},
                     onRefreshLocation = {},
@@ -632,39 +566,58 @@ class DiscoveryInsetsGeometryTest {
             }
         }
 
-        val listBounds = compose.onNode(hasVerticalScroll).getBoundsInRoot()
-        assertEquals(
-            "StopList debe mantener viewport edge-to-edge sin imePadding",
-            viewportHeight.value,
-            listBounds.bottom.value,
-            1f,
-        )
+        val searchMatcher = hasSetTextAction()
+        compose.onNode(searchMatcher).performClick()
+        compose.onNode(searchMatcher).assertIsFocused()
 
-        compose.onNode(hasVerticalScroll).performScrollToIndex(rows.size)
+        currentIme = imeHeight
         compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
 
-        val lastStop = compose.onNodeWithText("Parada Lista 12").getBoundsInRoot()
-        val imeTop = viewportHeight - imeHeight
-        assertTrue(
-            "La ultima parada buscada debe despejar el IME (${lastStop.bottom} <= ${imeTop - DesignTokens.spacingLg})",
-            lastStop.bottom <= imeTop - DesignTokens.spacingLg,
-        )
-        assertTrue(
-            "La ultima parada buscada no debe tener doble padding dock + IME (${lastStop.bottom} > ${imeTop - DesignTokens.bottomDockClearance})",
-            lastStop.bottom > imeTop - DesignTokens.bottomDockClearance,
-        )
+        // CTA de favoritas vacias integro dentro de [topInset, imeTop]
+        val ctaLabel = context.getString(R.string.home_cta_nearby)
+        assertNodeWithinSafeBandUnclipped(hasClickAction() and hasText(ctaLabel), ctaLabel, topInset, imeTop)
+
+        // Volver a SearchPill: safe top respetado y foco mantenido
+        assertNodeWithinSafeBandUnclipped(searchMatcher, "SearchPill Paradas", topInset, imeTop)
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        // Transicion vacio -> resultados de busqueda -> sin resultados manteniendo foco
+        state = StopsUiState(catalogReady = true, query = "Parada", rows = rows)
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        assertNodeWithinSafeBandUnclipped(hasText("Parada Compacta 8"), "Parada Compacta 8", topInset, imeTop)
+
+        compose.onNode(hasVerticalScroll).performScrollToIndex(1)
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        state = StopsUiState(catalogReady = true, query = "nada", rows = emptyList())
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        currentIme = 0.dp
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+        assertEquals(viewportHeight.value, compose.onNode(hasVerticalScroll).getBoundsInRoot().bottom.value, 0.5f)
     }
 
     @Test
-    fun `Paradas cubre error de catalogo, busqueda sin resultados y favoritas vacias sobre IME`() {
+    fun `Paradas busqueda, error de catalogo y vacios despejan IME sin sumar dock`() {
         val viewportHeight = 800.dp
+        val topInset = 24.dp
         val imeHeight = 280.dp
         val imeTop = viewportHeight - imeHeight
-        var state by mutableStateOf(StopsUiState(catalogReady = false))
+        val rows = (1..12).map { idx ->
+            StopRow("st$idx", "Parada Lista $idx", listOf("5", "28"), starred = false)
+        }
+        var state by mutableStateOf(StopsUiState(catalogReady = true, query = "Parada", rows = rows))
 
         compose.setContent {
             InsetViewport(
                 height = viewportHeight,
+                topInset = topInset,
                 bottomInset = 48.dp,
                 imeInset = imeHeight,
             ) {
@@ -681,6 +634,19 @@ class DiscoveryInsetsGeometryTest {
             }
         }
 
+        assertNodeWithinSafeBandUnclipped(hasText("Parada Lista 12"), "Parada Lista 12", topInset, imeTop)
+        val lastStop = compose.onNodeWithText("Parada Lista 12").getBoundsInRoot()
+        assertTrue(
+            "La ultima parada buscada debe despejar el IME (${lastStop.bottom} <= ${imeTop - DesignTokens.spacingLg})",
+            lastStop.bottom <= imeTop - DesignTokens.spacingLg,
+        )
+        assertTrue(
+            "La ultima parada buscada no debe sumar dock + IME (${lastStop.bottom} > ${imeTop - DesignTokens.bottomDockClearance})",
+            lastStop.bottom > imeTop - DesignTokens.bottomDockClearance,
+        )
+
+        state = StopsUiState(catalogReady = false)
+        compose.waitForIdle()
         val catalogErr = compose.onNodeWithText(context.getString(R.string.catalog_error_body)).getBoundsInRoot()
         assertTrue("El error de catalogo en Paradas debe despejar el IME", catalogErr.bottom <= imeTop)
 
@@ -691,18 +657,89 @@ class DiscoveryInsetsGeometryTest {
 
         state = StopsUiState(catalogReady = true, query = "", tab = StopsTab.FAVORITES, rows = emptyList())
         compose.waitForIdle()
-        val cta = compose.onNodeWithText(context.getString(R.string.home_cta_nearby)).getBoundsInRoot()
+        val cta = compose.onNode(hasClickAction() and hasText(context.getString(R.string.home_cta_nearby))).getBoundsInRoot()
         assertTrue("El CTA de favoritas vacias en Paradas debe despejar el IME", cta.bottom <= imeTop)
 
         state = StopsUiState(catalogReady = true, query = "", tab = StopsTab.RECENTS, rows = emptyList())
         compose.waitForIdle()
-        val recentsCta = compose.onNodeWithText(context.getString(R.string.home_cta_nearby)).getBoundsInRoot()
+        val recentsCta = compose.onNode(hasClickAction() and hasText(context.getString(R.string.home_cta_nearby))).getBoundsInRoot()
         assertTrue("El CTA de recientes vacias en Paradas debe despejar el IME", recentsCta.bottom <= imeTop)
     }
 
     @Test
-    fun `Lineas conserva scroll edge-to-edge y despeja IME sin doble padding en lista y vacios`() {
+    fun `Lineas en franja de 100 dp sobre IME mantiene foco en transiciones vacio-lista y filas o CTA integros`() {
+        val topInset = 24.dp
+        val imeHeight = 260.dp
+        val viewportHeight = 384.dp // 100 dp exactos de franja segura [24, 124]
+        val imeTop = viewportHeight - imeHeight
+        val lines = (1..10).map { idx ->
+            LineRow(lineId = "$idx", destinations = listOf("Destino Compacto $idx"), night = false, starred = false)
+        }
+        var currentIme by mutableStateOf(0.dp)
+        var state by mutableStateOf(
+            LinesUiState(
+                catalogReady = true,
+                query = "",
+                filter = LinesFilter.FAVORITES,
+                rows = emptyList(),
+            ),
+        )
+
+        compose.setContent {
+            InsetViewport(
+                height = viewportHeight,
+                topInset = topInset,
+                bottomInset = 48.dp,
+                imeInset = currentIme,
+            ) {
+                LinesContentView(
+                    state = state,
+                    onQueryChange = {},
+                    onFilterChange = {},
+                    onOpenLine = {},
+                    onToggleStar = {},
+                )
+            }
+        }
+
+        val searchMatcher = hasSetTextAction()
+        compose.onNode(searchMatcher).performClick()
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        currentIme = imeHeight
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        val showAllLabel = context.getString(R.string.lines_show_all)
+        assertNodeWithinSafeBandUnclipped(hasClickAction() and hasText(showAllLabel), showAllLabel, topInset, imeTop)
+
+        assertNodeWithinSafeBandUnclipped(searchMatcher, "SearchPill Lineas", topInset, imeTop)
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        state = LinesUiState(catalogReady = true, query = "Destino", filter = LinesFilter.ALL, total = lines.size, rows = lines)
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+
+        assertNodeWithinSafeBandUnclipped(hasText("Destino Compacto 10"), "Destino Compacto 10", topInset, imeTop)
+
+        compose.onNode(hasVerticalScroll).performScrollToIndex(1)
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+        assertTrue(
+            "El buscador de Lineas no debe quedar bajo topSafeInset",
+            compose.onNode(searchMatcher).getBoundsInRoot().top >= topInset - 0.5.dp,
+        )
+
+        currentIme = 0.dp
+        compose.waitForIdle()
+        compose.onNode(searchMatcher).assertIsFocused()
+        assertEquals(viewportHeight.value, compose.onNode(hasVerticalScroll).getBoundsInRoot().bottom.value, 0.5f)
+    }
+
+    @Test
+    fun `Lineas despeja IME sin doble padding en lista, error de catalogo y vacios`() {
         val viewportHeight = 800.dp
+        val topInset = 24.dp
         val imeHeight = 280.dp
         val imeTop = viewportHeight - imeHeight
         val lines = (1..14).map { idx ->
@@ -719,6 +756,7 @@ class DiscoveryInsetsGeometryTest {
         compose.setContent {
             InsetViewport(
                 height = viewportHeight,
+                topInset = topInset,
                 bottomInset = 48.dp,
                 imeInset = imeHeight,
             ) {
@@ -732,17 +770,7 @@ class DiscoveryInsetsGeometryTest {
             }
         }
 
-        val listBounds = compose.onNode(hasVerticalScroll).getBoundsInRoot()
-        assertEquals(
-            "La lista de Lineas debe mantener viewport edge-to-edge sin imePadding",
-            viewportHeight.value,
-            listBounds.bottom.value,
-            1f,
-        )
-
-        compose.onNode(hasVerticalScroll).performScrollToIndex(lines.lastIndex)
-        compose.waitForIdle()
-
+        assertNodeWithinSafeBandUnclipped(hasText("Destino Linea 14"), "Destino Linea 14", topInset, imeTop)
         val lastLine = compose.onNodeWithText("Destino Linea 14").getBoundsInRoot()
         assertTrue(
             "La ultima linea debe despejar el IME (${lastLine.bottom} <= ${imeTop - DesignTokens.spacingLg})",
@@ -765,7 +793,7 @@ class DiscoveryInsetsGeometryTest {
 
         state = LinesUiState(catalogReady = true, filter = LinesFilter.FAVORITES, rows = emptyList())
         compose.waitForIdle()
-        val favCta = compose.onNodeWithText(context.getString(R.string.lines_show_all)).getBoundsInRoot()
+        val favCta = compose.onNode(hasClickAction() and hasText(context.getString(R.string.lines_show_all))).getBoundsInRoot()
         assertTrue("El CTA de favoritas vacias en Lineas debe despejar el IME", favCta.bottom <= imeTop)
     }
 
@@ -862,6 +890,7 @@ class DiscoveryInsetsGeometryTest {
     @Test
     fun `Paradas Cercanas con ubicacion despeja dock y conserva scroll edge-to-edge`() {
         val viewportHeight = 800.dp
+        val topInset = 24.dp
         val bottomBar = 48.dp
         val dockTotal = DesignTokens.bottomDockClearance + bottomBar
         val rows = (1..12).map { idx ->
@@ -871,6 +900,7 @@ class DiscoveryInsetsGeometryTest {
         compose.setContent {
             InsetViewport(
                 height = viewportHeight,
+                topInset = topInset,
                 bottomInset = bottomBar,
                 imeInset = 0.dp,
             ) {
@@ -895,19 +925,23 @@ class DiscoveryInsetsGeometryTest {
 
         val listBounds = compose.onNode(hasVerticalScroll).getBoundsInRoot()
         assertEquals(
+            "La lista de Cercanas debe empezar en topSafeInset",
+            topInset.value,
+            listBounds.top.value,
+            1f,
+        )
+        assertEquals(
             "La lista de Cercanas debe mantener viewport edge-to-edge",
             viewportHeight.value,
             listBounds.bottom.value,
             1f,
         )
 
-        // Índice 0 = SectionLabel, 1..12 = rows, 13 = NearbyFootnote
-        compose.onNode(hasVerticalScroll).performScrollToIndex(rows.size + 1)
+        val attribution = context.getString(R.string.osm_attribution, "OpenStreetMap")
+        compose.onNode(hasVerticalScroll).performScrollToNode(hasText(attribution))
         compose.waitForIdle()
 
-        val footnote = compose.onNodeWithText(
-            context.getString(R.string.osm_attribution, "OpenStreetMap"),
-        ).getBoundsInRoot()
+        val footnote = compose.onNodeWithText(attribution).getBoundsInRoot()
         assertTrue(
             "El pie de atribucion en Cercanas debe despejar el dock (${footnote.bottom} <= ${viewportHeight - dockTotal - DesignTokens.spacingLg})",
             footnote.bottom <= viewportHeight - dockTotal - DesignTokens.spacingLg + 1.dp,

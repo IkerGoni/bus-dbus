@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,18 +17,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Alarm
@@ -51,7 +46,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,7 +59,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -195,139 +188,122 @@ internal fun HomeContent(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val topChrome = topSystemChromeInsets()
-    val searchPill = remember {
-        movableContentOf<String, (String) -> Unit> { currentQuery, onChange ->
-            SearchPill(
-                query = currentQuery,
-                onQueryChange = onChange,
-                placeholder = stringResource(R.string.home_search_hint),
-                modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
-            )
-        }
-    }
-    val hasSearchResults = state.query.isNotBlank() && (state.stopResults.isNotEmpty() || state.lineResults.isNotEmpty())
-    val isNonLazyEmpty = state.catalogReady == false ||
-        (state.query.isNotBlank() && !hasSearchResults) ||
-        (state.query.isBlank() && !state.loading && state.isEmpty)
+    val topSafeInset = maxOf(rootInsets.topBar, with(density) { topChrome.getTop(density).toDp() })
+    val canRefresh = state.catalogReady == true && state.query.isBlank() && !state.loading && !state.isEmpty
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    var searchHeightPx by remember { mutableIntStateOf(0) }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val availableAboveBottom = (maxHeight - bottomInset).coerceAtLeast(0.dp)
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .padding(top = topSafeInset)
+            .consumeWindowInsets(topChrome),
+    ) {
         val viewportBottomPadding = imeBottom.coerceAtMost(bottomInset).coerceAtLeast(0.dp)
         val scrollBottomPadding = (bottomInset - viewportBottomPadding).coerceAtLeast(0.dp)
-        val compactImeHeader = imeBottom > 0.dp && availableAboveBottom < rootInsets.topBar + DesignTokens.headerMinHeight * 3
+        val safeBandHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
+        val measuredTopHeight = with(density) { (headerHeightPx + searchHeightPx).toDp() }
+        val fallbackTopHeight = DesignTokens.headerMinHeight + DesignTokens.touchTargetMin + DesignTokens.spacingXs
+        val topItemsHeight = if (headerHeightPx > 0 && searchHeightPx > 0) measuredTopHeight else fallbackTopHeight
+        val emptyMinHeight = (safeBandHeight - topItemsHeight - DesignTokens.spacingLg).coerceAtLeast(0.dp)
 
-        if (isNonLazyEmpty) {
-            var topSectionHeightPx by remember { mutableIntStateOf(0) }
-            val fallbackTopHeight = rootInsets.topBar + DesignTokens.headerMinHeight + DesignTokens.touchTargetMin + DesignTokens.spacingXs
-            val topSectionHeight = if (topSectionHeightPx > 0) with(density) { topSectionHeightPx.toDp() } else fallbackTopHeight
-            val emptyMinHeight = (availableAboveBottom - topSectionHeight).coerceAtLeast(0.dp)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = viewportBottomPadding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = scrollBottomPadding),
+        BrandPullToRefreshBox(
+            isRefreshing = canRefresh && state.refreshing,
+            onRefresh = { if (canRefresh) onRefresh() },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = viewportBottomPadding),
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = DesignTokens.spacingLg + scrollBottomPadding),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onSizeChanged { topSectionHeightPx = it.height },
-                ) {
-                    ScreenHeader(title = stringResource(R.string.app_name)) {
+                item(key = "home-header", contentType = "screen_header") {
+                    ScreenHeader(
+                        title = stringResource(R.string.app_name),
+                        applyStatusBarPadding = false,
+                        modifier = Modifier.onSizeChanged { headerHeightPx = it.height },
+                    ) {
                         IconButton(onClick = onOpenSettings) {
                             Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_open))
                         }
                     }
-                    searchPill(state.query, onQueryChange)
-                    Spacer(Modifier.height(DesignTokens.spacingXs))
                 }
-                when {
-                    state.catalogReady == false -> EmptyState(
-                        title = stringResource(R.string.catalog_error_title),
-                        body = stringResource(R.string.catalog_error_body),
-                        modifier = Modifier.heightIn(min = emptyMinHeight),
-                        illustration = { ErrorSignalIllustration() },
-                    )
-                    state.query.isNotBlank() -> EmptyState(
-                        title = stringResource(R.string.home_search_empty_title, state.query),
-                        body = stringResource(R.string.home_search_empty_body),
-                        modifier = Modifier.heightIn(min = emptyMinHeight),
-                        illustration = { SearchEmptyIllustration() },
-                    )
-                    else -> EmptyState(
-                        title = stringResource(R.string.home_empty_title),
-                        body = stringResource(R.string.home_empty_body),
-                        actions = listOf(
-                            EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onNavigate(Destination.STOPS) },
-                            EmptyAction(stringResource(R.string.home_cta_lines), primary = false) { onNavigate(Destination.LINES) },
-                        ),
-                        modifier = Modifier.heightIn(min = emptyMinHeight),
-                        illustration = { EmptyStopsIllustration() },
-                    )
-                }
-            }
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                if (compactImeHeader) {
-                    Box(
+                item(key = "home-search", contentType = "search_pill") {
+                    SearchPill(
+                        query = state.query,
+                        onQueryChange = onQueryChange,
+                        placeholder = stringResource(R.string.home_search_hint),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .windowInsetsPadding(topChrome)
-                            .consumeWindowInsets(topChrome)
-                            .padding(top = DesignTokens.spacingXs),
-                    ) {
-                        searchPill(state.query, onQueryChange)
-                    }
-                } else {
-                    ScreenHeader(title = stringResource(R.string.app_name)) {
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_open))
-                        }
-                    }
-                    searchPill(state.query, onQueryChange)
+                            .onSizeChanged { searchHeightPx = it.height }
+                            .padding(horizontal = DesignTokens.spacingLg)
+                            .padding(bottom = DesignTokens.spacingXs),
+                    )
                 }
-                Spacer(Modifier.height(DesignTokens.spacingXs))
                 when {
-                    state.query.isNotBlank() -> SearchResults(state, onOpenStop, onOpenLine, bottomInset)
-                    state.loading -> Column(Modifier.fillMaxSize()) {
-                        SkeletonList(rows = 1, variant = SkeletonVariant.HERO)
-                        SkeletonList(rows = 2, variant = SkeletonVariant.CARD)
+                    state.catalogReady == false -> item(key = "home-catalog-error", contentType = "empty_state") {
+                        EmptyState(
+                            title = stringResource(R.string.catalog_error_title),
+                            body = stringResource(R.string.catalog_error_body),
+                            modifier = Modifier.heightIn(min = emptyMinHeight),
+                            illustration = { ErrorSignalIllustration() },
+                        )
                     }
-                    else -> BrandPullToRefreshBox(
-                        isRefreshing = state.refreshing,
-                        onRefresh = onRefresh,
-                        modifier = Modifier.fillMaxSize(),
+                    state.query.isNotBlank() && state.stopResults.isEmpty() && state.lineResults.isEmpty() -> item(
+                        key = "home-search-empty",
+                        contentType = "empty_state",
                     ) {
-                        LazyColumn(
-                            Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = DesignTokens.spacingLg,
-                                end = DesignTokens.spacingLg,
-                                top = DesignTokens.spacingSm,
-                                bottom = DesignTokens.spacingLg + bottomInset,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
-                        ) {
-                            state.nextAlert?.let { next ->
-                                item(key = "next-label", contentType = "section_label") {
-                                    SectionLabel(stringResource(R.string.home_next_alert), horizontalPadding = 0.dp)
-                                }
-                                item(key = "next", contentType = "next_alert") {
-                                    NextAlertCard(
-                                        item = next,
-                                        view = state.nextAlertView,
-                                        colorArgb = state.lineColors[next.rule.lineId],
-                                        onOpen = { onOpenStop(next.rule.stopId, next.rule.lineId, SharedOrigins.NEXT_ALERT) },
-                                        onPause = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onPause(next.rule)
-                                        },
-                                    )
-                                }
-                            }
-                            favorites(state, onOpenStop, onUnstar, onRefresh)
+                        EmptyState(
+                            title = stringResource(R.string.home_search_empty_title, state.query),
+                            body = stringResource(R.string.home_search_empty_body),
+                            modifier = Modifier.heightIn(min = emptyMinHeight),
+                            illustration = { SearchEmptyIllustration() },
+                        )
+                    }
+                    state.query.isNotBlank() -> searchResults(state, onOpenStop, onOpenLine)
+                    state.loading -> item(key = "home-loading", contentType = "skeleton") {
+                        Column(Modifier.fillMaxWidth()) {
+                            SkeletonList(rows = 1, variant = SkeletonVariant.HERO)
+                            SkeletonList(rows = 2, variant = SkeletonVariant.CARD)
                         }
+                    }
+                    state.isEmpty -> item(key = "home-empty", contentType = "empty_state") {
+                        EmptyState(
+                            title = stringResource(R.string.home_empty_title),
+                            body = stringResource(R.string.home_empty_body),
+                            actions = listOf(
+                                EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onNavigate(Destination.STOPS) },
+                                EmptyAction(stringResource(R.string.home_cta_lines), primary = false) { onNavigate(Destination.LINES) },
+                            ),
+                            modifier = Modifier.heightIn(min = emptyMinHeight),
+                            illustration = { EmptyStopsIllustration() },
+                        )
+                    }
+                    else -> {
+                        state.nextAlert?.let { next ->
+                            item(key = "next-label", contentType = "section_label") {
+                                SectionLabel(
+                                    text = stringResource(R.string.home_next_alert),
+                                    modifier = Modifier.padding(top = DesignTokens.spacingSm),
+                                )
+                            }
+                            item(key = "next", contentType = "next_alert") {
+                                NextAlertCard(
+                                    item = next,
+                                    view = state.nextAlertView,
+                                    colorArgb = state.lineColors[next.rule.lineId],
+                                    onOpen = { onOpenStop(next.rule.stopId, next.rule.lineId, SharedOrigins.NEXT_ALERT) },
+                                    onPause = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onPause(next.rule)
+                                    },
+                                    modifier = Modifier
+                                        .padding(horizontal = DesignTokens.spacingLg)
+                                        .padding(bottom = if (state.favorites.isEmpty()) 0.dp else DesignTokens.spacingMd),
+                                )
+                            }
+                        }
+                        favorites(state, onOpenStop, onUnstar, onRefresh)
                     }
                 }
             }
@@ -341,73 +317,65 @@ internal fun HomeContent(
     }
 }
 
-@Composable
-private fun SearchResults(
+private fun LazyListScope.searchResults(
     state: HomeUiState,
     onOpenStop: (String, String?, String?) -> Unit,
     onOpenLine: (String) -> Unit,
-    bottomInset: Dp,
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = DesignTokens.spacingLg,
-            end = DesignTokens.spacingLg,
-            top = DesignTokens.spacingXs,
-            bottom = DesignTokens.spacingLg + bottomInset,
-        ),
-        verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
-    ) {
-        if (state.stopResults.isNotEmpty()) {
-            item(key = "search-stops-label", contentType = "section_label") {
-                SectionLabel(stringResource(R.string.nav_stops), horizontalPadding = 0.dp)
-            }
-            items(state.stopResults, key = { "s-${it.cod}" }, contentType = { "stop_result" }) { stop ->
-                val origin = SharedOrigins.search(stop.cod)
-                ResultCardRow(
-                    onClick = { onOpenStop(stop.cod, null, origin) },
-                    modifier = motionAnimateItem(),
-                ) {
-                    Text(
-                        text = stop.desc,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .optionalSharedElement(SharedKeys.stopTitle(stop.cod, origin)),
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+    if (state.stopResults.isNotEmpty()) {
+        item(key = "search-stops-label", contentType = "section_label") {
+            SectionLabel(stringResource(R.string.nav_stops))
+        }
+        itemsIndexed(state.stopResults, key = { _, it -> "s-${it.cod}" }, contentType = { _, _ -> "stop_result" }) { index, stop ->
+            val origin = SharedOrigins.search(stop.cod)
+            val isLastOverall = index == state.stopResults.lastIndex && state.lineResults.isEmpty()
+            ResultCardRow(
+                onClick = { onOpenStop(stop.cod, null, origin) },
+                modifier = motionAnimateItem()
+                    .padding(horizontal = DesignTokens.spacingLg)
+                    .padding(bottom = if (isLastOverall) 0.dp else DesignTokens.spacingSm),
+            ) {
+                Text(
+                    text = stop.desc,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .optionalSharedElement(SharedKeys.stopTitle(stop.cod, origin)),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
-        if (state.lineResults.isNotEmpty()) {
-            item(key = "search-lines-label", contentType = "section_label") {
-                SectionLabel(stringResource(R.string.nav_lines), horizontalPadding = 0.dp)
-            }
-            items(state.lineResults, key = { "l-${it.cod}" }, contentType = { "line_result" }) { line ->
-                ResultCardRow(
-                    onClick = { onOpenLine(line.cod) },
-                    modifier = motionAnimateItem(),
-                ) {
-                    LineBadge(line.cod, state.lineColors[line.cod], size = DesignTokens.lineBadgeMinWidth)
-                    Text(
-                        text = line.destinations.joinToString(" · "),
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+    }
+    if (state.lineResults.isNotEmpty()) {
+        item(key = "search-lines-label", contentType = "section_label") {
+            SectionLabel(stringResource(R.string.nav_lines))
+        }
+        itemsIndexed(state.lineResults, key = { _, it -> "l-${it.cod}" }, contentType = { _, _ -> "line_result" }) { index, line ->
+            ResultCardRow(
+                onClick = { onOpenLine(line.cod) },
+                modifier = motionAnimateItem()
+                    .padding(horizontal = DesignTokens.spacingLg)
+                    .padding(bottom = if (index == state.lineResults.lastIndex) 0.dp else DesignTokens.spacingSm),
+            ) {
+                LineBadge(line.cod, state.lineColors[line.cod], size = DesignTokens.lineBadgeMinWidth)
+                Text(
+                    text = line.destinations.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -443,13 +411,14 @@ private fun NextAlertCard(
     colorArgb: Int?,
     onOpen: () -> Unit,
     onPause: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val rule = item.rule
     val arrival = item.nextArrival
     val colors = LocalStatusColors.current
     val accent = lineColor(colorArgb)
 
-    AccentRailCard(accentColor = accent, onClick = onOpen) {
+    AccentRailCard(accentColor = accent, modifier = modifier, onClick = onOpen) {
         Column(
             modifier = Modifier.padding(DesignTokens.spacingLg),
             verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
@@ -598,14 +567,13 @@ private fun LazyListScope.favorites(
         SectionLabel(
             text = stringResource(R.string.home_favorites),
             trailing = state.favorites.size.toString(),
-            horizontalPadding = 0.dp,
         )
     }
-    items(
+    itemsIndexed(
         items = state.favorites,
-        key = { "fav-${it.row.stopId}-${it.row.favoriteLineId.orEmpty()}" },
-        contentType = { "favorite_stop" },
-    ) { card ->
+        key = { _, it -> "fav-${it.row.stopId}-${it.row.favoriteLineId.orEmpty()}" },
+        contentType = { _, _ -> "favorite_stop" },
+    ) { index, card ->
         val origin = SharedOrigins.favorite(card.row.stopId, card.row.favoriteLineId)
         FavoriteCard(
             card = card,
@@ -614,7 +582,9 @@ private fun LazyListScope.favorites(
             onOpen = { onOpenStop(card.row.stopId, card.row.favoriteLineId, origin) },
             onUnstar = { onUnstar(card.row) },
             onRetry = onRetry,
-            modifier = motionAnimateItem(),
+            modifier = motionAnimateItem()
+                .padding(horizontal = DesignTokens.spacingLg)
+                .padding(bottom = if (index == state.favorites.lastIndex) 0.dp else DesignTokens.spacingMd),
         )
     }
 }
