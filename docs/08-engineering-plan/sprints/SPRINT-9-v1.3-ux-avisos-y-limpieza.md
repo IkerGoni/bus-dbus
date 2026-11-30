@@ -208,6 +208,34 @@ licencias y privacidad.
   distancias definido en P1-4. H cubre las demás regresiones de P2-4 y la retirada del estado
   congelado.
 
+## Integración del paquete C
+
+La hoja única de avisos (P1-1), las tarjetas y el banner de batería (P1-7), el reloj del móvil
+(P2-1) y la extracción de configuración operativa de P2-4 quedaron integrados en
+`android/sprint-9-ux` con el merge `2e9c1294b946d2cd349d7ee30df83e92735939ac`.
+
+| Auditoría ciega | Candidato | Resultado |
+|---|---|---|
+| R1 | `1658567` | `CHANGES_REQUESTED`. Se pidió preservar el comportamiento de las distancias en Paradas y corregir las carreras del disparo inmediato, entre otros hallazgos. |
+| R2 | `52e2622` | `CHANGES_REQUESTED`. Persistían cortes de palabras y texto demasiado pequeño en titulares con destinos reales. |
+| R3 | `2b9117a` | `CHANGES_REQUESTED`. Con «Reanudar» visible, el guion de un destino podía pasar al inicio de la línea siguiente. Iker autorizó expresamente la tercera corrección para este caso. |
+| R4 | `3d842f3` | `PASS`. La tarjeta conserva el separador junto a la palabra y supera la matriz de destinos. Cero hallazgos BLOCKER, MAJOR o MEDIUM. |
+
+En el merge, `check assembleDebug --no-parallel` pasó en la primera ejecución con 366/366 tests
+debug y 278/278 release, sin fallos, errores ni omisiones. Se generó el APK debug. Lint registró
+0 errores y 50 advertencias. En el candidato y en el merge pasaron `pnpm run verify` (55/55)
+y el guard de identidad pública (0 correos no aprobados y 0 rutas locales).
+
+**Pendientes tras C**
+
+- P2-3 recogerá las claves que lint señala como `UnusedResources`.
+- Corregir los tres avisos de lint `ModifierParameter`.
+- Añadir al repositorio una prueba que compruebe que se restaura la marca de disparo inmediato
+  si falla el guardado del aviso.
+- P1-7 requiere una decisión de producto sobre la colocación de la ETA bajo el título de la tarjeta.
+- Paquete IME. Se reprodujo en emulador que, al cerrar el teclado con Atrás y cambiar de pestaña,
+  el buscador de destino recibe el foco y vuelve a abrir el teclado sin intervención del usuario.
+
 ## Convenciones del sprint
 
 - Textos nuevos en ficheros por funcionalidad (`values*/strings_<area>.xml`) con paridad ES/EU/EN,
