@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,14 +17,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -44,7 +45,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.CatalogItinerary
@@ -55,7 +58,7 @@ import eus.busdonostia.app.ui.components.EmptyStopsIllustration
 import eus.busdonostia.app.ui.components.ErrorSignalIllustration
 import eus.busdonostia.app.ui.components.FavoriteStar
 import eus.busdonostia.app.ui.components.LineBadge
-import eus.busdonostia.app.ui.components.LocalBottomDockInset
+import eus.busdonostia.app.ui.components.LocalRootInsets
 import eus.busdonostia.app.ui.components.MotionFilterChip
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SearchEmptyIllustration
@@ -109,7 +112,9 @@ internal fun LinesContentView(
     onToggleStar: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bottomDockInset = LocalBottomDockInset.current
+    val rootInsets = LocalRootInsets.current
+    val bottomInset = rootInsets.bottomContentWithIme
+    val imeBottom = rootInsets.imeBottom
 
     Column(modifier.fillMaxSize()) {
         ScreenHeader(
@@ -151,32 +156,48 @@ internal fun LinesContentView(
         }
         when {
             state.catalogReady == null -> SkeletonList()
-            state.catalogReady == false -> EmptyState(
-                title = stringResource(R.string.catalog_error_title),
-                body = stringResource(R.string.catalog_error_body),
-                illustration = { ErrorSignalIllustration() },
-            )
-            state.rows.isEmpty() && state.query.isNotBlank() -> EmptyState(
-                title = stringResource(R.string.lines_no_results_title, state.query),
-                body = stringResource(R.string.lines_no_results_body),
-                modifier = Modifier.imePadding().padding(bottom = bottomDockInset),
-                illustration = { SearchEmptyIllustration() },
-            )
-            state.rows.isEmpty() && state.filter == LinesFilter.FAVORITES -> EmptyState(
-                title = stringResource(R.string.lines_favorites_empty_title),
-                body = stringResource(R.string.lines_favorites_empty_body),
-                actions = listOf(EmptyAction(stringResource(R.string.lines_show_all), primary = true) { onFilterChange(LinesFilter.ALL) }),
-                modifier = Modifier.padding(bottom = bottomDockInset),
-                illustration = { EmptyStopsIllustration() },
-            )
+            state.catalogReady == false -> LinesEmptySlot(
+                bottomInset = bottomInset,
+                imeBottom = imeBottom,
+            ) { slotModifier ->
+                EmptyState(
+                    title = stringResource(R.string.catalog_error_title),
+                    body = stringResource(R.string.catalog_error_body),
+                    modifier = slotModifier,
+                    illustration = { ErrorSignalIllustration() },
+                )
+            }
+            state.rows.isEmpty() && state.query.isNotBlank() -> LinesEmptySlot(
+                bottomInset = bottomInset,
+                imeBottom = imeBottom,
+            ) { slotModifier ->
+                EmptyState(
+                    title = stringResource(R.string.lines_no_results_title, state.query),
+                    body = stringResource(R.string.lines_no_results_body),
+                    modifier = slotModifier,
+                    illustration = { SearchEmptyIllustration() },
+                )
+            }
+            state.rows.isEmpty() && state.filter == LinesFilter.FAVORITES -> LinesEmptySlot(
+                bottomInset = bottomInset,
+                imeBottom = imeBottom,
+            ) { slotModifier ->
+                EmptyState(
+                    title = stringResource(R.string.lines_favorites_empty_title),
+                    body = stringResource(R.string.lines_favorites_empty_body),
+                    actions = listOf(EmptyAction(stringResource(R.string.lines_show_all), primary = true) { onFilterChange(LinesFilter.ALL) }),
+                    modifier = slotModifier,
+                    illustration = { EmptyStopsIllustration() },
+                )
+            }
             else -> {
                 val entrance = rememberStaggerEntrance(state.filter)
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().imePadding(),
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = DesignTokens.spacingLg,
                         end = DesignTokens.spacingLg,
-                        bottom = DesignTokens.spacingLg + bottomDockInset,
+                        bottom = DesignTokens.spacingLg + bottomInset,
                     ),
                     verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
                 ) {
@@ -286,6 +307,7 @@ internal fun LineDetailContentView(
     onOpenStop: (stopId: String, lineId: String, from: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val bottomInset = LocalRootInsets.current.bottomContent
     val line = state.line
     val officialColor = lineColor(state.colorArgb)
     val headerWash = if (line != null) officialColor.copy(alpha = 0.08f) else MaterialTheme.colorScheme.background
@@ -328,21 +350,30 @@ internal fun LineDetailContentView(
         }
         when {
             state.catalogReady == null -> SkeletonList()
-            state.catalogReady == false -> EmptyState(
-                title = stringResource(R.string.catalog_error_title),
-                body = stringResource(R.string.catalog_error_body),
-                illustration = { ErrorSignalIllustration() },
-            )
-            line == null -> EmptyState(
-                title = stringResource(R.string.line_not_found_title, lineId),
-                body = stringResource(R.string.line_not_found_body),
-                illustration = { ErrorSignalIllustration() },
-            )
-            state.itineraries.isEmpty() -> EmptyState(
-                title = stringResource(R.string.line_no_itineraries_title),
-                body = stringResource(R.string.line_no_itineraries_body),
-                illustration = { EmptyStopsIllustration() },
-            )
+            state.catalogReady == false -> LinesEmptySlot(bottomInset = bottomInset) { slotModifier ->
+                EmptyState(
+                    title = stringResource(R.string.catalog_error_title),
+                    body = stringResource(R.string.catalog_error_body),
+                    modifier = slotModifier,
+                    illustration = { ErrorSignalIllustration() },
+                )
+            }
+            line == null -> LinesEmptySlot(bottomInset = bottomInset) { slotModifier ->
+                EmptyState(
+                    title = stringResource(R.string.line_not_found_title, lineId),
+                    body = stringResource(R.string.line_not_found_body),
+                    modifier = slotModifier,
+                    illustration = { ErrorSignalIllustration() },
+                )
+            }
+            state.itineraries.isEmpty() -> LinesEmptySlot(bottomInset = bottomInset) { slotModifier ->
+                EmptyState(
+                    title = stringResource(R.string.line_no_itineraries_title),
+                    body = stringResource(R.string.line_no_itineraries_body),
+                    modifier = slotModifier,
+                    illustration = { EmptyStopsIllustration() },
+                )
+            }
             else -> {
                 val hole = MaterialTheme.colorScheme.background
                 val motion = rememberEffectiveMotionTokens()
@@ -353,8 +384,11 @@ internal fun LineDetailContentView(
                 ) { (selectedIndex, stops) ->
                     val entrance = rememberStaggerEntrance(selectedIndex)
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-                        contentPadding = PaddingValues(top = DesignTokens.spacingSm, bottom = DesignTokens.spacingXl),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            top = DesignTokens.spacingSm,
+                            bottom = DesignTokens.spacingXl + bottomInset,
+                        ),
                     ) {
                         itemsIndexed(
                             stops,
@@ -378,6 +412,29 @@ internal fun LineDetailContentView(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LinesEmptySlot(
+    bottomInset: Dp,
+    imeBottom: Dp = 0.dp,
+    modifier: Modifier = Modifier,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val viewportBottomPadding = imeBottom.coerceAtMost(bottomInset).coerceAtLeast(0.dp)
+    val scrollBottomPadding = (bottomInset - viewportBottomPadding).coerceAtLeast(0.dp)
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val minContentHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = viewportBottomPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = scrollBottomPadding),
+        ) {
+            content(Modifier.heightIn(min = minContentHeight))
         }
     }
 }

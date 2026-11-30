@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,14 +19,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Alarm
@@ -56,6 +58,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -88,7 +91,7 @@ import eus.busdonostia.app.ui.components.ErrorSignalIllustration
 import eus.busdonostia.app.ui.components.FavoriteStar
 import eus.busdonostia.app.ui.components.LineBadge
 import eus.busdonostia.app.ui.components.LiveRadarBeacon
-import eus.busdonostia.app.ui.components.LocalBottomDockInset
+import eus.busdonostia.app.ui.components.LocalRootInsets
 import eus.busdonostia.app.ui.components.MinutesLabel
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SearchEmptyIllustration
@@ -178,7 +181,9 @@ internal fun HomeContent(
     onUnstar: (StopRow) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bottomDockInset = LocalBottomDockInset.current
+    val rootInsets = LocalRootInsets.current
+    val bottomInset = rootInsets.bottomContentWithIme
+    val imeBottom = rootInsets.imeBottom
     val haptic = LocalHapticFeedback.current
 
     Box(modifier.fillMaxSize()) {
@@ -196,26 +201,37 @@ internal fun HomeContent(
             )
             Spacer(Modifier.height(DesignTokens.spacingXs))
             when {
-                state.catalogReady == false -> EmptyState(
-                    title = stringResource(R.string.catalog_error_title),
-                    body = stringResource(R.string.catalog_error_body),
-                    illustration = { ErrorSignalIllustration() },
-                )
-                state.query.isNotBlank() -> SearchResults(state, onOpenStop, onOpenLine, bottomDockInset)
+                state.catalogReady == false -> HomeEmptySlot(
+                    bottomInset = bottomInset,
+                    imeBottom = imeBottom,
+                ) { slotModifier ->
+                    EmptyState(
+                        title = stringResource(R.string.catalog_error_title),
+                        body = stringResource(R.string.catalog_error_body),
+                        modifier = slotModifier,
+                        illustration = { ErrorSignalIllustration() },
+                    )
+                }
+                state.query.isNotBlank() -> SearchResults(state, onOpenStop, onOpenLine, bottomInset, imeBottom)
                 state.loading -> Column(Modifier.fillMaxSize()) {
                     SkeletonList(rows = 1, variant = SkeletonVariant.HERO)
                     SkeletonList(rows = 2, variant = SkeletonVariant.CARD)
                 }
-                state.isEmpty -> EmptyState(
-                    title = stringResource(R.string.home_empty_title),
-                    body = stringResource(R.string.home_empty_body),
-                    actions = listOf(
-                        EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onNavigate(Destination.STOPS) },
-                        EmptyAction(stringResource(R.string.home_cta_lines), primary = false) { onNavigate(Destination.LINES) },
-                    ),
-                    modifier = Modifier.padding(bottom = bottomDockInset),
-                    illustration = { EmptyStopsIllustration() },
-                )
+                state.isEmpty -> HomeEmptySlot(
+                    bottomInset = bottomInset,
+                    imeBottom = imeBottom,
+                ) { slotModifier ->
+                    EmptyState(
+                        title = stringResource(R.string.home_empty_title),
+                        body = stringResource(R.string.home_empty_body),
+                        actions = listOf(
+                            EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onNavigate(Destination.STOPS) },
+                            EmptyAction(stringResource(R.string.home_cta_lines), primary = false) { onNavigate(Destination.LINES) },
+                        ),
+                        modifier = slotModifier,
+                        illustration = { EmptyStopsIllustration() },
+                    )
+                }
                 else -> BrandPullToRefreshBox(
                     isRefreshing = state.refreshing,
                     onRefresh = onRefresh,
@@ -227,7 +243,7 @@ internal fun HomeContent(
                             start = DesignTokens.spacingLg,
                             end = DesignTokens.spacingLg,
                             top = DesignTokens.spacingSm,
-                            bottom = DesignTokens.spacingLg + bottomDockInset,
+                            bottom = DesignTokens.spacingLg + bottomInset,
                         ),
                         verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
                     ) {
@@ -257,8 +273,31 @@ internal fun HomeContent(
             hostState = snackbar,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(start = DesignTokens.spacingLg, end = DesignTokens.spacingLg, bottom = DesignTokens.spacingLg + bottomDockInset),
+                .padding(start = DesignTokens.spacingLg, end = DesignTokens.spacingLg, bottom = DesignTokens.spacingLg + bottomInset),
         )
+    }
+}
+
+@Composable
+private fun HomeEmptySlot(
+    bottomInset: Dp,
+    imeBottom: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val viewportBottomPadding = imeBottom.coerceAtMost(bottomInset).coerceAtLeast(0.dp)
+    val scrollBottomPadding = (bottomInset - viewportBottomPadding).coerceAtLeast(0.dp)
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val minContentHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = viewportBottomPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = scrollBottomPadding),
+        ) {
+            content(Modifier.heightIn(min = minContentHeight))
+        }
     }
 }
 
@@ -267,24 +306,27 @@ private fun SearchResults(
     state: HomeUiState,
     onOpenStop: (String, String?, String?) -> Unit,
     onOpenLine: (String) -> Unit,
-    bottomDockInset: androidx.compose.ui.unit.Dp,
+    bottomInset: Dp,
+    imeBottom: Dp,
 ) {
     if (state.stopResults.isEmpty() && state.lineResults.isEmpty()) {
-        EmptyState(
-            title = stringResource(R.string.home_search_empty_title, state.query),
-            body = stringResource(R.string.home_search_empty_body),
-            modifier = Modifier.imePadding().padding(bottom = bottomDockInset),
-            illustration = { SearchEmptyIllustration() },
-        )
+        HomeEmptySlot(bottomInset = bottomInset, imeBottom = imeBottom) { slotModifier ->
+            EmptyState(
+                title = stringResource(R.string.home_search_empty_title, state.query),
+                body = stringResource(R.string.home_search_empty_body),
+                modifier = slotModifier,
+                illustration = { SearchEmptyIllustration() },
+            )
+        }
         return
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().imePadding(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = DesignTokens.spacingLg,
             end = DesignTokens.spacingLg,
             top = DesignTokens.spacingXs,
-            bottom = DesignTokens.spacingLg + bottomDockInset,
+            bottom = DesignTokens.spacingLg + bottomInset,
         ),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
     ) {

@@ -12,6 +12,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,7 +23,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MyLocation
@@ -56,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eus.busdonostia.app.R
@@ -66,7 +69,7 @@ import eus.busdonostia.app.ui.components.ErrorSignalIllustration
 import eus.busdonostia.app.ui.components.FavoriteStar
 import eus.busdonostia.app.ui.components.InfoBanner
 import eus.busdonostia.app.ui.components.LineBadge
-import eus.busdonostia.app.ui.components.LocalBottomDockInset
+import eus.busdonostia.app.ui.components.LocalRootInsets
 import eus.busdonostia.app.ui.components.MotionFilterChip
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SearchEmptyIllustration
@@ -159,6 +162,9 @@ internal fun StopsContentView(
     onRetryLocation: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val rootInsets = LocalRootInsets.current
+    val bottomInset = rootInsets.bottomContentWithIme
+    val imeBottom = rootInsets.imeBottom
     Column(modifier.fillMaxSize()) {
         ScreenHeader(title = stringResource(R.string.stops_title)) {
             IconButton(onClick = onRefreshLocation) {
@@ -178,12 +184,24 @@ internal fun StopsContentView(
         }
         when (state.catalogReady) {
             null -> SkeletonList()
-            false -> EmptyState(
-                title = stringResource(R.string.catalog_error_title),
-                body = stringResource(R.string.catalog_error_body),
-                illustration = { ErrorSignalIllustration() },
+            false -> StopsEmptySlot(bottomInset = bottomInset, imeBottom = imeBottom) { slotModifier ->
+                EmptyState(
+                    title = stringResource(R.string.catalog_error_title),
+                    body = stringResource(R.string.catalog_error_body),
+                    modifier = slotModifier,
+                    illustration = { ErrorSignalIllustration() },
+                )
+            }
+            true -> StopsListContent(
+                state = state,
+                bottomInset = bottomInset,
+                imeBottom = imeBottom,
+                onOpenStop = onOpenStop,
+                onStar = onToggleStar,
+                askLocation = onAskLocation,
+                retryLocation = onRetryLocation,
+                onTab = onTabChange,
             )
-            true -> StopsListContent(state, onOpenStop, onToggleStar, onAskLocation, onRetryLocation, onTabChange)
         }
     }
 }
@@ -233,23 +251,26 @@ private fun TabChips(selected: StopsTab, onSelect: (StopsTab) -> Unit) {
 @Composable
 private fun StopsListContent(
     state: StopsUiState,
+    bottomInset: Dp,
+    imeBottom: Dp,
     onOpenStop: (String, String?, String?) -> Unit,
     onStar: (StopRow) -> Unit,
     askLocation: () -> Unit,
     retryLocation: () -> Unit,
     onTab: (StopsTab) -> Unit,
 ) {
-    val bottomDockInset = LocalBottomDockInset.current
     if (state.query.isNotBlank()) {
         if (state.rows.isEmpty()) {
-            EmptyState(
-                title = stringResource(R.string.stops_no_results_title, state.query),
-                body = stringResource(R.string.stops_no_results_body),
-                modifier = Modifier.imePadding().padding(bottom = bottomDockInset),
-                illustration = { SearchEmptyIllustration() },
-            )
+            StopsEmptySlot(bottomInset = bottomInset, imeBottom = imeBottom) { slotModifier ->
+                EmptyState(
+                    title = stringResource(R.string.stops_no_results_title, state.query),
+                    body = stringResource(R.string.stops_no_results_body),
+                    modifier = slotModifier,
+                    illustration = { SearchEmptyIllustration() },
+                )
+            }
         } else {
-            StopList(bottomDockInset = bottomDockInset, imeAware = true) {
+            StopList(bottomInset = bottomInset) {
                 section(R.string.stops_section_results)
                 rows(state.rows, state, "query", onOpenStop, onStar)
             }
@@ -259,14 +280,14 @@ private fun StopsListContent(
     when (state.tab) {
         StopsTab.NEARBY -> when (val location = state.location) {
             LocationState.Locating -> SkeletonList()
-            is LocationState.Located -> StopList(bottomDockInset = bottomDockInset) {
+            is LocationState.Located -> StopList(bottomInset = bottomInset) {
                 section(R.string.stops_section_nearby, R.string.stops_by_distance)
                 rows(state.rows, state, state.tab.name, onOpenStop, onStar)
                 item(key = "nearby-footnote", contentType = "footnote") {
                     NearbyFootnote(state.coordinatesAttribution, state.walkMetersPerMin)
                 }
             }
-            LocationState.NoPermission, LocationState.Unavailable -> StopList(bottomDockInset = bottomDockInset) {
+            LocationState.NoPermission, LocationState.Unavailable -> StopList(bottomInset = bottomInset) {
                 item(key = "nearby-location", contentType = "info_banner") {
                     if (location == LocationState.NoPermission) {
                         LocationPrompt(askLocation)
@@ -291,42 +312,66 @@ private fun StopsListContent(
         }
         StopsTab.FAVORITES ->
             if (state.rows.isEmpty()) {
-                EmptyState(
-                    title = stringResource(R.string.stops_favorites_empty_title),
-                    body = stringResource(R.string.stops_favorites_empty_body),
-                    actions = listOf(EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onTab(StopsTab.NEARBY) }),
-                    modifier = Modifier.padding(bottom = bottomDockInset),
-                    illustration = { EmptyStopsIllustration() },
-                )
+                StopsEmptySlot(bottomInset = bottomInset, imeBottom = imeBottom) { slotModifier ->
+                    EmptyState(
+                        title = stringResource(R.string.stops_favorites_empty_title),
+                        body = stringResource(R.string.stops_favorites_empty_body),
+                        actions = listOf(EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onTab(StopsTab.NEARBY) }),
+                        modifier = slotModifier,
+                        illustration = { EmptyStopsIllustration() },
+                    )
+                }
             } else {
-                StopList(bottomDockInset = bottomDockInset) { rows(state.rows, state, state.tab.name, onOpenStop, onStar) }
+                StopList(bottomInset = bottomInset) { rows(state.rows, state, state.tab.name, onOpenStop, onStar) }
             }
         StopsTab.RECENTS ->
             if (state.rows.isEmpty()) {
-                EmptyState(
-                    title = stringResource(R.string.stops_recents_empty_title),
-                    body = stringResource(R.string.stops_recents_empty_body, state.recentStopsLimit),
-                    actions = listOf(EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onTab(StopsTab.NEARBY) }),
-                    modifier = Modifier.padding(bottom = bottomDockInset),
-                    illustration = { EmptyStopsIllustration() },
-                )
+                StopsEmptySlot(bottomInset = bottomInset, imeBottom = imeBottom) { slotModifier ->
+                    EmptyState(
+                        title = stringResource(R.string.stops_recents_empty_title),
+                        body = stringResource(R.string.stops_recents_empty_body, state.recentStopsLimit),
+                        actions = listOf(EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onTab(StopsTab.NEARBY) }),
+                        modifier = slotModifier,
+                        illustration = { EmptyStopsIllustration() },
+                    )
+                }
             } else {
-                StopList(bottomDockInset = bottomDockInset) { rows(state.rows, state, state.tab.name, onOpenStop, onStar) }
+                StopList(bottomInset = bottomInset) { rows(state.rows, state, state.tab.name, onOpenStop, onStar) }
             }
     }
 }
 
 @Composable
+private fun StopsEmptySlot(
+    bottomInset: Dp,
+    imeBottom: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val viewportBottomPadding = imeBottom.coerceAtMost(bottomInset).coerceAtLeast(0.dp)
+    val scrollBottomPadding = (bottomInset - viewportBottomPadding).coerceAtLeast(0.dp)
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val minContentHeight = (maxHeight - bottomInset).coerceAtLeast(0.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = viewportBottomPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = scrollBottomPadding),
+        ) {
+            content(Modifier.heightIn(min = minContentHeight))
+        }
+    }
+}
+
+@Composable
 private fun StopList(
-    bottomDockInset: Dp,
-    imeAware: Boolean = false,
+    bottomInset: Dp,
     content: LazyListScope.() -> Unit,
 ) {
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .then(if (imeAware) Modifier.imePadding() else Modifier),
-        contentPadding = PaddingValues(bottom = DesignTokens.spacingLg + bottomDockInset),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = DesignTokens.spacingLg + bottomInset),
         content = content,
     )
 }
