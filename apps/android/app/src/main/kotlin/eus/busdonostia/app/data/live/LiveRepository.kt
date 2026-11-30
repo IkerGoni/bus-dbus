@@ -4,9 +4,11 @@ import eus.busdonostia.app.data.api.DbusClient
 import eus.busdonostia.app.data.db.LineColorEntity
 import eus.busdonostia.app.data.db.lineColors
 import eus.busdonostia.app.domain.FreshnessConfig
+import eus.busdonostia.app.domain.FreshnessLevel
 import eus.busdonostia.app.domain.PollingConfig
 import eus.busdonostia.app.domain.StopFeed
 import eus.busdonostia.app.domain.StopFeedStatus
+import eus.busdonostia.app.domain.computeFreshness
 import eus.busdonostia.app.domain.reusableFeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -32,6 +34,7 @@ class LiveRepository(
     private val nowMs: () -> Long = System::currentTimeMillis,
     historySize: () -> Int = { FreshnessConfig().liveFeedHistorySize },
     private val pollingConfig: () -> PollingConfig = { PollingConfig() },
+    private val freshnessConfig: () -> FreshnessConfig = { FreshnessConfig() },
 ) {
     private val live = LiveFeeds(historySize)
     private val inFlight = InFlight<String, StopFeed>(scope)
@@ -49,16 +52,26 @@ class LiveRepository(
 
     /**
      * Sondeo periódico de la UI: si alguien (el motor u otra pantalla) obtuvo una respuesta
-     * válida hace menos de un intervalo (− `fetchSlackSec` de margen), la reutiliza en vez de
-     * pedir otra (H16). Un `API_ERROR` reciente nunca se reutiliza para no bloquear la recuperación.
+     * válida y no expirada hace menos de un intervalo (− `fetchSlackSec` de margen), la reutiliza
+     * en vez de pedir otra (H16). Un `API_ERROR` o un feed `EXPIRED` nunca se reutilizan, aunque
+     * la ventana de `isFetchDue` sea mayor que `staleMaxSec`.
      */
-    suspend fun pollStop(stopId: String): StopFeed =
-        reusableFeed(
-            known = feeds.value[stopId]?.latest?.takeIf { it.status != StopFeedStatus.API_ERROR },
-            nowMs = nowMs(),
+    suspend fun pollStop(
+        stopId: String,
+        freshness: FreshnessConfig = freshnessConfig(),
+    ): StopFeed {
+        val now = nowMs()
+        val candidate = feeds.value[stopId]?.latest?.takeIf {
+            it.status != StopFeedStatus.API_ERROR &&
+                computeFreshness(it.fetchedAtMs, now, freshness) != FreshnessLevel.EXPIRED
+        }
+        return reusableFeed(
+            known = candidate,
+            nowMs = now,
             intervalMs = pollIntervalMs(),
             config = pollingConfig(),
         ) ?: fetchStop(stopId)
+    }
 
     /** Consulta todas las [stops] en paralelo (una petición por parada, como el bot). */
     suspend fun fetchStops(stops: Set<String>) = coroutineScope {

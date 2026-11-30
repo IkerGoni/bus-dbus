@@ -28,4 +28,7 @@ class Ticker(
         started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 0),
         initialValue = nowMs(),
     )
+
+    /** Lectura actual del mismo reloj inyectable sin depender del último tick retenido sin suscriptores. */
+    fun currentTimeMs(): Long = nowMs()
 }

@@ -3,9 +3,11 @@ package eus.busdonostia.app.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eus.busdonostia.app.AppContainer
+import eus.busdonostia.app.data.config.ApiConfig
 import eus.busdonostia.app.data.db.toggle
 import eus.busdonostia.app.data.live.StopFeeds
 import eus.busdonostia.app.data.live.feedView
+import eus.busdonostia.app.data.live.freshnessWakeFlow
 import eus.busdonostia.app.domain.AlertItem
 import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.AlertsConfig
@@ -18,6 +20,7 @@ import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.Favorite
 import eus.busdonostia.app.domain.FavoriteType
 import eus.busdonostia.app.domain.FreshnessConfig
+import eus.busdonostia.app.domain.Ticker
 import eus.busdonostia.app.domain.UiLimitsConfig
 import eus.busdonostia.app.domain.arrivalRows
 import eus.busdonostia.app.domain.filterArrivals
@@ -34,12 +37,16 @@ import eus.busdonostia.app.ui.alerts.updateAlert
 import eus.busdonostia.app.ui.components.SharedOrigins
 import eus.busdonostia.app.ui.stops.StopRow
 import eus.busdonostia.app.ui.stops.favoriteRows
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 data class FavoriteStopCard(
@@ -138,51 +145,123 @@ internal fun homeUiState(
 private data class Inputs(val favorites: List<Favorite>, val alerts: List<AlertRule>?, val query: String, val refreshing: Boolean)
 
 /** A01 · Inicio. */
-class HomeViewModel(private val container: AppContainer) : ViewModel() {
+class HomeViewModel internal constructor(
+    private val catalog: StateFlow<Result<Catalog>?>,
+    private val favorites: StateFlow<List<Favorite>>,
+    private val alerts: StateFlow<List<AlertRule>?>,
+    private val feeds: StateFlow<Map<String, StopFeeds>>,
+    private val ticker: Ticker,
+    private val config: StateFlow<ApiConfig>,
+    private val lineColors: StateFlow<Map<String, Int>>,
+    private val pollWatched: suspend (Flow<Set<String>>) -> Unit,
+    private val fetchStops: suspend (Set<String>) -> Unit,
+    private val pauseAlert: (AlertRule) -> Unit,
+    private val undoPauseAlert: (AlertRule) -> Unit,
+    private val toggleFavorite: suspend (FavoriteType, String, String?, Long) -> Unit,
+    private val appScope: CoroutineScope,
+) : ViewModel() {
+    constructor(container: AppContainer) : this(
+        catalog = container.catalog,
+        favorites = container.favorites,
+        alerts = container.alerts,
+        feeds = container.live.feeds,
+        ticker = container.ticker,
+        config = container.configRepository.config,
+        lineColors = container.lineColors,
+        pollWatched = { watchedStops -> container.pollStops(watchedStops) },
+        fetchStops = { stops -> container.live.fetchStops(stops) },
+        pauseAlert = { rule -> container.setAlertActive(rule, false) },
+        undoPauseAlert = container::updateAlert,
+        toggleFavorite = { type, stopId, lineId, atMs -> container.database.favorites().toggle(type, stopId, lineId, atMs) },
+        appScope = container.appScope,
+    )
+
     private val query = MutableStateFlow("")
     private val refreshing = MutableStateFlow(false)
-    private val inputs = combine(container.favorites, container.alerts, query, refreshing, ::Inputs)
+    private val inputs = combine(favorites, alerts, query, refreshing, ::Inputs)
+    private val freshnessConfigFlow = config.map { it.freshness }.distinctUntilChanged()
+    private val freshnessWake = freshnessWakeFlow(
+        entries = feeds.map { it.values },
+        freshnessConfig = freshnessConfigFlow,
+        currentTimeMs = ticker::currentTimeMs,
+    )
     private val liveAndConfig = combine(
-        container.live.feeds,
-        container.ticker.now,
-        container.configRepository.config,
-    ) { feeds, nowMs, cfg -> Triple(feeds, nowMs, cfg) }
+        feeds,
+        ticker.now,
+        freshnessWake,
+        config,
+    ) { allFeeds, tickNowMs, wakeNowMs, cfg ->
+        Triple(allFeeds, maxOf(tickNowMs, wakeNowMs, ticker.currentTimeMs()), cfg)
+    }
 
-    val state: StateFlow<HomeUiState> = combine(
-        container.catalog,
-        inputs,
-        liveAndConfig,
-        container.lineColors,
-    ) { catalogResult, input, (feeds, nowMs, cfg), colors ->
-        homeUiState(
-            catalogResult = catalogResult,
-            favorites = input.favorites,
-            alerts = input.alerts,
-            feeds = feeds,
-            nowMs = nowMs,
-            freshnessConfig = cfg.freshness,
-            alertsConfig = cfg.alerts,
-            uiLimitsConfig = cfg.uiLimits,
-            query = input.query,
-            refreshing = input.refreshing,
-            lineColors = colors,
-        )
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), HomeUiState())
+    private fun currentState(): HomeUiState = homeUiState(
+        catalogResult = catalog.value,
+        favorites = favorites.value,
+        alerts = alerts.value,
+        feeds = feeds.value,
+        nowMs = ticker.currentTimeMs(),
+        freshnessConfig = config.value.freshness,
+        alertsConfig = config.value.alerts,
+        uiLimitsConfig = config.value.uiLimits,
+        query = query.value,
+        refreshing = refreshing.value,
+        lineColors = lineColors.value,
+    )
 
-    private val watched = combine(container.favorites, container.alerts) { favorites, alerts ->
-        favoriteStops(favorites) + stopsToWatch(alerts.orEmpty())
+    private val _state = MutableStateFlow(currentState())
+    val state: StateFlow<HomeUiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            _state.subscriptionCount
+                .map { it > 0 }
+                .distinctUntilChanged()
+                .dropWhile { !it }
+                .collectLatest { active ->
+                    if (active) {
+                        _state.value = currentState()
+                        combine(
+                            catalog,
+                            inputs,
+                            liveAndConfig,
+                            lineColors,
+                        ) { catalogResult, input, (allFeeds, nowMs, cfg), colors ->
+                            homeUiState(
+                                catalogResult = catalogResult,
+                                favorites = input.favorites,
+                                alerts = input.alerts,
+                                feeds = allFeeds,
+                                nowMs = nowMs,
+                                freshnessConfig = cfg.freshness,
+                                alertsConfig = cfg.alerts,
+                                uiLimitsConfig = cfg.uiLimits,
+                                query = input.query,
+                                refreshing = input.refreshing,
+                                lineColors = colors,
+                            )
+                        }.distinctUntilChanged().collect { _state.value = it }
+                    } else {
+                        // Sin suscriptores: no retener llegadas ni avisos potencialmente expirados en el StateFlow.
+                        _state.value = HomeUiState()
+                    }
+                }
+        }
+    }
+
+    private val watched = combine(favorites, alerts) { favs, rules ->
+        favoriteStops(favs) + stopsToWatch(rules.orEmpty())
     }
 
     /** Sondeo de favoritas y avisos activos mientras la pantalla está visible. */
-    suspend fun pollWhileVisible() = container.pollStops(watched)
+    suspend fun pollWhileVisible() = pollWatched(watched)
 
     /** Pull-to-refresh y `Reintentar`. */
     fun refresh() {
-        val stops = favoriteStops(container.favorites.value) + stopsToWatch(container.alerts.value.orEmpty())
+        val stops = favoriteStops(favorites.value) + stopsToWatch(alerts.value.orEmpty())
         viewModelScope.launch {
             refreshing.value = true
             try {
-                container.live.fetchStops(stops)
+                fetchStops(stops)
             } finally {
                 refreshing.value = false
             }
@@ -194,14 +273,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** Pausar real: `active = false`. El Snackbar ofrece [undoPause]. */
-    fun pause(rule: AlertRule) = container.setAlertActive(rule, false)
+    fun pause(rule: AlertRule) = pauseAlert(rule)
 
-    fun undoPause(previous: AlertRule) = container.updateAlert(previous)
+    fun undoPause(previous: AlertRule) = undoPauseAlert(previous)
 
     fun unstar(row: StopRow) {
         val type = if (row.favoriteLineId != null) FavoriteType.STOP_LINE else FavoriteType.STOP
-        container.appScope.launch {
-            container.database.favorites().toggle(type, row.stopId, row.favoriteLineId, System.currentTimeMillis())
+        appScope.launch {
+            toggleFavorite(type, row.stopId, row.favoriteLineId, ticker.currentTimeMs())
         }
     }
 }

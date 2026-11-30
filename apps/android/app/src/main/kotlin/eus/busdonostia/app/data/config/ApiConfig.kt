@@ -114,10 +114,7 @@ data class ApiConfig(
             }
         }
 
-        if (freshness.freshMaxSec !in 10..300 ||
-            freshness.staleMaxSec <= freshness.freshMaxSec ||
-            freshness.staleMaxSec > 600
-        ) {
+        if (freshness.freshMaxSec < 10 || freshness.staleMaxSec <= freshness.freshMaxSec) {
             add("freshness umbrales inválidos")
         }
         if (freshness.liveFeedHistorySize !in 1..20) add("freshness.liveFeedHistorySize fuera de rango")

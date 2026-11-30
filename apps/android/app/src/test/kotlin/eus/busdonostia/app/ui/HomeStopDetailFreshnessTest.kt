@@ -16,17 +16,38 @@ import eus.busdonostia.app.domain.Favorite
 import eus.busdonostia.app.domain.FavoriteType
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.NextAlertSource
+import eus.busdonostia.app.domain.PollingConfig
 import eus.busdonostia.app.domain.StopFeed
 import eus.busdonostia.app.domain.StopFeedStatus
+import eus.busdonostia.app.domain.Ticker
 import eus.busdonostia.app.domain.nextAlertSource
+import eus.busdonostia.app.ui.home.HomeViewModel
 import eus.busdonostia.app.ui.home.homeUiState
+import eus.busdonostia.app.ui.stopdetail.StopDetailUiState
+import eus.busdonostia.app.ui.stopdetail.StopDetailViewModel
 import eus.busdonostia.app.ui.stopdetail.stopDetailUiState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -38,11 +59,15 @@ import org.junit.Test
  * - `FRESH → STALE → EXPIRED` se aplica igual aunque no haya `API_ERROR`.
  * - Los datos expirados nunca alimentan filas ni disparan avisos.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class HomeStopDetailFreshnessTest {
     private val server = MockWebServer().apply { start() }
 
     @After
-    fun tearDown() = server.shutdown()
+    fun tearDown() {
+        Dispatchers.resetMain()
+        server.shutdown()
+    }
 
     private val catalog = TestData.catalog
     private val catalogReady = Result.success(catalog)
@@ -185,5 +210,262 @@ class HomeStopDetailFreshnessTest {
         assertEquals(3, server.requestCount)
         assertTrue(homeUiState(catalogReady, fav340, alert340, repo.feeds.value, now).favorites.single().view is ArrivalsView.Live)
         assertTrue(stopDetailUiState("340", catalogReady, repo.feeds.value["340"], now, favorites = fav340).view is ArrivalsView.Live)
+    }
+
+    @Test
+    fun detalleEInicioNoMuestranExpiradosDesdeTickRetenidoSinSuscriptores() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        var clockMs = t0
+        val ticker = Ticker(backgroundScope, nowMs = { clockMs })
+        val cfg = MutableStateFlow(ApiConfig.parse(TestData.bundledConfigJson)!!)
+        val live = LiveFeeds()
+        live.record(
+            "340",
+            StopFeed(
+                status = StopFeedStatus.OK,
+                arrivals = listOf(Arrival("35", "35", "Ospitaleak", 6, "08:06", ArrivalSource.LIVE, t0, null)),
+                notice = null,
+                fetchedAtMs = t0,
+                stopName = "Pío Baroja 10",
+            ),
+        )
+
+        // Sin suscriptores, ticker.now.value queda retenido en t0 aunque el reloj real avanza 100 s (EXPIRED).
+        assertEquals(t0, ticker.now.value)
+        clockMs = t0 + 100_000L
+        assertEquals(t0, ticker.now.value)
+
+        val detailVm = StopDetailViewModel(
+            stopId = "340",
+            highlightLine = null,
+            catalog = MutableStateFlow(catalogReady),
+            feeds = live.feeds,
+            ticker = ticker,
+            config = cfg,
+            favorites = MutableStateFlow(fav340),
+            lineColors = MutableStateFlow(emptyMap()),
+            pollStop = { _, _ -> error("no network") },
+            fetchStop = { error("no network") },
+            recordRecentStop = { _, _, _ -> },
+            toggleFavorite = { _, _, _, _ -> },
+            appScope = backgroundScope,
+        )
+        val homeVm = HomeViewModel(
+            catalog = MutableStateFlow(catalogReady),
+            favorites = MutableStateFlow(fav340),
+            alerts = MutableStateFlow(alert340),
+            feeds = live.feeds,
+            ticker = ticker,
+            config = cfg,
+            lineColors = MutableStateFlow(emptyMap()),
+            pollWatched = {},
+            fetchStops = {},
+            pauseAlert = {},
+            undoPauseAlert = {},
+            toggleFavorite = { _, _, _, _ -> },
+            appScope = backgroundScope,
+        )
+
+        // Estado inicial inmediato (frame 0): Error, nunca Live con datos expirados.
+        assertEquals(ArrivalsView.Error, detailVm.state.value.view)
+        assertTrue(detailVm.state.value.rows.isEmpty())
+        assertEquals(ArrivalsView.Error, homeVm.state.value.favorites.single().view)
+        assertEquals(ComputedAlertStatus.ACTIVE, homeVm.state.value.nextAlert!!.status)
+        assertNull(homeVm.state.value.nextAlert!!.nextArrival)
+
+        // Al suscribirse (lifecycle real): ninguna emisión presenta Live ni STALE por el replay de ticker.now.value.
+        val detailSeen = mutableListOf<StopDetailUiState>()
+        val homeViewsSeen = mutableListOf<ArrivalsView>()
+        val detailJob = backgroundScope.launch { detailVm.state.collect { detailSeen += it } }
+        val homeJob = backgroundScope.launch { homeVm.state.collect { homeViewsSeen += it.favorites.single().view } }
+        runCurrent()
+
+        assertTrue(detailSeen.isNotEmpty())
+        assertTrue(detailSeen.all { it.view == ArrivalsView.Error && it.rows.isEmpty() })
+        assertTrue(homeViewsSeen.isNotEmpty())
+        assertTrue(homeViewsSeen.all { it == ArrivalsView.Error })
+        assertEquals(ComputedAlertStatus.ACTIVE, homeVm.state.value.nextAlert!!.status)
+        assertNull(homeVm.state.value.nextAlert!!.nextArrival)
+
+        detailJob.cancel()
+        homeJob.cancel()
+    }
+
+    @Test
+    fun detalleEvaluaExpiracionEnVisibleSinCancelarCadenciaCentralDelTicker() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val ticker = Ticker(backgroundScope, nowMs = { t0 + testScheduler.currentTime })
+        val cfg = MutableStateFlow(ApiConfig.parse(TestData.bundledConfigJson)!!)
+        val live = LiveFeeds()
+        live.record("340", parseStopFeed(TestData.fixture("tiemposParada-340-datos-avisos.json"), t0))
+
+        val detailVm = StopDetailViewModel(
+            stopId = "340",
+            highlightLine = null,
+            catalog = MutableStateFlow(catalogReady),
+            feeds = live.feeds,
+            ticker = ticker,
+            config = cfg,
+            favorites = MutableStateFlow(fav340),
+            lineColors = MutableStateFlow(emptyMap()),
+            pollStop = { _, _ -> error("no network") },
+            fetchStop = { error("no network") },
+            recordRecentStop = { _, _, _ -> },
+            toggleFavorite = { _, _, _, _ -> },
+            appScope = backgroundScope,
+        )
+
+        val centralTicks = mutableListOf<Long>()
+        val tickJob = backgroundScope.launch { ticker.now.collect { centralTicks += it } }
+        val stateJob = backgroundScope.launch { detailVm.state.collect {} }
+        runCurrent()
+
+        assertTrue(detailVm.state.value.view is ArrivalsView.Live)
+        assertEquals(listOf(t0), centralTicks)
+
+        // 30 s: cadencia central del Ticker sigue a 30 s; el dato aún es FRESH.
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertTrue(detailVm.state.value.view is ArrivalsView.Live)
+        assertEquals(listOf(t0, t0 + 30_000), centralTicks)
+
+        // 46 s: transición exacta a STALE mientras sigue visible.
+        advanceTimeBy(16_000)
+        runCurrent()
+        assertEquals(DegradedReason.STALE, (detailVm.state.value.view as ArrivalsView.Degraded).reason)
+
+        // 90 s: el Ticker central late a 60 s y 90 s; en 90 s todavía es STALE.
+        advanceTimeBy(44_000)
+        runCurrent()
+        assertEquals(DegradedReason.STALE, (detailVm.state.value.view as ArrivalsView.Degraded).reason)
+        assertEquals(listOf(t0, t0 + 30_000, t0 + 60_000, t0 + 90_000), centralTicks)
+
+        // 91 s: expira a Error en visible SIN esperar al siguiente tick central de 120 s.
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(ArrivalsView.Error, detailVm.state.value.view)
+        assertTrue(detailVm.state.value.rows.isEmpty())
+
+        // 120 s: la cadencia central de Ticker NO se canceló y sigue latiendo cada 30 s.
+        advanceTimeBy(29_000)
+        runCurrent()
+        assertEquals(
+            listOf(t0, t0 + 30_000, t0 + 60_000, t0 + 90_000, t0 + 120_000),
+            centralTicks,
+        )
+        assertEquals(ArrivalsView.Error, detailVm.state.value.view)
+
+        stateJob.cancel()
+        tickJob.cancel()
+    }
+
+    @Test
+    fun lifecycleRealInicioYDetalleCompartenFeedYNoReutilizanExpiradoConIntervaloLargo() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            var clockMs = t0
+            val now = { clockMs }
+            val ticker = Ticker(backgroundScope, nowMs = now)
+            val longPollingCfg = ApiConfig.parse(TestData.bundledConfigJson)!!.copy(
+                apiBaseUrl = server.url("/ws/").toString(),
+                polling = PollingConfig(foregroundVisibleSec = 120, fetchSlackSec = 5),
+                freshness = FreshnessConfig(freshMaxSec = 45, staleMaxSec = 90),
+            )
+            val cfgFlow = MutableStateFlow(longPollingCfg)
+            val repo = LiveRepository(
+                client = DbusClient(OkHttpClient(), { cfgFlow.value }, nowMs = now, warn = { _, _ -> }),
+                language = { "es" },
+                pollIntervalMs = { cfgFlow.value.polling.foregroundVisibleSec * 1_000L },
+                onLiveFetch = {},
+                onLineColors = {},
+                scope = ioScope,
+                nowMs = now,
+                pollingConfig = { cfgFlow.value.polling },
+                freshnessConfig = { cfgFlow.value.freshness },
+            )
+
+            server.enqueue(MockResponse().setBody(TestData.fixture("tiemposParada-340-datos-avisos.json")))
+            server.enqueue(MockResponse().setBody(TestData.fixture("tiemposParada-340-datos-avisos.json")))
+
+            val homeVm = HomeViewModel(
+                catalog = MutableStateFlow(catalogReady),
+                favorites = MutableStateFlow(fav340),
+                alerts = MutableStateFlow(alert340),
+                feeds = repo.feeds,
+                ticker = ticker,
+                config = cfgFlow,
+                lineColors = MutableStateFlow(emptyMap()),
+                pollWatched = {},
+                fetchStops = { stops -> repo.fetchStops(stops) },
+                pauseAlert = {},
+                undoPauseAlert = {},
+                toggleFavorite = { _, _, _, _ -> },
+                appScope = backgroundScope,
+            )
+
+            // 1. Inicio consulta la parada 340.
+            repo.pollStop("340", cfgFlow.value.freshness)
+            assertEquals(1, server.requestCount)
+
+            // 2. Detalle abre 10 s después: arranca Live desde el feed compartido y pollWhileVisible no duplica HTTP.
+            clockMs = t0 + 10_000L
+            val detailVm = StopDetailViewModel(
+                stopId = "340",
+                highlightLine = null,
+                catalog = MutableStateFlow(catalogReady),
+                feeds = repo.feeds,
+                ticker = ticker,
+                config = cfgFlow,
+                favorites = MutableStateFlow(fav340),
+                lineColors = MutableStateFlow(emptyMap()),
+                pollStop = { id, freshness -> repo.pollStop(id, freshness) },
+                fetchStop = repo::fetchStop,
+                recordRecentStop = { _, _, _ -> },
+                toggleFavorite = { _, _, _, _ -> },
+                appScope = backgroundScope,
+            )
+            assertTrue(detailVm.state.value.view is ArrivalsView.Live)
+
+            val homeJob = backgroundScope.launch { homeVm.state.collect {} }
+            val detailJob = backgroundScope.launch { detailVm.state.collect {} }
+            val pollJob = ioScope.launch { detailVm.pollWhileVisible() }
+            runCurrent()
+            assertEquals(1, server.requestCount)
+
+            // 3. Pasa a segundo plano (sin suscriptores) y el dato caduca a los 100 s (< 115 s de isFetchDue).
+            pollJob.cancel()
+            detailJob.cancel()
+            homeJob.cancel()
+            runCurrent()
+            clockMs = t0 + 100_000L
+
+            // 4. Vuelve a visible: ambos ven Error inmediatamente (sin flash Live) y pollWhileVisible pide dato nuevo.
+            val detailSeenAfterResume = mutableListOf<ArrivalsView>()
+            val detailResumeJob = backgroundScope.launch { detailVm.state.collect { detailSeenAfterResume += it.view } }
+            val homeResumeJob = backgroundScope.launch { homeVm.state.collect {} }
+            runCurrent()
+            assertFalse(detailSeenAfterResume.any { it is ArrivalsView.Live || it is ArrivalsView.Degraded })
+            assertEquals(ArrivalsView.Error, detailVm.state.value.view)
+            assertEquals(ArrivalsView.Error, homeVm.state.value.favorites.single().view)
+            assertNull(homeVm.state.value.nextAlert!!.nextArrival)
+
+            val resumePollJob = ioScope.launch { detailVm.pollWhileVisible() }
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000L) {
+                    repo.feeds.first { it["340"]?.latest?.fetchedAtMs == t0 + 100_000L }
+                }
+            }
+            resumePollJob.cancel()
+            runCurrent()
+            assertEquals(2, server.requestCount)
+            assertTrue(detailVm.state.value.view is ArrivalsView.Live)
+            assertTrue(homeVm.state.value.favorites.single().view is ArrivalsView.Live)
+
+            detailResumeJob.cancel()
+            homeResumeJob.cancel()
+        } finally {
+            ioScope.cancel()
+        }
     }
 }

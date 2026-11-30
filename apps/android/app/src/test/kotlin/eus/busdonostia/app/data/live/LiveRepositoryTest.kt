@@ -4,6 +4,8 @@ import eus.busdonostia.app.TestData
 import eus.busdonostia.app.data.api.DbusClient
 import eus.busdonostia.app.data.config.ApiConfig
 import eus.busdonostia.app.data.db.LineColorEntity
+import eus.busdonostia.app.domain.FreshnessConfig
+import eus.busdonostia.app.domain.PollingConfig
 import eus.busdonostia.app.domain.StopFeedStatus
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -132,5 +134,45 @@ class LiveRepositoryTest {
         assertEquals(noService, live.feeds.value["1"]?.lastValid)
         // 5. Historial acotado a liveFeedHistorySize (= 3 por defecto).
         assertEquals(3, live.feeds.value["1"]?.history?.size)
+    }
+
+    @Test
+    fun elSondeoNoReutilizaFeedExpiradoAunqueLaVentanaDeIsFetchDueSeaMayor() = runTest {
+        server.enqueue(MockResponse().setBody(TestData.fixture("tiemposParada-1.json")))
+        server.enqueue(MockResponse().setBody(TestData.fixture("tiemposParada-1.json")))
+        server.enqueue(MockResponse().setBody(TestData.fixture("tiemposParada-1.json")))
+        val cfg = ApiConfig.parse(TestData.bundledConfigJson)!!.copy(apiBaseUrl = server.url("/ws/").toString())
+        val live = LiveRepository(
+            client = DbusClient(OkHttpClient(), { cfg }, nowMs = { now }, warn = { _, _ -> }),
+            language = { "es" },
+            pollIntervalMs = { 120_000L },
+            onLiveFetch = { liveFetches += it },
+            onLineColors = { colors += it },
+            scope = backgroundScope,
+            nowMs = { now },
+            pollingConfig = { PollingConfig(foregroundVisibleSec = 120, fetchSlackSec = 5) },
+            freshnessConfig = { FreshnessConfig(freshMaxSec = 45, staleMaxSec = 90) },
+        )
+
+        val first = live.fetchStop("1")
+        assertEquals(1, server.requestCount)
+
+        // Ventana de isFetchDue = 120 - 5 = 115 s; con 80 s (STALE, no EXPIRED) sí se reutiliza.
+        now += 80_000
+        assertEquals(first, live.pollStop("1"))
+        assertEquals(1, server.requestCount)
+
+        // Con 100 s (< 115 s de isFetchDue, pero > 90 s staleMaxSec → EXPIRED), NO puede reutilizarse.
+        now += 20_000
+        val refreshed = live.pollStop("1")
+        assertEquals(2, server.requestCount)
+        assertEquals(now, refreshed.fetchedAtMs)
+
+        // Override explícito de FreshnessConfig en pollStop también impide reutilizar datos expirados.
+        now += 35_000
+        val customFreshness = FreshnessConfig(freshMaxSec = 10, staleMaxSec = 30)
+        val refreshedAgain = live.pollStop("1", freshness = customFreshness)
+        assertEquals(3, server.requestCount)
+        assertEquals(now, refreshedAgain.fetchedAtMs)
     }
 }

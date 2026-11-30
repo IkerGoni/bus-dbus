@@ -3,15 +3,19 @@ package eus.busdonostia.app.ui.stopdetail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eus.busdonostia.app.AppContainer
+import eus.busdonostia.app.data.config.ApiConfig
 import eus.busdonostia.app.data.db.toggle
 import eus.busdonostia.app.data.live.StopFeeds
 import eus.busdonostia.app.data.live.feedView
+import eus.busdonostia.app.data.live.freshnessWakeFlow
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.Catalog
 import eus.busdonostia.app.domain.Favorite
 import eus.busdonostia.app.domain.FavoriteType
 import eus.busdonostia.app.domain.FreshnessConfig
+import eus.busdonostia.app.domain.StopFeed
+import eus.busdonostia.app.domain.Ticker
 import eus.busdonostia.app.domain.arrivalRows
 import eus.busdonostia.app.domain.favoriteId
 import eus.busdonostia.app.domain.normalizeLine
@@ -20,15 +24,17 @@ import eus.busdonostia.app.domain.stopByCode
 import eus.busdonostia.app.domain.stopLineIds
 import eus.busdonostia.app.domain.toPublicLineId
 import eus.busdonostia.app.domain.usableArrivals
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -117,62 +123,117 @@ private data class FeedState(
 )
 
 /** A05. [highlightLine]: línea con la que se llega desde un itinerario o un favorito parada+línea. */
-class StopDetailViewModel(
-    private val container: AppContainer,
+class StopDetailViewModel internal constructor(
     private val stopId: String,
     highlightLine: String?,
+    private val catalog: StateFlow<Result<Catalog>?>,
+    private val feeds: StateFlow<Map<String, StopFeeds>>,
+    private val ticker: Ticker,
+    private val config: StateFlow<ApiConfig>,
+    private val favorites: StateFlow<List<Favorite>>,
+    private val lineColors: StateFlow<Map<String, Int>>,
+    private val pollStop: suspend (String, FreshnessConfig) -> StopFeed,
+    private val fetchStop: suspend (String) -> StopFeed,
+    private val recordRecentStop: suspend (String, Long, Int) -> Unit,
+    private val toggleFavorite: suspend (FavoriteType, String, String?, Long) -> Unit,
+    private val appScope: CoroutineScope,
 ) : ViewModel() {
+    constructor(
+        container: AppContainer,
+        stopId: String,
+        highlightLine: String?,
+    ) : this(
+        stopId = stopId,
+        highlightLine = highlightLine,
+        catalog = container.catalog,
+        feeds = container.live.feeds,
+        ticker = container.ticker,
+        config = container.configRepository.config,
+        favorites = container.favorites,
+        lineColors = container.lineColors,
+        pollStop = { id, freshness -> container.live.pollStop(id, freshness) },
+        fetchStop = container.live::fetchStop,
+        recordRecentStop = { id, atMs, limit -> container.database.recentStops().record(id, atMs, limit) },
+        toggleFavorite = { type, id, lineId, atMs -> container.database.favorites().toggle(type, id, lineId, atMs) },
+        appScope = container.appScope,
+    )
+
     private val refreshing = MutableStateFlow(false)
     private val selectedLine = MutableStateFlow(highlightLine?.let(::normalizeLine))
     private val fetchLock = Mutex()
 
-    private val stopFeed = container.live.feeds
+    private val stopFeed = feeds
         .map { it[stopId] }
         .distinctUntilChanged()
     private val feedState = combine(stopFeed, refreshing, selectedLine, ::FeedState)
+    private val freshnessConfigFlow = config.map { it.freshness }.distinctUntilChanged()
+    private val freshnessWake = freshnessWakeFlow(
+        entries = stopFeed.map(::listOfNotNull),
+        freshnessConfig = freshnessConfigFlow,
+        currentTimeMs = ticker::currentTimeMs,
+    )
     private val timeAndConfig = combine(
-        container.ticker.now,
-        container.configRepository.config,
-    ) { nowMs, cfg -> nowMs to cfg }
+        ticker.now,
+        freshnessWake,
+        config,
+    ) { tickNowMs, wakeNowMs, cfg ->
+        maxOf(tickNowMs, wakeNowMs, ticker.currentTimeMs()) to cfg
+    }
 
-    private val initialState = stopDetailUiState(
+    private fun currentState(): StopDetailUiState = stopDetailUiState(
         stopId = stopId,
-        catalogResult = container.catalog.value,
-        entry = container.live.feeds.value[stopId],
-        nowMs = container.ticker.now.value,
-        freshnessConfig = container.configRepository.config.value.freshness,
-        favorites = container.favorites.value,
-        lineColors = container.lineColors.value,
+        catalogResult = catalog.value,
+        entry = feeds.value[stopId],
+        nowMs = ticker.currentTimeMs(),
+        freshnessConfig = config.value.freshness,
+        favorites = favorites.value,
+        lineColors = lineColors.value,
         selectedLine = selectedLine.value,
         refreshing = refreshing.value,
     )
 
-    val state: StateFlow<StopDetailUiState> = combine(
-        container.catalog,
-        feedState,
-        timeAndConfig,
-        container.favorites,
-        container.lineColors,
-    ) { catalogResult, feed, (nowMs, cfg), favorites, colors ->
-        stopDetailUiState(
-            stopId = stopId,
-            catalogResult = catalogResult,
-            entry = feed.entry,
-            nowMs = nowMs,
-            freshnessConfig = cfg.freshness,
-            favorites = favorites,
-            lineColors = colors,
-            selectedLine = feed.selectedLine,
-            refreshing = feed.refreshing,
-        )
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), initialState)
+    private val _state = MutableStateFlow(currentState())
+    val state: StateFlow<StopDetailUiState> = _state.asStateFlow()
 
     init {
-        container.appScope.launch {
+        viewModelScope.launch {
+            _state.subscriptionCount
+                .map { it > 0 }
+                .distinctUntilChanged()
+                .dropWhile { !it }
+                .collectLatest { active ->
+                    if (active) {
+                        _state.value = currentState()
+                        combine(
+                            catalog,
+                            feedState,
+                            timeAndConfig,
+                            favorites,
+                            lineColors,
+                        ) { catalogResult, feed, (nowMs, cfg), favs, colors ->
+                            stopDetailUiState(
+                                stopId = stopId,
+                                catalogResult = catalogResult,
+                                entry = feed.entry,
+                                nowMs = nowMs,
+                                freshnessConfig = cfg.freshness,
+                                favorites = favs,
+                                lineColors = colors,
+                                selectedLine = feed.selectedLine,
+                                refreshing = feed.refreshing,
+                            )
+                        }.distinctUntilChanged().collect { _state.value = it }
+                    } else {
+                        // Sin suscriptores: no retener llegadas potencialmente expiradas en el StateFlow.
+                        _state.value = StopDetailUiState(stopId)
+                    }
+                }
+        }
+        appScope.launch {
             // No registrar como reciente una parada que no existe (A5-12).
-            val catalog = container.catalog.first { it != null }?.getOrNull()
-            if (catalog == null || catalog.stopByCode(stopId) != null) {
-                container.database.recentStops().record(stopId, System.currentTimeMillis(), container.configRepository.config.value.uiLimits.recentStopsLimit)
+            val loadedCatalog = catalog.first { it != null }?.getOrNull()
+            if (loadedCatalog == null || loadedCatalog.stopByCode(stopId) != null) {
+                recordRecentStop(stopId, ticker.currentTimeMs(), config.value.uiLimits.recentStopsLimit)
             }
         }
     }
@@ -181,10 +242,10 @@ class StopDetailViewModel(
     suspend fun pollWhileVisible() {
         while (true) {
             // Parada inexistente en el catálogo (A5-12): no consultar la API ni fingir un error de conexión.
-            val catalogResult = container.catalog.value
+            val catalogResult = catalog.value
             if (catalogResult?.isSuccess == true && catalogResult.getOrNull()?.stopByCode(stopId) == null) return
             fetch(reuseRecent = true)
-            delay(container.configRepository.pollingConfig.value.foregroundVisibleSec * 1_000L)
+            delay(config.value.polling.foregroundVisibleSec * 1_000L)
         }
     }
 
@@ -196,11 +257,11 @@ class StopDetailViewModel(
     /** [reuseRecent]: sondeo periódico, que reutiliza lo que Inicio o el motor acaban de consultar; `Reintentar` siempre pide. */
     private suspend fun fetch(reuseRecent: Boolean = false) = fetchLock.withLock {
         // Parada inexistente (A5-12): nunca consultar la API por un stopId inventado en un deep link.
-        val catalogResult = container.catalog.value
+        val catalogResult = catalog.value
         if (catalogResult?.isSuccess == true && catalogResult.getOrNull()?.stopByCode(stopId) == null) return@withLock
         refreshing.value = true
         try {
-            if (reuseRecent) container.live.pollStop(stopId) else container.live.fetchStop(stopId)
+            if (reuseRecent) pollStop(stopId, config.value.freshness) else fetchStop(stopId)
         } finally {
             refreshing.value = false
         }
@@ -220,8 +281,8 @@ class StopDetailViewModel(
     fun toggleLineStar(lineId: String) = toggle(FavoriteType.STOP_LINE, lineId)
 
     private fun toggle(type: FavoriteType, lineId: String?) {
-        container.appScope.launch {
-            container.database.favorites().toggle(type, stopId, lineId, System.currentTimeMillis())
+        appScope.launch {
+            toggleFavorite(type, stopId, lineId, ticker.currentTimeMs())
         }
     }
 }
