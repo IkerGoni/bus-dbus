@@ -1,0 +1,682 @@
+package eus.busdonostia.app.engine
+
+import android.app.ForegroundServiceStartNotAllowedException
+import android.app.NotificationManager
+import android.app.Service
+import android.content.ComponentName
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import androidx.room.Room
+import androidx.room.withTransaction
+import androidx.test.core.app.ApplicationProvider
+import eus.busdonostia.app.data.db.AppDatabase
+import eus.busdonostia.app.data.db.toDomain
+import eus.busdonostia.app.data.db.toEntity
+import eus.busdonostia.app.data.live.StopFeeds
+import eus.busdonostia.app.domain.AlertMode
+import eus.busdonostia.app.domain.AlertRule
+import eus.busdonostia.app.domain.AlertsConfig
+import eus.busdonostia.app.domain.Arrival
+import eus.busdonostia.app.domain.ArrivalSource
+import eus.busdonostia.app.domain.EngineAction
+import eus.busdonostia.app.domain.Firing
+import eus.busdonostia.app.domain.FreshnessConfig
+import eus.busdonostia.app.domain.PollingConfig
+import eus.busdonostia.app.domain.StopFeed
+import eus.busdonostia.app.domain.StopFeedStatus
+import eus.busdonostia.app.domain.resumeAfterStop
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AlertEngineResilienceTest {
+    private lateinit var context: Context
+    private lateinit var db: AppDatabase
+    private var now = 1_763_881_200_000L
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        AlertMonitorService.unnotifiedAlerts.clear()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun tearDown() {
+        AlertMonitorService.unnotifiedAlerts.clear()
+        db.close()
+    }
+
+    private fun rule(
+        id: String = "r1",
+        stopId: String = "340",
+        lineId: String = "5",
+        destination: String? = null,
+        minutesAhead: Int = 5,
+        active: Boolean = true,
+        createdAtMs: Long = now - 60_000L,
+        mode: AlertMode = AlertMode.NOTIFICATION,
+    ) = AlertRule(
+        id = id,
+        stopId = stopId,
+        stopName = "Pío Baroja 10",
+        lineId = lineId,
+        destination = destination,
+        minutesAhead = minutesAhead,
+        active = active,
+        createdAtMs = createdAtMs,
+        mode = mode,
+    )
+
+    private fun liveFeed(fetchedAtMs: Long, vararg arrivals: Arrival): StopFeeds {
+        val feed = StopFeed(StopFeedStatus.OK, arrivals.toList(), null, fetchedAtMs)
+        return StopFeeds(latest = feed, lastValid = feed, history = listOf(feed))
+    }
+
+    private fun arrival(
+        lineId: String = "5",
+        minutes: Int = 4,
+        destination: String = "Amara",
+        fetchedAtMs: Long = now,
+    ) = Arrival(
+        lineId = lineId,
+        internalLineId = lineId,
+        destination = destination,
+        minutesAtFetch = minutes,
+        clockTime = null,
+        source = ArrivalSource.LIVE,
+        fetchedAtMs = fetchedAtMs,
+        colorArgb = null,
+    )
+
+    private suspend fun deleteIfUnchanged(expected: AlertRule): Boolean =
+        db.withTransaction {
+            val dao = db.alerts()
+            if (dao.findById(expected.id)?.toDomain() == expected) {
+                dao.delete(expected.id)
+                true
+            } else {
+                false
+            }
+        }
+
+    // --- Carreras durante fetch y commit atómico ---
+
+    @Test
+    fun `regla editada durante fetch no se dispara ni borra la nueva regla y se reevalua limpia`() = runTest {
+        val original = rule(id = "a", minutesAhead = 5, createdAtMs = now - 10_000L)
+        val edited = original.copy(minutesAhead = 2, createdAtMs = now)
+        db.alerts().insert(original.toEntity())
+
+        val feeds = mutableMapOf<String, StopFeeds>()
+        val notified = mutableListOf<Firing>()
+        val registry = UnnotifiedAlertRegistry()
+        var fetchCalls = 0
+
+        val runner = AlertTickRunner(
+            readRules = { db.alerts().getAll().map { it.toDomain() } },
+            deleteIfUnchanged = ::deleteIfUnchanged,
+            readFeeds = { feeds.toMap() },
+            fetchStops = { stops ->
+                fetchCalls++
+                // El usuario edita la regla mientras la consulta HTTP está en vuelo.
+                db.alerts().update(edited.toEntity())
+                stops.forEach { stopId -> feeds[stopId] = liveFeed(now, arrival(lineId = "5", minutes = 4, fetchedAtMs = now)) }
+            },
+            alertsConfig = { AlertsConfig() },
+            pollingConfig = { PollingConfig() },
+            freshnessConfig = { FreshnessConfig() },
+            nowMs = { now },
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+            onNotifyArrival = { f, _, _ -> notified += f },
+            onNotifyWatchExpired = { _, _ -> },
+            onUpdateMonitoring = { _, _ -> },
+            unnotified = registry,
+        )
+
+        val tick1 = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
+        assertTrue("La regla editada durante fetch no debe dispararse", notified.isEmpty())
+        assertEquals(edited, db.alerts().findById("a")?.toDomain())
+        assertEquals(EngineAction.CONTINUE, tick1.action)
+        assertTrue("Debe pedir reevaluación inmediata con el nuevo estado", tick1.immediateNextTick)
+        assertEquals(1, fetchCalls)
+
+        // Vuelta inmediata: reutiliza el feed recién traído sin repetir HTTP y evalúa minutesAhead = 2 (4 > 2 -> sigue vigilando).
+        val tick2 = runner.executeTick(baseMs = 30_000L, troubleSinceMs = tick1.troubleSinceMs)
+        assertTrue(notified.isEmpty())
+        assertEquals(edited, db.alerts().findById("a")?.toDomain())
+        assertEquals(EngineAction.CONTINUE, tick2.action)
+        assertFalse(tick2.immediateNextTick)
+        assertEquals("No debe martillear la red en la vuelta inmediata", 1, fetchCalls)
+    }
+
+    @Test
+    fun `regla pausada durante fetch no se dispara ni se borra y para limpio`() = runTest {
+        val activeRule = rule(id = "a", minutesAhead = 5, active = true)
+        val pausedRule = activeRule.copy(active = false)
+        db.alerts().insert(activeRule.toEntity())
+
+        val feeds = mutableMapOf<String, StopFeeds>()
+        val notified = mutableListOf<Firing>()
+        val runner = AlertTickRunner(
+            readRules = { db.alerts().getAll().map { it.toDomain() } },
+            deleteIfUnchanged = ::deleteIfUnchanged,
+            readFeeds = { feeds.toMap() },
+            fetchStops = { stops ->
+                db.alerts().update(pausedRule.toEntity())
+                stops.forEach { stopId -> feeds[stopId] = liveFeed(now, arrival(lineId = "5", minutes = 3, fetchedAtMs = now)) }
+            },
+            alertsConfig = { AlertsConfig() },
+            pollingConfig = { PollingConfig() },
+            freshnessConfig = { FreshnessConfig() },
+            nowMs = { now },
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+            onNotifyArrival = { f, _, _ -> notified += f },
+            onNotifyWatchExpired = { _, _ -> },
+            onUpdateMonitoring = { _, _ -> },
+            unnotified = UnnotifiedAlertRegistry(),
+        )
+
+        val tick = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
+        assertTrue(notified.isEmpty())
+        assertEquals(pausedRule, db.alerts().findById("a")?.toDomain())
+        assertEquals(EngineAction.STOP_IDLE, tick.action)
+    }
+
+    @Test
+    fun `regla borrada durante fetch no notifica y para limpio`() = runTest {
+        val original = rule(id = "a", minutesAhead = 5)
+        db.alerts().insert(original.toEntity())
+
+        val feeds = mutableMapOf<String, StopFeeds>()
+        val notified = mutableListOf<Firing>()
+        val runner = AlertTickRunner(
+            readRules = { db.alerts().getAll().map { it.toDomain() } },
+            deleteIfUnchanged = ::deleteIfUnchanged,
+            readFeeds = { feeds.toMap() },
+            fetchStops = { stops ->
+                db.alerts().delete("a")
+                stops.forEach { stopId -> feeds[stopId] = liveFeed(now, arrival(lineId = "5", minutes = 3, fetchedAtMs = now)) }
+            },
+            alertsConfig = { AlertsConfig() },
+            pollingConfig = { PollingConfig() },
+            freshnessConfig = { FreshnessConfig() },
+            nowMs = { now },
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+            onNotifyArrival = { f, _, _ -> notified += f },
+            onNotifyWatchExpired = { _, _ -> },
+            onUpdateMonitoring = { _, _ -> },
+            unnotified = UnnotifiedAlertRegistry(),
+        )
+
+        val tick = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
+        assertTrue(notified.isEmpty())
+        assertNull(db.alerts().findById("a"))
+        assertEquals(EngineAction.STOP_IDLE, tick.action)
+    }
+
+    @Test
+    fun `regla reemplazada por dedup de parada y linea durante fetch no borra la nueva`() = runTest {
+        val oldRule = rule(id = "old", stopId = "340", lineId = "5", minutesAhead = 5, createdAtMs = now - 5_000L)
+        val newRule = rule(id = "new", stopId = "340", lineId = "5", minutesAhead = 2, createdAtMs = now)
+        db.alerts().insert(oldRule.toEntity())
+
+        val feeds = mutableMapOf<String, StopFeeds>()
+        val notified = mutableListOf<Firing>()
+        val runner = AlertTickRunner(
+            readRules = { db.alerts().getAll().map { it.toDomain() } },
+            deleteIfUnchanged = ::deleteIfUnchanged,
+            readFeeds = { feeds.toMap() },
+            fetchStops = { stops ->
+                db.withTransaction {
+                    db.alerts().delete(oldRule.id)
+                    db.alerts().insert(newRule.toEntity())
+                }
+                stops.forEach { stopId -> feeds[stopId] = liveFeed(now, arrival(lineId = "5", minutes = 4, fetchedAtMs = now)) }
+            },
+            alertsConfig = { AlertsConfig() },
+            pollingConfig = { PollingConfig() },
+            freshnessConfig = { FreshnessConfig() },
+            nowMs = { now },
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+            onNotifyArrival = { f, _, _ -> notified += f },
+            onNotifyWatchExpired = { _, _ -> },
+            onUpdateMonitoring = { _, _ -> },
+            unnotified = UnnotifiedAlertRegistry(),
+        )
+
+        val tick1 = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
+        assertTrue(notified.isEmpty())
+        assertNull(db.alerts().findById("old"))
+        assertEquals(newRule, db.alerts().findById("new")?.toDomain())
+        assertEquals(EngineAction.CONTINUE, tick1.action)
+        assertTrue(tick1.immediateNextTick)
+    }
+
+    @Test
+    fun `regla editada justo antes del delete atomico no se borra ni notifica`() = runTest {
+        val original = rule(id = "a", minutesAhead = 5, createdAtMs = now - 5_000L)
+        val edited = original.copy(minutesAhead = 2, createdAtMs = now)
+        db.alerts().insert(original.toEntity())
+
+        val feeds = mutableMapOf("340" to liveFeed(now, arrival(lineId = "5", minutes = 4, fetchedAtMs = now)))
+        val notified = mutableListOf<Firing>()
+        val runner = AlertTickRunner(
+            readRules = { db.alerts().getAll().map { it.toDomain() } },
+            deleteIfUnchanged = { expected ->
+                // Simula edición concurrente justo antes de entrar en la transacción de borrado.
+                db.alerts().update(edited.toEntity())
+                deleteIfUnchanged(expected)
+            },
+            readFeeds = { feeds.toMap() },
+            fetchStops = { },
+            alertsConfig = { AlertsConfig() },
+            pollingConfig = { PollingConfig() },
+            freshnessConfig = { FreshnessConfig() },
+            nowMs = { now },
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+            onNotifyArrival = { f, _, _ -> notified += f },
+            onNotifyWatchExpired = { _, _ -> },
+            onUpdateMonitoring = { _, _ -> },
+            unnotified = UnnotifiedAlertRegistry(),
+        )
+
+        val tick = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
+        assertTrue("No debe notificar si la regla ya cambió antes del borrado", notified.isEmpty())
+        assertEquals(edited, db.alerts().findById("a")?.toDomain())
+        assertEquals(EngineAction.STOP_IDLE, tick.action)
+        // Al parar, resumeAfterStop relee la BD y detecta la nueva regla editada.
+        assertTrue(
+            resumeAfterStop(
+                action = tick.action,
+                rules = db.alerts().getAll().map { it.toDomain() },
+                nowMs = now,
+                canNotify = { true },
+            ),
+        )
+    }
+
+    @Test
+    fun `disparo unico y dedup consume una sola vez y no notifica dos veces`() = runTest {
+        val original = rule(id = "a", minutesAhead = 5)
+        db.alerts().insert(original.toEntity())
+
+        val feeds = mutableMapOf("340" to liveFeed(now, arrival(lineId = "5", minutes = 3, fetchedAtMs = now)))
+        val notified = mutableListOf<Firing>()
+        val runner = AlertTickRunner(
+            readRules = { db.alerts().getAll().map { it.toDomain() } },
+            deleteIfUnchanged = ::deleteIfUnchanged,
+            readFeeds = { feeds.toMap() },
+            fetchStops = { },
+            alertsConfig = { AlertsConfig() },
+            pollingConfig = { PollingConfig() },
+            freshnessConfig = { FreshnessConfig() },
+            nowMs = { now },
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+            onNotifyArrival = { f, _, _ -> notified += f },
+            onNotifyWatchExpired = { _, _ -> },
+            onUpdateMonitoring = { _, _ -> },
+            unnotified = UnnotifiedAlertRegistry(),
+        )
+
+        val tick1 = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
+        assertEquals(1, notified.size)
+        assertEquals("a", notified.single().rule.id)
+        assertNull(db.alerts().findById("a"))
+        assertEquals(EngineAction.STOP_IDLE, tick1.action)
+
+        val tick2 = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
+        assertEquals(1, notified.size)
+        assertEquals(EngineAction.STOP_IDLE, tick2.action)
+    }
+
+    @Test
+    fun `watchExpired rearmada durante fetch no se borra ni notifica expiracion`() = runTest {
+        val alertsCfg = AlertsConfig(maxWatchHours = 3)
+        val oldRule = rule(id = "a", createdAtMs = now - 3 * 3_600_000L)
+        val rearmed = oldRule.copy(createdAtMs = now)
+        db.alerts().insert(oldRule.toEntity())
+
+        val feeds = mutableMapOf<String, StopFeeds>()
+        val expiredNotified = mutableListOf<AlertRule>()
+        val runner = AlertTickRunner(
+            readRules = { db.alerts().getAll().map { it.toDomain() } },
+            deleteIfUnchanged = ::deleteIfUnchanged,
+            readFeeds = { feeds.toMap() },
+            fetchStops = { stops ->
+                db.alerts().update(rearmed.toEntity())
+                stops.forEach { stopId -> feeds[stopId] = liveFeed(now, arrival(lineId = "28", minutes = 10, fetchedAtMs = now)) }
+            },
+            alertsConfig = { alertsCfg },
+            pollingConfig = { PollingConfig() },
+            freshnessConfig = { FreshnessConfig() },
+            nowMs = { now },
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+            onNotifyArrival = { _, _, _ -> },
+            onNotifyWatchExpired = { r, _ -> expiredNotified += r },
+            onUpdateMonitoring = { _, _ -> },
+            unnotified = UnnotifiedAlertRegistry(),
+        )
+
+        val tick = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
+        assertTrue(expiredNotified.isEmpty())
+        assertEquals(rearmed, db.alerts().findById("a")?.toDomain())
+        assertEquals(EngineAction.CONTINUE, tick.action)
+        assertTrue(tick.immediateNextTick)
+    }
+
+    // --- Regresión P1: caducidad real de frescura + recuperación sin martilleo ---
+
+    @Test
+    fun `feed caducado con sondeo 120s fuerza consulta, no borra aviso agotado y no martillea al recuperar`() = runTest {
+        val pollingCfg = PollingConfig(baseBackgroundSec = 120, fetchSlackSec = 5)
+        val freshnessCfg = FreshnessConfig(freshMaxSec = 45, staleMaxSec = 90)
+        val alertsCfg = AlertsConfig(maxWatchHours = 3)
+        val oldRule = rule(id = "a", createdAtMs = now - 3 * 3_600_000L)
+        db.alerts().insert(oldRule.toEntity())
+
+        // Feed previo con 100 s de edad (> staleMaxSec=90, pero < 120s-5s=115s).
+        val expiredFeed = StopFeed(StopFeedStatus.OK, listOf(arrival(lineId = "5", minutes = 20, fetchedAtMs = now - 100_000L)), null, now - 100_000L)
+        val feeds = mutableMapOf("340" to StopFeeds(latest = expiredFeed, lastValid = expiredFeed, history = listOf(expiredFeed)))
+        val expiredNotified = mutableListOf<AlertRule>()
+        var fetchCalls = 0
+
+        val runner = AlertTickRunner(
+            readRules = { db.alerts().getAll().map { it.toDomain() } },
+            deleteIfUnchanged = ::deleteIfUnchanged,
+            readFeeds = { feeds.toMap() },
+            fetchStops = { stops ->
+                fetchCalls++
+                stops.forEach { stopId -> feeds[stopId] = liveFeed(now, arrival(lineId = "5", minutes = 20, fetchedAtMs = now)) }
+            },
+            alertsConfig = { alertsCfg },
+            pollingConfig = { pollingCfg },
+            freshnessConfig = { freshnessCfg },
+            nowMs = { now },
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+            onNotifyArrival = { _, _, _ -> },
+            onNotifyWatchExpired = { r, _ -> expiredNotified += r },
+            onUpdateMonitoring = { _, _ -> },
+            unnotified = UnnotifiedAlertRegistry(),
+        )
+
+        val tick1 = runner.executeTick(baseMs = 120_000L, troubleSinceMs = null)
+        assertEquals("Debe consultar porque el feed superó staleMaxSec", 1, fetchCalls)
+        assertTrue(expiredNotified.isEmpty())
+        assertNotNull("El aviso sigue vivo al recuperarse un bus de la línea", db.alerts().findById("a"))
+        assertEquals(EngineAction.CONTINUE, tick1.action)
+
+        // 10 s después de recuperarse, el feed es FRESH y < 115 s: no debe martillear la red.
+        now += 10_000L
+        val tick2 = runner.executeTick(baseMs = 120_000L, troubleSinceMs = tick1.troubleSinceMs)
+        assertEquals("Tras recuperar un feed fresco no debe repetir fetch", 1, fetchCalls)
+        assertEquals(EngineAction.CONTINUE, tick2.action)
+    }
+
+    @Test
+    fun `apiError reciente respeta margen anti-martilleo, no borra aviso agotado y permite recuperacion`() = runTest {
+        val pollingCfg = PollingConfig(baseBackgroundSec = 30, fetchSlackSec = 5)
+        val alertsCfg = AlertsConfig(maxWatchHours = 3)
+        val oldRule = rule(id = "a", createdAtMs = now - 3 * 3_600_000L)
+        db.alerts().insert(oldRule.toEntity())
+
+        val recentError = StopFeed(StopFeedStatus.API_ERROR, emptyList(), null, now - 2_000L)
+        val feeds = mutableMapOf("340" to StopFeeds(latest = recentError, lastValid = null, history = listOf(recentError)))
+        val expiredNotified = mutableListOf<AlertRule>()
+        var fetchCalls = 0
+
+        val runner = AlertTickRunner(
+            readRules = { db.alerts().getAll().map { it.toDomain() } },
+            deleteIfUnchanged = ::deleteIfUnchanged,
+            readFeeds = { feeds.toMap() },
+            fetchStops = { stops ->
+                fetchCalls++
+                stops.forEach { stopId -> feeds[stopId] = liveFeed(now, arrival(lineId = "5", minutes = 18, fetchedAtMs = now)) }
+            },
+            alertsConfig = { alertsCfg },
+            pollingConfig = { pollingCfg },
+            freshnessConfig = { FreshnessConfig() },
+            nowMs = { now },
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+            onNotifyArrival = { _, _, _ -> },
+            onNotifyWatchExpired = { r, _ -> expiredNotified += r },
+            onUpdateMonitoring = { _, _ -> },
+            unnotified = UnnotifiedAlertRegistry(),
+        )
+
+        // A los 2 s (< fetchSlackSec=5 s) no martillea, pero tampoco borra el aviso por ArrivalsView.Error.
+        val tick1 = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
+        assertEquals(0, fetchCalls)
+        assertTrue(expiredNotified.isEmpty())
+        assertNotNull("No debe eliminar un aviso agotado sobre una vista Error sin intento", db.alerts().findById("a"))
+        assertEquals(EngineAction.CONTINUE, tick1.action)
+
+        // A los +5 s (edad del error = 7 s >= 5 s) sí reintenta y recupera antes de los 25 s del intervalo normal.
+        now += 5_000L
+        val tick2 = runner.executeTick(baseMs = 30_000L, troubleSinceMs = tick1.troubleSinceMs)
+        assertEquals(1, fetchCalls)
+        assertNotNull(db.alerts().findById("a"))
+        assertNull("Recuperación limpia reinicia troubleSinceMs", tick2.troubleSinceMs)
+    }
+
+    // --- Canal no disponible: sin reactivación en bucle ---
+
+    @Test
+    fun `aviso agotado sin canal disponible no se reactiva en bucle y se libera al rehabilitar o editar`() = runTest {
+        val alertsCfg = AlertsConfig(maxWatchHours = 3)
+        val alarmRule = rule(id = "alarm-1", createdAtMs = now - 3 * 3_600_000L, mode = AlertMode.ALARM)
+        db.alerts().insert(alarmRule.toEntity())
+
+        var arrivalsChannelEnabled = false
+        var serviceStarts = 0
+        val registry = UnnotifiedAlertRegistry()
+        val feeds = mutableMapOf("340" to liveFeed(now, arrival(lineId = "28", minutes = 12, fetchedAtMs = now)))
+        val expiredNotified = mutableListOf<AlertRule>()
+
+        val runner = AlertTickRunner(
+            readRules = { db.alerts().getAll().map { it.toDomain() } },
+            deleteIfUnchanged = ::deleteIfUnchanged,
+            readFeeds = { feeds.toMap() },
+            fetchStops = { },
+            alertsConfig = { alertsCfg },
+            pollingConfig = { PollingConfig() },
+            freshnessConfig = { FreshnessConfig() },
+            nowMs = { now },
+            canNotifyAlert = { it == AlertMode.ALARM || arrivalsChannelEnabled },
+            canNotifyWatchExpired = { arrivalsChannelEnabled },
+            onNotifyArrival = { _, _, _ -> },
+            onNotifyWatchExpired = { r, _ -> expiredNotified += r },
+            onUpdateMonitoring = { _, _ -> },
+            unnotified = registry,
+        )
+
+        // Tick 1: watchExpired con CHANNEL_ARRIVALS bloqueado -> no borra, no notifica, registra supresión y para.
+        val tick1 = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
+        assertTrue(expiredNotified.isEmpty())
+        assertNotNull(db.alerts().findById("alarm-1"))
+        assertEquals(EngineAction.STOP_IDLE, tick1.action)
+
+        val currentRules = db.alerts().getAll().map { it.toDomain() }
+        val suppressed = registry.prune(
+            currentRules = currentRules,
+            canNotifyAlert = { it == AlertMode.ALARM || arrivalsChannelEnabled },
+            canNotifyWatchExpired = { arrivalsChannelEnabled },
+        )
+        assertFalse(
+            "resumeAfterStop no debe reanudar el aviso agotado sin canal",
+            resumeAfterStop(
+                action = tick1.action,
+                rules = currentRules,
+                nowMs = now,
+                canNotify = { it.mode == AlertMode.ALARM || arrivalsChannelEnabled },
+                skipRuleIds = suppressed.keys,
+                alertsConfig = alertsCfg,
+            ),
+        )
+
+        // Sucesivos onAppOpened / emisiones de Room no deben reactivar el servicio en bucle.
+        repeat(3) {
+            ensureMonitoring(
+                rules = currentRules,
+                nowMs = now,
+                alertsConfig = alertsCfg,
+                isRunning = { false },
+                canNotifyAlert = { it == AlertMode.ALARM || arrivalsChannelEnabled },
+                canNotifyWatchExpired = { arrivalsChannelEnabled },
+                unnotified = registry,
+                startService = {
+                    serviceStarts++
+                    true
+                },
+            )
+        }
+        assertEquals("No debe reactivar en bucle el servicio con el canal bloqueado", 0, serviceStarts)
+
+        // Si el usuario rehabilita CHANNEL_ARRIVALS, ensureMonitoring vuelve a arrancar y el tick notifica y borra.
+        arrivalsChannelEnabled = true
+        ensureMonitoring(
+            rules = currentRules,
+            nowMs = now,
+            alertsConfig = alertsCfg,
+            isRunning = { false },
+            canNotifyAlert = { it == AlertMode.ALARM || arrivalsChannelEnabled },
+            canNotifyWatchExpired = { arrivalsChannelEnabled },
+            unnotified = registry,
+            startService = {
+                serviceStarts++
+                true
+            },
+        )
+        assertEquals(1, serviceStarts)
+
+        val tick2 = runner.executeTick(baseMs = 30_000L, troubleSinceMs = null)
+        assertEquals(listOf("alarm-1"), expiredNotified.map { it.id })
+        assertNull(db.alerts().findById("alarm-1"))
+        assertEquals(EngineAction.STOP_IDLE, tick2.action)
+    }
+
+    @Test
+    fun `ensureMonitoring no arranca servicio si ningun aviso tiene canal disponible`() {
+        val notifRule = rule(id = "n1", mode = AlertMode.NOTIFICATION)
+        val alarmRule = rule(id = "a1", mode = AlertMode.ALARM)
+        val registry = UnnotifiedAlertRegistry()
+        var starts = 0
+
+        ensureMonitoring(
+            rules = listOf(notifRule, alarmRule),
+            nowMs = now,
+            isRunning = { false },
+            canNotifyAlert = { false },
+            canNotifyWatchExpired = { false },
+            unnotified = registry,
+            startService = {
+                starts++
+                true
+            },
+        )
+        assertEquals(0, starts)
+
+        ensureMonitoring(
+            rules = listOf(notifRule),
+            nowMs = now,
+            isRunning = { false },
+            canNotifyAlert = { it == AlertMode.ALARM },
+            canNotifyWatchExpired = { false },
+            unnotified = registry,
+            startService = {
+                starts++
+                true
+            },
+        )
+        assertEquals(0, starts)
+
+        ensureMonitoring(
+            rules = listOf(alarmRule),
+            nowMs = now,
+            isRunning = { false },
+            canNotifyAlert = { it == AlertMode.ALARM },
+            canNotifyWatchExpired = { false },
+            unnotified = registry,
+            startService = {
+                starts++
+                true
+            },
+        )
+        assertEquals(1, starts)
+    }
+
+    // --- Resiliencia FGS dataSync (cuota / restricciones Android 12–16) ---
+
+    @Test
+    fun `AlertMonitorService start no tumba la app ante cuota dataSync o SecurityException`() {
+        val quotaContext = object : ContextWrapper(context) {
+            override fun startForegroundService(service: Intent?): ComponentName? {
+                throw ForegroundServiceStartNotAllowedException("dataSync quota exhausted")
+            }
+        }
+        assertFalse(AlertMonitorService.start(quotaContext))
+
+        val securityContext = object : ContextWrapper(context) {
+            override fun startForegroundService(service: Intent?): ComponentName? {
+                throw SecurityException("FGS dataSync denied")
+            }
+        }
+        assertFalse(AlertMonitorService.start(securityContext))
+    }
+
+    @Test
+    fun `onStartCommand no tumba la app si startForeground falla por cuota dataSync y para limpio`() {
+        val controller = Robolectric.buildService(AlertMonitorService::class.java).create()
+        val service = controller.get()
+        service.foregroundStarter = {
+            throw ForegroundServiceStartNotAllowedException("dataSync 6h limit reached")
+        }
+
+        val mode = service.onStartCommand(Intent(context, AlertMonitorService::class.java), 0, 1)
+        assertEquals(Service.START_NOT_STICKY, mode)
+        assertFalse("running debe quedar false si falla startForeground", AlertMonitorService.running)
+        assertTrue("El servicio debe detenerse limpio al fallar startForeground", shadowOf(service).isStoppedBySelf)
+        controller.destroy()
+    }
+
+    @Test
+    fun `onTimeout detiene el servicio limpio y publica aviso de limite`() {
+        createNotificationChannels(context)
+        val controller = Robolectric.buildService(AlertMonitorService::class.java).create()
+        val service = controller.get()
+
+        service.onTimeout(1, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+
+        assertFalse(AlertMonitorService.running)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        assertNotNull("Debe notificar el límite de tiempo de Android", shadowOf(nm).getNotification(2))
+        controller.destroy()
+    }
+}

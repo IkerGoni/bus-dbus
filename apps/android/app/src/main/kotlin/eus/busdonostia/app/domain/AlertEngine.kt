@@ -98,6 +98,106 @@ fun isFetchDue(
 ): Boolean = lastFetchedAtMs == null || nowMs - lastFetchedAtMs >= intervalMs - config.fetchSlackSec * 1_000L
 
 /**
+ * Decide si toca consultar una parada teniendo en cuenta el estado y frescura de [latest]:
+ * - Un [StopFeedStatus.API_ERROR] reciente no se reutiliza como dato fresco durante todo el
+ *   intervalo (permite recuperación), manteniendo el margen mínimo `config.fetchSlackSec` para
+ *   evitar martilleo ante ráfagas de despertares si el upstream sigue fallando.
+ * - Un feed ya caducado (`FreshnessLevel.EXPIRED` según [freshnessConfig]) tampoco se reutiliza
+ *   aunque `intervalMs - fetchSlackSec` supere `staleMaxSec` (p. ej. sondeo de 120 s con
+ *   `staleMaxSec = 90` y feed de 100 s).
+ */
+fun isFeedFetchDue(
+    latest: StopFeed?,
+    nowMs: Long,
+    intervalMs: Long,
+    config: PollingConfig = PollingConfig(),
+    freshnessConfig: FreshnessConfig = FreshnessConfig(),
+): Boolean = when {
+    latest == null -> true
+    latest.status == StopFeedStatus.API_ERROR -> {
+        val minRetryGapMs = (config.fetchSlackSec * 1_000L).coerceAtLeast(0L)
+        nowMs < latest.fetchedAtMs || nowMs - latest.fetchedAtMs >= minRetryGapMs
+    }
+    computeFreshness(latest.fetchedAtMs, nowMs, freshnessConfig) == FreshnessLevel.EXPIRED -> true
+    else -> isFetchDue(latest.fetchedAtMs, nowMs, intervalMs, config)
+}
+
+/**
+ * Reconciliación de reglas entre la lectura previa al fetch ([beforeFetch]) y la lectura
+ * posterior ([afterFetch]). Solo [unchanged] (mismo snapshot completo) puede disparar o agotar
+ * vigilancia en esta vuelta; [changedOrAdded] se reevalúa en la siguiente vuelta con estado limpio.
+ */
+data class ReconciledRules(
+    val unchanged: List<AlertRule>,
+    val changedOrAdded: List<AlertRule>,
+)
+
+fun reconcileRulesAfterFetch(
+    beforeFetch: List<AlertRule>,
+    afterFetch: List<AlertRule>,
+): ReconciledRules {
+    val beforeById = beforeFetch.associateBy { it.id }
+    val unchanged = mutableListOf<AlertRule>()
+    val changedOrAdded = mutableListOf<AlertRule>()
+    for (rule in afterFetch) {
+        if (beforeById[rule.id] == rule) {
+            unchanged += rule
+        } else {
+            changedOrAdded += rule
+        }
+    }
+    return ReconciledRules(unchanged = unchanged, changedOrAdded = changedOrAdded)
+}
+
+/** Motivo por el que un aviso agotado se retuvo en BD al no estar disponible su canal. */
+enum class UnnotifiedReason { FIRING, WATCH_EXPIRED }
+
+/** Snapshot exacto de un aviso agotado que no pudo notificarse ni borrarse por canal bloqueado. */
+data class UnnotifiedAlert(
+    val rule: AlertRule,
+    val reason: UnnotifiedReason,
+)
+
+/**
+ * Depura el registro de avisos agotados sin canal disponible:
+ * - Sale si el aviso ya no existe o cambió su snapshot en BD (editado, pausado o rearmado).
+ * - Sale si el canal necesario vuelve a estar disponible.
+ */
+fun pruneUnnotifiedAlerts(
+    recorded: Map<String, UnnotifiedAlert>,
+    currentRules: List<AlertRule>,
+    canNotifyAlert: (AlertMode) -> Boolean,
+    canNotifyWatchExpired: () -> Boolean,
+): Map<String, UnnotifiedAlert> {
+    if (recorded.isEmpty()) return emptyMap()
+    val byId = currentRules.associateBy { it.id }
+    return recorded.filter { (id, entry) ->
+        val current = byId[id]
+        if (current != entry.rule) return@filter false
+        when (entry.reason) {
+            UnnotifiedReason.FIRING -> !canNotifyAlert(current.mode)
+            UnnotifiedReason.WATCH_EXPIRED -> !canNotifyWatchExpired()
+        }
+    }
+}
+
+/**
+ * Avisos elegibles para vigilar ahora: activos sin caducar ([isWatching]), con su canal
+ * disponible ([canNotifyAlert]) y no retenidos en [suppressed] tras agotarse sin canal.
+ */
+fun monitorableRules(
+    rules: List<AlertRule>,
+    nowMs: Long,
+    canNotifyAlert: (AlertMode) -> Boolean,
+    suppressed: Map<String, UnnotifiedAlert> = emptyMap(),
+    alertsConfig: AlertsConfig = AlertsConfig(),
+): List<AlertRule> = rules.filter { rule ->
+    isWatching(rule, nowMs, alertsConfig) &&
+        canNotifyAlert(rule.mode) &&
+        suppressed[rule.id]?.rule != rule
+}
+
+/**
  * Respuesta que el sondeo de la UI puede reutilizar en vez de pedir otra (H16): la de
  * alguien (el motor) que consultó la parada hace menos de un intervalo; null = hay que pedir.
  */
@@ -153,11 +253,15 @@ fun evaluateTick(
     val candidates = rules.filter { it.id !in fired && isWatching(it, nowMs, alertsConfig) }
 
     // Tope de vigilancia (A5-09): N horas desde que se guardó sin un bus que coincida ahora.
-    // Si la línea sí tiene llegadas (aunque lejos), se sigue vigilando: el aviso es legítimo.
+    // Si la línea sí tiene llegadas (aunque lejos), o si la parada no tiene respuesta utilizable
+    // (Loading/Error, p. ej. error de red o vuelta sin intento), no se elimina el aviso.
     val maxWatchMs = alertsConfig.maxWatchHours * 3_600_000L
     val (watchExpired, watching) = candidates.partition { rule ->
+        val view = views[rule.stopId] ?: ArrivalsView.Loading
         nowMs - rule.createdAtMs >= maxWatchMs &&
-            nextArrivalFor(usableArrivals(views[rule.stopId] ?: ArrivalsView.Loading), rule.lineId, rule.destination, nowMs) == null
+            view != ArrivalsView.Loading &&
+            view != ArrivalsView.Error &&
+            nextArrivalFor(usableArrivals(view), rule.lineId, rule.destination, nowMs) == null
     }
 
     val polled = stopsToPoll(rules, nowMs, alertsConfig).mapNotNull { views[it] }.filter { it != ArrivalsView.Loading }

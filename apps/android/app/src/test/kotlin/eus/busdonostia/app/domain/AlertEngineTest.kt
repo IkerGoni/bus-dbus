@@ -292,4 +292,139 @@ class AlertEngineTest {
         val unaHora = once("c").copy(createdAtMs = now - 3_600_000L)
         assertEquals(listOf("c"), evaluateTick(listOf(unaHora), mapOf("340" to live(arrival("28", 10))), now, null, corto).watchExpired.map { it.id })
     }
+
+    @Test
+    fun watchExpiredNoEliminaAvisoConVistaErrorOLoading() {
+        val cfg = AlertsConfig(maxWatchHours = 3)
+        val viejo = once("a").copy(createdAtMs = now - 3 * 3_600_000L)
+
+        // Error de red o feed caducado -> ArrivalsView.Error: no debe eliminar el aviso como agotado.
+        val tickError = evaluateTick(listOf(viejo), mapOf("340" to ArrivalsView.Error), now, null, cfg)
+        assertTrue(tickError.watchExpired.isEmpty())
+        assertEquals(listOf("a"), tickError.watching.map { it.id })
+        assertEquals(now, tickError.troubleSinceMs)
+
+        // Parada aún sin consultar -> ArrivalsView.Loading: tampoco debe eliminar el aviso.
+        val tickLoading = evaluateTick(listOf(viejo), emptyMap(), now, null, cfg)
+        assertTrue(tickLoading.watchExpired.isEmpty())
+        assertEquals(listOf("a"), tickLoading.watching.map { it.id })
+
+        // Respuesta real sin buses de la línea (Empty) sí agota la vigilancia.
+        val tickEmpty = evaluateTick(listOf(viejo), mapOf("340" to ArrivalsView.Empty(null)), now, null, cfg)
+        assertEquals(listOf("a"), tickEmpty.watchExpired.map { it.id })
+        assertTrue(tickEmpty.watching.isEmpty())
+    }
+
+    @Test
+    fun isFeedFetchDuePermiteRecuperacionDeApiErrorYEvitaMartilleo() {
+        val polling = PollingConfig(baseBackgroundSec = 30, fetchSlackSec = 5)
+        val freshness = FreshnessConfig(freshMaxSec = 45, staleMaxSec = 90)
+        val intervalMs = 30_000L
+
+        assertTrue(isFeedFetchDue(latest = null, nowMs = now, intervalMs = intervalMs, config = polling, freshnessConfig = freshness))
+
+        val recentError = StopFeed(StopFeedStatus.API_ERROR, emptyList(), null, now - 4_999L)
+        assertFalse(isFeedFetchDue(recentError, now, intervalMs, polling, freshness))
+
+        val recoverableError = StopFeed(StopFeedStatus.API_ERROR, emptyList(), null, now - 5_000L)
+        assertTrue(isFeedFetchDue(recoverableError, now, intervalMs, polling, freshness))
+
+        val recentOk = StopFeed(StopFeedStatus.OK, listOf(arrival("5", 10)), null, now - 10_000L)
+        assertFalse(isFeedFetchDue(recentOk, now, intervalMs, polling, freshness))
+
+        val dueOk = StopFeed(StopFeedStatus.OK, listOf(arrival("5", 10)), null, now - 25_000L)
+        assertTrue(isFeedFetchDue(dueOk, now, intervalMs, polling, freshness))
+    }
+
+    @Test
+    fun isFeedFetchDueFuerzaConsultaSiFeedCaducoPorFrescuraAunqueIntervaloSeaMayor() {
+        // Regresión P1: sondeo 120 s, margen 5 s (115 s), staleMaxSec 90 s y feed de edad 100 s.
+        val polling = PollingConfig(baseBackgroundSec = 120, fetchSlackSec = 5)
+        val freshness = FreshnessConfig(freshMaxSec = 45, staleMaxSec = 90)
+        val intervalMs = 120_000L
+
+        val staleValid = StopFeed(StopFeedStatus.OK, listOf(arrival("5", 10)), null, now - 80_000L)
+        assertFalse(isFeedFetchDue(staleValid, now, intervalMs, polling, freshness))
+
+        val expiredByFreshness = StopFeed(StopFeedStatus.OK, listOf(arrival("5", 10)), null, now - 100_000L)
+        assertTrue(isFeedFetchDue(expiredByFreshness, now, intervalMs, polling, freshness))
+
+        // Tras recuperarse con un dato fresco, vuelve a reutilizarse sin martillear la red.
+        val recovered = StopFeed(StopFeedStatus.OK, listOf(arrival("5", 10)), null, now - 10_000L)
+        assertFalse(isFeedFetchDue(recovered, now, intervalMs, polling, freshness))
+    }
+
+    @Test
+    fun reconcileRulesAfterFetchSeparaInmutadasDeEditadasPausadasBorradasYNuevas() {
+        val unchanged = once("keep", line = "5")
+        val editedBefore = once("edit", line = "28", minutesAhead = 5)
+        val editedAfter = editedBefore.copy(minutesAhead = 2, createdAtMs = now)
+        val pausedBefore = once("pause", line = "13")
+        val pausedAfter = pausedBefore.copy(active = false)
+        val deletedBefore = once("del", line = "27")
+        val addedAfter = once("new", line = "14")
+
+        val reconciled = reconcileRulesAfterFetch(
+            beforeFetch = listOf(unchanged, editedBefore, pausedBefore, deletedBefore),
+            afterFetch = listOf(unchanged, editedAfter, pausedAfter, addedAfter),
+        )
+
+        assertEquals(listOf("keep"), reconciled.unchanged.map { it.id })
+        assertEquals(listOf("edit", "pause", "new"), reconciled.changedOrAdded.map { it.id })
+    }
+
+    @Test
+    fun pruneUnnotifiedAlertsYMonitorableRulesEvitanBucleSinCanal() {
+        val alarm = once("alarm").copy(mode = AlertMode.ALARM)
+        val notif = once("notif", line = "28").copy(mode = AlertMode.NOTIFICATION)
+        val recorded = mapOf(
+            alarm.id to UnnotifiedAlert(alarm, UnnotifiedReason.WATCH_EXPIRED),
+            notif.id to UnnotifiedAlert(notif, UnnotifiedReason.FIRING),
+        )
+
+        // CHANNEL_ARRIVALS bloqueado, CHANNEL_ALARM activo -> ambos siguen retenidos y ninguno es monitorable.
+        val stillBlocked = pruneUnnotifiedAlerts(
+            recorded = recorded,
+            currentRules = listOf(alarm, notif),
+            canNotifyAlert = { it == AlertMode.ALARM },
+            canNotifyWatchExpired = { false },
+        )
+        assertEquals(setOf("alarm", "notif"), stillBlocked.keys)
+        assertTrue(
+            monitorableRules(
+                rules = listOf(alarm, notif),
+                nowMs = now,
+                canNotifyAlert = { it == AlertMode.ALARM },
+                suppressed = stillBlocked,
+            ).isEmpty(),
+        )
+
+        // Al editar/rearmar la alarma cambia su snapshot -> sale del registro y vuelve a ser monitorable.
+        val rearmedAlarm = alarm.copy(createdAtMs = now)
+        val afterEdit = pruneUnnotifiedAlerts(
+            recorded = stillBlocked,
+            currentRules = listOf(rearmedAlarm, notif),
+            canNotifyAlert = { it == AlertMode.ALARM },
+            canNotifyWatchExpired = { false },
+        )
+        assertEquals(setOf("notif"), afterEdit.keys)
+        assertEquals(
+            listOf("alarm"),
+            monitorableRules(
+                rules = listOf(rearmedAlarm, notif),
+                nowMs = now,
+                canNotifyAlert = { it == AlertMode.ALARM },
+                suppressed = afterEdit,
+            ).map { it.id },
+        )
+
+        // Al rehabilitar CHANNEL_ARRIVALS se liberan tanto watchExpired como notif.
+        val afterChannelRestored = pruneUnnotifiedAlerts(
+            recorded = stillBlocked,
+            currentRules = listOf(alarm, notif),
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+        )
+        assertTrue(afterChannelRestored.isEmpty())
+    }
 }
