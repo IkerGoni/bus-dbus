@@ -211,6 +211,7 @@ class AlertsGeometryUiTest {
     fun `snackbar en estado vacio despeja bottomContent sin sumar hueco del FAB`() {
         val bottomContent = 144.dp
         val snackbarMessage = context.getString(R.string.alert_deleted)
+        var activeItems by mutableStateOf(sampleItems(1))
 
         compose.setContent {
             val snackbar = remember { SnackbarHostState() }
@@ -228,7 +229,7 @@ class AlertsGeometryUiTest {
                 ) {
                     Box(Modifier.fillMaxSize().testTag("alerts-empty-snackbar-root")) {
                         AlertsContentView(
-                            state = AlertsUiState(loading = false),
+                            state = AlertsUiState(loading = false, active = activeItems),
                             system = SystemStatus(notificationsEnabled = true, batteryUnrestricted = true),
                             snackbar = snackbar,
                             onNewAlert = {},
@@ -248,10 +249,26 @@ class AlertsGeometryUiTest {
         compose.waitForIdle()
 
         val rootHeight = compose.onNodeWithTag("alerts-empty-snackbar-root").getBoundsInRoot().bottom
-        val snackbarBounds = compose.onNodeWithText(snackbarMessage).getBoundsInRoot()
+        val snackbarWithFab = compose.onNodeWithText(snackbarMessage).getBoundsInRoot()
+
+        activeItems = emptyList()
+        compose.waitForIdle()
+
+        val snackbarEmpty = compose.onNodeWithText(snackbarMessage).getBoundsInRoot()
+        val expectedEmptyBottom = rootHeight - (DesignTokens.spacingLg + bottomContent)
         assertTrue(
-            "El snackbar vacío debe quedar por encima de bottomContent",
-            snackbarBounds.bottom <= rootHeight - bottomContent,
+            "El snackbar vacío debe quedar por encima de bottomContent + spacingLg (bottom=${snackbarEmpty.bottom}, max=$expectedEmptyBottom)",
+            snackbarEmpty.bottom <= expectedEmptyBottom,
+        )
+        assertTrue(
+            "El snackbar vacío no debe desplazarse hacia arriba por floatingDockHeight (bottom=${snackbarEmpty.bottom}, min=${expectedEmptyBottom - DesignTokens.spacingXl})",
+            snackbarEmpty.bottom >= expectedEmptyBottom - DesignTokens.spacingXl,
+        )
+        assertEquals(
+            "Al ocultarse el FAB el snackbar debe bajar exactamente floatingDockHeight",
+            DesignTokens.floatingDockHeight.value,
+            snackbarEmpty.bottom.value - snackbarWithFab.bottom.value,
+            2f,
         )
     }
 

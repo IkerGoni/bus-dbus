@@ -71,9 +71,11 @@ class AlertEditGeometryUiTest {
     @Test
     fun `CTA Guardar sube con IME sin duplicar padding en la columna hermana desplazable`() {
         var bottomInset by mutableStateOf(48.dp)
+        var hostView: View? = null
         val state = filledState()
 
         compose.setContent {
+            hostView = LocalView.current
             BusDonostiaTheme {
                 CompositionLocalProvider(
                     LocalReducedMotion provides true,
@@ -122,6 +124,13 @@ class AlertEditGeometryUiTest {
         )
 
         bottomInset = 280.dp
+        compose.runOnUiThread {
+            val withIme = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 280))
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(checkNotNull(hostView), withIme)
+        }
         compose.waitForIdle()
 
         val saveWithIme = compose.onNodeWithText(saveLabel).getBoundsInRoot()
@@ -165,7 +174,7 @@ class AlertEditGeometryUiTest {
                     LocalReducedMotion provides true,
                     LocalDensity provides Density(1f),
                 ) {
-                    Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().testTag("edit-insets-root")) {
                         AlertEditContentView(
                             state = state,
                             modeChannelNotice = BlockedChannelNotice.NONE,
@@ -189,6 +198,7 @@ class AlertEditGeometryUiTest {
         }
         compose.waitForIdle()
 
+        val rootHeight = compose.onNodeWithTag("edit-insets-root").getBoundsInRoot().bottom
         val saveLabel = context.getString(R.string.alert_save)
         val view = checkNotNull(hostView)
 
@@ -220,6 +230,29 @@ class AlertEditGeometryUiTest {
             220f,
             saveWithCutout.bottom.value - saveWithIme.bottom.value,
             2f,
+        )
+        assertTrue(
+            "El botón Guardar debe quedar estrictamente por encima del IME real (260 px)",
+            saveWithIme.bottom <= rootHeight - 260.dp,
+        )
+
+        repeat(8) {
+            compose.onNodeWithTag("edit-insets-root").performTouchInput {
+                swipeUp(startY = saveWithIme.top.value * 0.85f, endY = saveWithIme.top.value * 0.25f)
+            }
+        }
+        compose.waitForIdle()
+
+        val alarmNote = context.getString(R.string.alert_preview_alarm_note, state.alarmTimeoutSec)
+        val lastItemBounds = compose.onNodeWithText(alarmNote).getBoundsInRoot()
+        assertTrue(
+            "Con IME real despachado el último bloque del formulario debe seguir siendo visible",
+            lastItemBounds.bottom > lastItemBounds.top,
+        )
+        val gapAboveCta = saveWithIme.top - lastItemBounds.bottom
+        assertTrue(
+            "La columna hermana desplazable no debe aplicar imePadding duplicado (gap=$gapAboveCta)",
+            gapAboveCta >= 0.dp && gapAboveCta <= 64.dp,
         )
     }
 
