@@ -62,6 +62,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,16 +75,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -369,6 +376,12 @@ internal fun AppShellScaffoldLayout(
     ) -> Unit,
 ) {
     val imeVisible = WindowInsets.isImeVisible
+    val focusManager = LocalFocusManager.current
+    var wasImeVisible by remember { mutableStateOf(imeVisible) }
+    SideEffect {
+        if (wasImeVisible && !imeVisible && route in tabRoutes) focusManager.clearFocus()
+        wasImeVisible = imeVisible
+    }
     val imeBottomInset = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val showBottomDock = shouldShowBottomDock(
         visibleRoutes = visibleRoutes,
@@ -460,6 +473,7 @@ internal fun AppShellScaffoldLayout(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     FloatingNavDock(
                         currentTab = currentTab,
+                        visible = showBottomDock,
                         alertBadge = alertBadge,
                         onSelect = onSelectTab,
                     )
@@ -480,12 +494,16 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
         if (route in tabRoutes) currentTab = checkNotNull(route)
     }
 
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val navigateTo: (Destination) -> Unit = { dest ->
         val reselected = dest.route == currentTab
         currentTab = dest.route
         if (reselected) {
             navController.popBackStack(dest.route, inclusive = false)
         } else {
+            focusManager.clearFocus()
+            keyboard?.hide()
             navController.navigate(dest.route) {
                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                 launchSingleTop = true
@@ -658,11 +676,18 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
 @Composable
 private fun FloatingNavDock(
     currentTab: String,
+    visible: Boolean,
     alertBadge: Int,
     onSelect: (Destination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
+    val inputMode = LocalInputModeManager.current
+    val selectedTabFocus = remember { FocusRequester() }
+    LaunchedEffect(currentTab, visible) {
+        // En modo teclado Android reasigna el foco al primer campo si no hay otro destino.
+        if (visible && inputMode.inputMode == InputMode.Keyboard) selectedTabFocus.requestFocus()
+    }
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -691,7 +716,8 @@ private fun FloatingNavDock(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelect(dest)
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
+                        .then(if (selected) Modifier.focusRequester(selectedTabFocus) else Modifier),
                 )
             }
         }
