@@ -64,7 +64,7 @@ class AlertMonitorService : Service() {
     private val tickRunner: AlertTickRunner by lazy {
         AlertTickRunner(
             readRules = { container.database.alerts().getAll().map { it.toDomain() } },
-            deleteIfUnchanged = ::deleteIfUnchanged,
+            consumeIfUnchanged = ::consumeIfUnchanged,
             readFeeds = { container.live.feeds.value },
             fetchStops = { container.live.fetchStops(it) },
             alertsConfig = { container.configRepository.config.value.alerts },
@@ -77,6 +77,7 @@ class AlertMonitorService : Service() {
             onNotifyWatchExpired = { rule, maxHours -> notifyWatchExpired(this, rule, maxHours) },
             onUpdateMonitoring = { watching, intervalSec -> updateMonitoringNotification(this, watching, intervalSec) },
             unnotified = unnotifiedAlerts,
+            observeRuleSnapshots = { container.alerts.drop(1).filterNotNull() },
         )
     }
 
@@ -158,16 +159,33 @@ class AlertMonitorService : Service() {
 
     private fun pollIntervalSec(): Int = container.configRepository.config.value.polling.baseBackgroundSec
 
-    private suspend fun deleteIfUnchanged(expected: AlertRule): Boolean =
-        container.database.withTransaction {
-            val dao = container.database.alerts()
-            if (dao.findById(expected.id)?.toDomain() == expected) {
-                dao.delete(expected.id)
-                true
-            } else {
-                false
-            }
+    private suspend fun consumeIfUnchanged(
+        expected: AlertRule,
+        canNotifyNow: () -> Boolean,
+        publish: () -> Unit,
+    ): ConsumeOutcome = container.database.withTransaction {
+        val dao = container.database.alerts()
+        if (dao.findById(expected.id)?.toDomain() != expected) {
+            return@withTransaction ConsumeOutcome.MUTATED
         }
+        if (!canNotifyNow()) {
+            return@withTransaction ConsumeOutcome.CHANNEL_BLOCKED
+        }
+        val published = try {
+            publish()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "no se pudo publicar la notificación del aviso; se conserva en BD", e)
+            false
+        }
+        if (!published) {
+            return@withTransaction ConsumeOutcome.PUBLISH_FAILED
+        }
+        dao.delete(expected.id)
+        ConsumeOutcome.CONSUMED
+    }
 
     private suspend fun runUntilStopped() {
         val ruleChanges = scope.launch { container.alerts.filterNotNull().drop(1).collect { wake.trySend(Unit) } }

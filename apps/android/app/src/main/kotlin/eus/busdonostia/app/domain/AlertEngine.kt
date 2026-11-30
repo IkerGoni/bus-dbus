@@ -123,9 +123,31 @@ fun isFeedFetchDue(
 }
 
 /**
+ * Indica si [stopId] tiene algún aviso en vigilancia que ya alcanzó `alertsConfig.maxWatchHours`
+ * sin llegada coincidente en [view]: requiere consulta real nueva antes de poder agotarse.
+ */
+fun hasWatchExpiryCandidate(
+    rules: List<AlertRule>,
+    stopId: String,
+    view: ArrivalsView,
+    nowMs: Long,
+    alertsConfig: AlertsConfig = AlertsConfig(),
+): Boolean {
+    val maxWatchMs = alertsConfig.maxWatchHours * 3_600_000L
+    val arrivals = usableArrivals(view)
+    return rules.any { rule ->
+        rule.stopId == stopId &&
+            isWatching(rule, nowMs, alertsConfig) &&
+            nowMs - rule.createdAtMs >= maxWatchMs &&
+            nextArrivalFor(arrivals, rule.lineId, rule.destination, nowMs) == null
+    }
+}
+
+/**
  * Reconciliación de reglas entre la lectura previa al fetch ([beforeFetch]) y la lectura
- * posterior ([afterFetch]). Solo [unchanged] (mismo snapshot completo) puede disparar o agotar
- * vigilancia en esta vuelta; [changedOrAdded] se reevalúa en la siguiente vuelta con estado limpio.
+ * posterior ([afterFetch]). Solo [unchanged] (mismo snapshot completo y sin mutaciones
+ * intermedias observadas en [mutatedIdsDuringFetch], p. ej. borrar + Deshacer) puede disparar
+ * o agotar vigilancia en esta vuelta; [changedOrAdded] se reevalúa en la siguiente vuelta limpia.
  */
 data class ReconciledRules(
     val unchanged: List<AlertRule>,
@@ -135,12 +157,13 @@ data class ReconciledRules(
 fun reconcileRulesAfterFetch(
     beforeFetch: List<AlertRule>,
     afterFetch: List<AlertRule>,
+    mutatedIdsDuringFetch: Set<String> = emptySet(),
 ): ReconciledRules {
     val beforeById = beforeFetch.associateBy { it.id }
     val unchanged = mutableListOf<AlertRule>()
     val changedOrAdded = mutableListOf<AlertRule>()
     for (rule in afterFetch) {
-        if (beforeById[rule.id] == rule) {
+        if (rule.id !in mutatedIdsDuringFetch && beforeById[rule.id] == rule) {
             unchanged += rule
         } else {
             changedOrAdded += rule
@@ -149,19 +172,25 @@ fun reconcileRulesAfterFetch(
     return ReconciledRules(unchanged = unchanged, changedOrAdded = changedOrAdded)
 }
 
-/** Motivo por el que un aviso agotado se retuvo en BD al no estar disponible su canal. */
-enum class UnnotifiedReason { FIRING, WATCH_EXPIRED }
+/** Motivo por el que un aviso agotado se retuvo en BD al no poder notificarse. */
+enum class UnnotifiedReason {
+    FIRING,
+    WATCH_EXPIRED,
+    /** Falló la publicación (p. ej. `SecurityException`): retenido hasta editar/rearmar la regla. */
+    PUBLISH_FAILED,
+}
 
-/** Snapshot exacto de un aviso agotado que no pudo notificarse ni borrarse por canal bloqueado. */
+/** Snapshot exacto de un aviso agotado que no pudo notificarse ni borrarse. */
 data class UnnotifiedAlert(
     val rule: AlertRule,
     val reason: UnnotifiedReason,
 )
 
 /**
- * Depura el registro de avisos agotados sin canal disponible:
+ * Depura el registro de avisos agotados sin notificar:
  * - Sale si el aviso ya no existe o cambió su snapshot en BD (editado, pausado o rearmado).
- * - Sale si el canal necesario vuelve a estar disponible.
+ * - Para bloqueos de canal (`FIRING`/`WATCH_EXPIRED`), sale si el canal vuelve a estar disponible.
+ * - Para `PUBLISH_FAILED`, permanece retenido hasta que el usuario cambie o rearme la regla.
  */
 fun pruneUnnotifiedAlerts(
     recorded: Map<String, UnnotifiedAlert>,
@@ -177,6 +206,7 @@ fun pruneUnnotifiedAlerts(
         when (entry.reason) {
             UnnotifiedReason.FIRING -> !canNotifyAlert(current.mode)
             UnnotifiedReason.WATCH_EXPIRED -> !canNotifyWatchExpired()
+            UnnotifiedReason.PUBLISH_FAILED -> true
         }
     }
 }
@@ -243,6 +273,7 @@ fun evaluateTick(
     troubleSinceMs: Long?,
     alertsConfig: AlertsConfig = AlertsConfig(),
     pollingConfig: PollingConfig = PollingConfig(),
+    watchExpiryEligibleStops: Set<String>? = null,
 ): EngineTick {
     val firings = rules.mapNotNull { rule ->
         val item = alertItem(rule, usableArrivals(views[rule.stopId] ?: ArrivalsView.Loading), nowMs, alertsConfig)
@@ -253,12 +284,13 @@ fun evaluateTick(
     val candidates = rules.filter { it.id !in fired && isWatching(it, nowMs, alertsConfig) }
 
     // Tope de vigilancia (A5-09): N horas desde que se guardó sin un bus que coincida ahora.
-    // Si la línea sí tiene llegadas (aunque lejos), o si la parada no tiene respuesta utilizable
-    // (Loading/Error, p. ej. error de red o vuelta sin intento), no se elimina el aviso.
+    // Solo se permite agotar cuando hay respuesta real no errónea (y, si se pasa
+    // [watchExpiryEligibleStops], exclusivamente para paradas con respuesta válida de esa vuelta).
     val maxWatchMs = alertsConfig.maxWatchHours * 3_600_000L
     val (watchExpired, watching) = candidates.partition { rule ->
         val view = views[rule.stopId] ?: ArrivalsView.Loading
         nowMs - rule.createdAtMs >= maxWatchMs &&
+            (watchExpiryEligibleStops == null || rule.stopId in watchExpiryEligibleStops) &&
             view != ArrivalsView.Loading &&
             view != ArrivalsView.Error &&
             nextArrivalFor(usableArrivals(view), rule.lineId, rule.destination, nowMs) == null

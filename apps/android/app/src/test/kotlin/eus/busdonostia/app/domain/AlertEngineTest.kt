@@ -427,4 +427,75 @@ class AlertEngineTest {
         )
         assertTrue(afterChannelRestored.isEmpty())
     }
+
+    @Test
+    fun hasWatchExpiryCandidateYWatchExpiryEligibleStopsExigenRespuestaDeEstaVuelta() {
+        val cfg = AlertsConfig(maxWatchHours = 3)
+        val viejo = once("a").copy(createdAtMs = now - 3 * 3_600_000L)
+        val emptyView = ArrivalsView.Empty(null)
+        val withMatchingBus = live(arrival("5", 20))
+
+        assertTrue(hasWatchExpiryCandidate(listOf(viejo), "340", emptyView, now, cfg))
+        assertFalse(hasWatchExpiryCandidate(listOf(viejo), "340", withMatchingBus, now, cfg))
+        assertFalse(hasWatchExpiryCandidate(listOf(once("joven")), "340", emptyView, now, cfg))
+
+        // Aunque la vista sea Empty/NoService (p. ej. lastValid heredado), si la parada no recibió
+        // respuesta válida en esta vuelta (watchExpiryEligibleStops vacío), no puede expirar.
+        val blockedExpiry = evaluateTick(
+            rules = listOf(viejo),
+            views = mapOf("340" to emptyView),
+            nowMs = now,
+            troubleSinceMs = null,
+            alertsConfig = cfg,
+            watchExpiryEligibleStops = emptySet(),
+        )
+        assertTrue(blockedExpiry.watchExpired.isEmpty())
+        assertEquals(listOf("a"), blockedExpiry.watching.map { it.id })
+
+        val allowedExpiry = evaluateTick(
+            rules = listOf(viejo),
+            views = mapOf("340" to emptyView),
+            nowMs = now,
+            troubleSinceMs = null,
+            alertsConfig = cfg,
+            watchExpiryEligibleStops = setOf("340"),
+        )
+        assertEquals(listOf("a"), allowedExpiry.watchExpired.map { it.id })
+        assertTrue(allowedExpiry.watching.isEmpty())
+    }
+
+    @Test
+    fun reconcileRulesAfterFetchMarcaComoCambiadaReglaConMutacionIntermedia() {
+        val rule = once("a", line = "5", minutesAhead = 5)
+        val reconciled = reconcileRulesAfterFetch(
+            beforeFetch = listOf(rule),
+            afterFetch = listOf(rule),
+            mutatedIdsDuringFetch = setOf("a"),
+        )
+        assertTrue(reconciled.unchanged.isEmpty())
+        assertEquals(listOf("a"), reconciled.changedOrAdded.map { it.id })
+    }
+
+    @Test
+    fun pruneUnnotifiedAlertsRetienePublishFailedHastaEditarRegla() {
+        val rule = once("a")
+        val recorded = mapOf(rule.id to UnnotifiedAlert(rule, UnnotifiedReason.PUBLISH_FAILED))
+
+        val stillRetained = pruneUnnotifiedAlerts(
+            recorded = recorded,
+            currentRules = listOf(rule),
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+        )
+        assertEquals(setOf("a"), stillRetained.keys)
+
+        val edited = rule.copy(createdAtMs = now)
+        val releasedAfterEdit = pruneUnnotifiedAlerts(
+            recorded = stillRetained,
+            currentRules = listOf(edited),
+            canNotifyAlert = { true },
+            canNotifyWatchExpired = { true },
+        )
+        assertTrue(releasedAfterEdit.isEmpty())
+    }
 }
