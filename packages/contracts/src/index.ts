@@ -63,6 +63,7 @@ export type CatalogStop = z.infer<typeof CatalogStopSchema>;
 export const CatalogLineSchema = z.object({
   id: z.string().min(1),
   cod: z.string().min(1),
+  color: z.number().int().nullable().optional(),
   destinations: z.array(z.string()),
   stops: z.array(z.string()),
 });

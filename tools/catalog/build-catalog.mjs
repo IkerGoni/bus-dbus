@@ -108,6 +108,17 @@ async function discoverLines() {
   return { responses: [...responses.values()], scanned, lastWithData };
 }
 
+function extractLineColor(raw) {
+  if (Array.isArray(raw?.lista)) {
+    for (const item of raw.lista) {
+      const c = item?.linea?.color;
+      if (Number.isInteger(c) && c !== 0) return c;
+    }
+  }
+  const c = raw?.linea?.color;
+  return Number.isInteger(c) && c !== 0 ? c : null;
+}
+
 const discovered = await discoverLines();
 const lineResponses = discovered.responses;
 
@@ -118,7 +129,7 @@ for (const raw of lineResponses) {
   const id = String(raw.linea?.id ?? '');
   const cod = String(raw.linea?.cod ?? '');
   if (!id || !cod) continue;
-  lines.push({ id, cod });
+  lines.push({ id, cod, color: extractLineColor(raw) });
   for (const itinerario of raw.lista) {
     itineraries.push({
       id: String(itinerario.id),
