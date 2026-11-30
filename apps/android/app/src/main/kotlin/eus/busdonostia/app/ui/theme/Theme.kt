@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -83,16 +84,19 @@ fun BusDonostiaTheme(
         }
     }
 
+    val colorScheme = if (darkTheme) DarkScheme else LightScheme
+
     CompositionLocalProvider(
         LocalStatusColors provides if (darkTheme) DarkStatusColors else LightStatusColors,
         // Accesibilidad real: conecta "Quitar animaciones" (ANIMATOR_DURATION_SCALE == 0) con todo el pipeline de motion.
         LocalReducedMotion provides rememberSystemReducedMotion(),
     ) {
         MaterialTheme(
-            colorScheme = if (darkTheme) DarkScheme else LightScheme,
+            colorScheme = colorScheme,
             shapes = AppShapes,
             typography = AppTypography,
-            content = content,
-        )
+        ) {
+            CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = content)
+        }
     }
 }
