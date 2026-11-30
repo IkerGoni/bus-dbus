@@ -1,0 +1,204 @@
+# Sprint 9 · `v1.3` — Experiencia de aviso única y limpieza visual
+
+Actualizado: 2026-11-30 · Base: `main` en `d415d13` (UI de la APK de testing interna
+integrada con la robustez de `main`). Origen: auditoría UI/UX de la APK de testing del
+2026-11-30 (capturas claro/oscuro, ES/EU/EN) y segundo informe forense de la misma
+grabación. Tras este sprint: auditoría y depuración previas a publicar en Google Play.
+
+## Decisiones tomadas (Iker, 2026-11-30)
+
+| Tema | Decisión |
+|---|---|
+| Formato horario | 24 h en toda la app (también Ajustes); fecha en formato medio («22 nov 2026») |
+| Atribución OpenStreetMap | Solo en Ajustes › Acerca de › Datos |
+| Antelación del aviso | Slider 1–60 min + presets 5 · 10 · 15 |
+| Datos caducados | Política de `main`: pasan a `Error` y nunca se muestran como llegadas (sin horas «congeladas») |
+| Colores de línea | Campo `color` del catálogo, obtenido de la API de Dbus |
+
+## Principios transversales
+
+1. **Un solo foco saturado por vista:** solo el CTA primario usa relleno primario. Selecciones,
+   presets, filtros y segmented pasan a estilo tonal.
+2. **Dato accionable:** cada texto responde a qué bus, hacia dónde, cuánto falta o cuándo avisa.
+   Fuera cabeceras redundantes, prefijos repetidos («Hacia»), datos de sistema y atribuciones
+   fuera de Ajustes.
+3. **Un patrón por intención:** una hoja de aviso, una anatomía de tarjeta de llegada/aviso, un
+   segmented a ancho completo para filtros de 3 opciones.
+4. **Resiliencia:** ancho intrínseco en columnas de hora, nada partido a 1.3x, nombres del
+   catálogo normalizados al mostrarlos (nunca editando el catálogo).
+
+## P0 — Calidad percibida
+
+### P0-1 · Pantalla anterior visible durante las transiciones
+- **Causa** (`ui/AppShell.kt`): la salida usa `ExitTransition.KeepUntilTransitionsFinished`
+  (sigue dibujada al 100 %), la entrada es `slideIn + fadeIn` (semitransparente ~220 ms) y ningún
+  destino tiene fondo propio. Un `Surface` opaco por sí solo no basta mientras exista `fadeIn`.
+- **Solución:** fondo opaco por destino aplicado centralmente en `AppShell`. Push: la pantalla
+  nueva desliza opaca, sin alpha, sobre la anterior, que hace parallax. Pop: simétrico.
+  `None` con «Quitar animaciones». Tokens nuevos aditivos (`detailPushFraction`,
+  `detailParallaxFraction`) en `packages/contracts/design-tokens.json`.
+
+### P0-2 · Barra inferior que aparece antes de tiempo (antes P2-2)
+- **Causa:** la visibilidad ya se deriva de la ruta, pero la ruta cambia al empezar la navegación
+  y el contenido tarda 220–260 ms; además el slot `bottomBar` del `Scaffold` cambia el padding a
+  media animación.
+- **Solución:** mostrar la barra solo cuando todas las `navController.visibleEntries` son
+  pestañas raíz (verificar la API en Navigation 2.9.8), con su propia animación y sin tocar el
+  padding del contenido.
+
+## P1 — Rediseño core
+
+### P1-1 · Hoja de aviso única (sustituye a las tres superficies actuales)
+Hoy conviven `AlertEditorSheet` (campana de una llegada, solo presets), `AlertEditScreen` a
+pantalla completa (FAB y «Crear aviso en esta parada», con slider) y el acordeón de
+`AlertsScreen` (edición inline, solo presets). Se sustituyen por `AlertEditorSheet(request)`
+con `request = New(stopId?, lineId?, destination?, target?) | Edit(alertId)`. Desaparecen la ruta
+`alert/new`, `AlertEditScreen` y el acordeón (lo que también elimina el artefacto de ripple, P1-7).
+
+Jerarquía, de arriba abajo (16 dp de margen lateral, 12 dp entre bloques):
+1. Asa. **Sin título.**
+2. **Contexto:** badge + destino (`titleMedium`) / parada (`bodyMedium`, `onSurfaceVariant`); a
+   la derecha la ETA viva si existe. Chips de línea si falta la línea; destino solo si la línea
+   tiene más de uno en esa parada. Sin parada (FAB): buscador a pantalla completa dentro de la
+   misma hoja.
+3. **Valor:** «5 min antes» (`headlineMedium`, cifras tabulares, `onSurface`, nunca `primary`).
+   Debajo: «Sonará hacia las 10:15» (con ETA, hora del móvil) · «Sonará al guardar» (antelación ≥
+   ETA) · «Antes del próximo 41» (sin ETA).
+4. **Slider 1–60 por tramos:** 1–15 de 1 en 1 y 15–60 de 5 en 5 (24 posiciones), vibración en
+   cada paso. Con ETA, el tramo ≥ ETA se pinta inactivo (el rango no cambia mientras se arrastra).
+   La conversión posición ↔ minutos es una función pura con test.
+5. **Presets 5 · 10 · 15** tonales; los ≥ ETA se deshabilitan.
+6. **Modo** `Notificación | Alarma` en segmented tonal; con Alarma, una línea: «Suena hasta que la
+   apagues (máx. 60 s)».
+7. **CTA** único saturado: «Guardar aviso» / «Guardar alarma» / «Guardar cambios». Debajo,
+   `labelSmall`: «Avisa una vez».
+8. En edición: «Eliminar aviso» (texto, color error) con deshacer.
+
+Se eliminan: «Nuevo aviso», «Parada», «Antelación», la vista previa de notificación, el párrafo de
+caducidad (pasa a Ajustes), la ayuda del modo notificación y la hora repetida en el CTA.
+
+Puntos de entrada: campana de llegada → `New(…, target)`; campana con aviso activo → `Edit`;
+sin servicio → `New(stop)`; vacío filtrado → `New(stop, línea)`; FAB → `New()`; tarjeta de Mis
+avisos → `Edit`.
+
+Config: `alerts.maxMinutesAhead` 30 → 60 en `assets/config.json` (la validación admite hasta 120);
+`QUICK_MINUTES` sale de `domain/AlertDraft.kt` hacia el config.
+
+### P1-2 · Peso visual de las selecciones
+- **Causa:** `SelectionTokens.selected` usa HCT tono 28 / croma 44 (`ui/theme/SelectionTokens.kt`),
+  el mismo peso que el botón primario, en chips, presets, segmented y filtros.
+- **Solución:** variante tonal (tono ~90 en claro, ~30 en oscuro); revalidar `ApcaContrastTest`.
+
+### P1-3 · Badge de línea nocturna
+- **Causa:** `LineBadge` es un cuadrado fijo con la luna de 8 dp encima del texto
+  (`ui/components/Components.kt`) y tamaños de letra escritos a mano (`15.sp/12.sp/10.sp`).
+- **Solución:** sin luna en badges compactos (las 9 nocturnas empiezan por **B** y tienen paleta
+  propia); `[☾ B4]` con la luna a la izquierda solo en tamaño grande; alto y ancho mínimos en vez
+  de tamaño fijo; tamaños desde tokens; accesibilidad «Línea nocturna B4».
+
+### P1-4 · Paradas: estrella, chevron, distancia y filtros
+- **Causa de la estrella:** `Text(weight(1f, fill = false))` + `Spacer(weight(1f))`: el espacio se
+  reparte al 50 % y la estrella cae en «texto + mitad del resto», distinta según el nombre
+  (medido: 76 % en Ubarburu 54, 67,7 % en Ibaialde).
+- **Solución:** `Text(weight(1f))` sin Spacer; estrella 48 dp arriba a la derecha; sin chevron;
+  fila 2 = badges + distancia a la derecha; fila 3 = corredor.
+- **Distancia:** hoy se oculta por encima de 5 km (constante escrita a mano en
+  `ArrivalDisplayFormatter`). Mostrarla siempre con ubicación; sin minutos a pie por encima de
+  `geo.maxWalkMeters`; aviso «Estás a X km de la red Dbus» si la más cercana queda fuera.
+- **Filtros:** segmented a ancho completo `Cercanas | Favoritas | Recientes` reutilizando
+  `TransitSegmentedControl` (tras P1-2), sin iconos. Fuera «Cerca de ti · Por distancia» y el
+  botón de GPS de la barra superior mientras no haya permiso.
+
+### P1-5 · Detalle de parada
+- **«Schedul/ed»:** el destino y `ArrivalEtaCell` tienen `weight(1f)` a la vez; la columna de hora
+  pasa a ancho intrínseco y solo el destino lleva peso.
+- **Lista homogénea:** sin tarjeta «Próximo autobús» ni cabeceras «Próximas llegadas» / «Siguientes
+  salidas»; queda «Actualizado HH:mm ↻». Énfasis de color solo para llegadas en ≤ 5 min.
+- **Tiempo real accesible:** icono de ondas (en vivo) o reloj (horario) con descripción, sin la
+  palabra en las filas.
+- **Filtros:** ocultos con una sola línea (hoy solo con cero); badges seleccionables sin doble
+  caja, seleccionado con anillo de 2 dp (sin atenuar los no seleccionados).
+- **Aviso activo:** el estado incluye los avisos activos de la parada por línea; campana rellena
+  (y píldora «5 min» en la primera llegada) que abre `Edit`.
+- **Vacío filtrado:** «Avisarme cuando venga» (tonal) + «Ver todas» (texto).
+- **OSM:** fuera de esta pantalla (solo Ajustes).
+
+### P1-6 · Detalle de línea
+- **Cabecera:** `[23] Errondo-Puio ☆` (nombre = `destinations.first()`, como en la lista); fuera
+  «Línea 23» y el badge duplicado.
+- **Selector:** un patrón para las 39 líneas (16 con 2 itinerarios, 23 con 3 o más, hasta 10):
+  tarjeta `Origen → Destino · N paradas`, ⇄ si existe el inverso y ▾ que abre una lista de radio
+  agrupada por destino normalizado, con «desde X · N paradas» solo cuando hace falta distinguir.
+- **Timeline:** fuera números `01…11` y chevrons; origen y destino en negrita.
+- **Nombres:** `displayDestination()` pura en `domain/` (espacios en «SanRoque», guiones,
+  mayúsculas como «BIdebieta»); el catálogo no se edita.
+
+### P1-7 · Mis avisos e Inicio
+- Tarjeta de aviso con la misma anatomía en Inicio y Mis avisos (izquierda: badge + destino/parada
+  + «5 min antes»; derecha: ETA + Switch); fuera la franja lateral de color en Inicio, Mis avisos y
+  Líneas.
+- Tocar la tarjeta abre la hoja en `Edit` (sin acordeón).
+- Banner de batería compacto y descartable, con punto en Ajustes; reaparece si un aviso llega tarde.
+- Cabecera «Activos N» solo si también hay avisos en pausa.
+- Inicio: «Tu próximo aviso» prioriza el aviso («Te aviso en 21 min · 09:49») y deja el bus como
+  dato secundario; con ubicación y sin favoritas, 1–2 paradas más cercanas; un solo CTA principal
+  en el estado vacío.
+
+## P2 — Robustez y pulido
+
+### P2-1 · Hora del móvil frente a la de Dbus
+- **Causa del «Guardar aviso · Ahora»:** la hoja compara una hora anclada al reloj publicado por
+  Dbus (`ArrivalDisplayFormatter.arrivalAtMs`) con `System.currentTimeMillis()`. El motor no usa
+  AlarmManager y ya es relativo (`remainingMinutes`), así que no está afectado.
+- **Solución:** toda hora mostrada se calcula con el reloj del móvil (`fetchedAt + minutos`); la
+  hora de Dbus solo se enseña si cuadra (`validatedClockTime` de `ui/components/TimeFormat.kt`, hoy
+  sin uso tras la fusión). Si el desfase supera `clockDriftMaxMinutes`, diagnóstico en Ajustes.
+- 24 h en Ajustes (`SettingsScreen` usa `ofLocalizedDateTime(SHORT)` → «3:28 PM»).
+
+### P2-2 · Ajustes
+Filas `ListItem` de Material 3 para notificaciones y batería; «Acerca de» con catálogo, OSM,
+licencias y privacidad.
+
+### P2-3 · Textos
+- Barrido ES/EU/EN de lo anterior; «Babestu abisua» → «Gorde abisua» (`alert_save` en euskera).
+- Onboarding: copy en inglés más natural; «Empezar sin notificaciones» como botón de texto.
+- Mantener visible el aviso de app **no oficial** (política de suplantación de Google Play).
+
+### P2-4 · Deuda de la fusión
+- Reescribir contra la UI integrada los 9 tests de geometría de insets retirados en `d415d13`
+  (márgenes con teclado, barras del sistema, tarjeta compacta de Paradas).
+- Comprobar que la UI integrada conserva lo que `main` había resuelto: IME en Paradas e Inicio,
+  franja de 100 dp y lectura a fuente grande.
+- Eliminar los campos reservados `frozenAtMs` / `nextAlertFrozenAtMs` (siempre null) y su
+  presentación.
+
+## Orden de ejecución
+
+1. **P0** (`AppShell`): P0-1 y P0-2 juntos.
+2. **Base visual:** P1-2, P1-3, columnas de P1-5, P1-4.
+3. **Avisos:** P1-1, aviso activo de P1-5, P1-7, P2-1.
+4. **Pantallas:** P1-6 y el resto de P1-5.
+5. **Pulido:** P2-2, P2-3, P2-4.
+
+## Verificación (cada fase)
+
+- `./gradlew check assembleDebug` en verde y `pnpm run verify` si se tocan `packages/**`.
+- Tests puros nuevos: escala por tramos del slider, hora de disparo con el reloj desfasado ±6 h,
+  `displayDestination`, itinerario inverso, ocultar filtro con una línea, visibilidad de la barra.
+- Tests de UI: hoja sin título y con un solo botón relleno; sin desbordamiento de texto en la
+  columna de hora con EN a 1.3x; estrellas en el mismo eje X; con el reloj de test parado a mitad
+  de transición, la zona de la pantalla nueva solo tiene píxeles de su fondo.
+- APCA de `[☾ B4]` seleccionado y sin seleccionar, en claro y oscuro.
+- Matriz de capturas con Robolectric (`captureToImage`): Cercanas, parada en vivo / sin servicio /
+  vacío filtrado, hoja con ETA / sin ETA / edición, Mis avisos, línea de 2 y de 4 itinerarios y
+  Ajustes × ES/EU/EN × claro/oscuro × fuente 1.0/1.3.
+- Transiciones en dispositivo real, con vídeo (los emuladores de API ≥ 34 no arrancan en RS).
+
+## Después del sprint: puerta hacia Google Play
+
+1. Auditoría y depuración.
+2. `versionCode 4` / `versionName 1.3.0`.
+3. Test de migración Room 3 → 4 con datos de la `v1.2.0`.
+4. `node tools/repo/check-identity.mjs` y revisión de secretos antes del push.
+5. Notas de versión y `node tools/play-store/10-release-gplay.mjs --dry-run`.
+6. Subida solo con orden explícita de Iker para esa versión.

@@ -27,6 +27,7 @@ Actualizado: 2026-11-30 · Producto único activo: **Badator!** (app nativa Andr
 
 **Foco:** robustez, mantenibilidad de pantallas y rendimiento medido en frío.
 
+- **Sprint 9 · experiencia de aviso única y limpieza visual:** plan en [`sprints/SPRINT-9-v1.3-ux-avisos-y-limpieza.md`](sprints/SPRINT-9-v1.3-ux-avisos-y-limpieza.md) (base `main` `d415d13`, UI de la APK de testing integrada).
 - **Robustez Android (Fase 3 — ya integrada en `main`):** H5/P3, H15, H20 y H21 re-verificados en `v1.2.0` + P5 aplicada (`callTimeout` 8 s en `assets/config.json` y `ConfigTest`). Ver [auditoría de arquitectura](../auditoria/2026-11-arquitectura.md).
 - **Auditoría P7 (`AppContainer`):** extraer `LiveRepository` (`fetchStop`, `fetchStops`, `liveFeeds`, registro de hora y colores) y `MonitoringStarter` (observador de `alerts`) para dejar `AppContainer` como cableado puro (H9).
 - **Auditoría P8 (recomposición y lógica en UI):** claves estables completas en `items(...)`, aislar `nowMs` en A05, mover helpers puros de presentación a `domain/` con tests y deduplicar peticiones en vuelo por parada en `fetchStop` (H10, H11, H16).

@@ -14,6 +14,7 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | Catálogo único de paradas (regenerar, refresco semanal) | [`AGENTS.md`](../AGENTS.md) § «Catálogo y `tools/catalog/`» · [`tools/catalog/`](../tools/catalog/) |
 | Qué se hizo, qué falta y decisiones tomadas | [`ESTADO.md`](../ESTADO.md) |
 | Roadmap vigente (M1 producción, M2 `v1.3` «Fiable», M3 `v1.4`) | [`08-engineering-plan/ROADMAP.md`](08-engineering-plan/ROADMAP.md) |
+| Sprint en curso: experiencia de aviso única y limpieza visual (`v1.3`) | [`08-engineering-plan/sprints/SPRINT-9-v1.3-ux-avisos-y-limpieza.md`](08-engineering-plan/sprints/SPRINT-9-v1.3-ux-avisos-y-limpieza.md) |
 | Plan técnico post-MVP (tokens, motion, KMP/iOS en espera, Sprint 7 descartado) | [`08-engineering-plan/README.md`](08-engineering-plan/README.md) |
 | Visión, arquitectura, descarga MVP Base y feedback (EN / ES) | [`README.md`](../README.md) · [`README.es.md`](../README.es.md) |
 | Por qué Android nativo y sin backend | [ADR 009](03-architecture/adrs/009-android-nativo-mvp.md) |
