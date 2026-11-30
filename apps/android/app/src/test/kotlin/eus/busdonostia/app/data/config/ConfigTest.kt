@@ -83,6 +83,9 @@ class ConfigTest {
         assertEquals(10, bundled.geo.locationTimeoutSec)
         assertEquals(10, bundled.uiLimits.recentStopsLimit)
         assertEquals(4.8, bundled.geo.walkingSpeedKmh, 0.001)
+        assertEquals(1.3, bundled.geo.routeFactor, 0.001)
+        assertEquals(2_000, bundled.geo.maxWalkMeters)
+        assertEquals(30, bundled.geo.maxWalkMinutes)
         assertEquals(3, bundled.uiLimits.homeFavoriteMaxArrivals)
     }
 
@@ -138,6 +141,19 @@ class ConfigTest {
         assertTrue(bundled.copy(alerts = bundled.alerts.copy(alarmTimeoutSec = 300)).validate().isEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(lastKnownMaxAgeSec = 0)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(locationTimeoutSec = 0)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(routeFactor = 0.5)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(routeFactor = 3.5)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(routeFactor = Double.NaN)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(routeFactor = 1.0)).validate().isEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(routeFactor = 3.0)).validate().isEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 100)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 10_001)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 200)).validate().isEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMeters = 10_000)).validate().isEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 4)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 121)).validate().isNotEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 5)).validate().isEmpty())
+        assertTrue(bundled.copy(geo = bundled.geo.copy(maxWalkMinutes = 120)).validate().isEmpty())
         assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(recentStopsLimit = 0)).validate().isNotEmpty())
     }
 

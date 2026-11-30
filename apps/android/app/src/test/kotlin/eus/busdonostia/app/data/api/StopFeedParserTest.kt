@@ -124,4 +124,19 @@ class StopFeedParserTest {
         assertEquals(StopFeedStatus.API_ERROR, parseStopFeed("{\"estado\":\"OTRO\"}", fetchedAt).status)
         assertEquals(StopFeedStatus.API_ERROR, parseStopFeed("{}", fetchedAt).status)
     }
+
+    @Test
+    fun horaInvalidaSeDescartaYValidaSeConserva() {
+        val base = fixture("tiemposParada-1.json")
+        for (invalid in listOf("25:00", "12:60", "--:--", "7:5", "")) {
+            val mutated = base.replace("\"hora\":\"07:30\"", "\"hora\":\"$invalid\"")
+            val feed = parseStopFeed(mutated, fetchedAt)
+            assertEquals(StopFeedStatus.OK, feed.status)
+            assertNull("hora inválida '$invalid' debería producir clockTime == null", feed.arrivals.first().clockTime)
+        }
+        assertEquals("00:00", sanitizeClockTime("00:00"))
+        assertEquals("23:59", sanitizeClockTime("23:59"))
+        assertEquals("07:30", sanitizeClockTime(" 07:30 "))
+        assertNull(sanitizeClockTime("24:00"))
+    }
 }

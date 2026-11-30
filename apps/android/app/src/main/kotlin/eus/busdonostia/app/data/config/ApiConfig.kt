@@ -129,6 +129,9 @@ data class ApiConfig(
         if (alerts.alarmTimeoutSec !in 10..300) add("alerts.alarmTimeoutSec fuera de rango")
 
         if (geo.walkingSpeedKmh !in 1.0..15.0) add("geo.walkingSpeedKmh fuera de rango")
+        if (!geo.routeFactor.isFinite() || geo.routeFactor !in 1.0..3.0) add("geo.routeFactor fuera de rango")
+        if (geo.maxWalkMeters !in 200..10_000) add("geo.maxWalkMeters fuera de rango")
+        if (geo.maxWalkMinutes !in 5..120) add("geo.maxWalkMinutes fuera de rango")
         if (geo.lastKnownMaxAgeSec !in 10..600) add("geo.lastKnownMaxAgeSec fuera de rango")
         if (geo.locationTimeoutSec !in 1..60) add("geo.locationTimeoutSec fuera de rango")
         if (uiLimits.homeFavoriteMaxArrivals !in 1..20) add("uiLimits.homeFavoriteMaxArrivals fuera de rango")

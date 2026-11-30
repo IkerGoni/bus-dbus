@@ -29,6 +29,13 @@ private fun JsonElement?.double(): Double? =
 private fun JsonElement?.array(): List<JsonElement> = (this as? JsonArray).orEmpty()
 
 private val LINE_DIGITS = Regex("\\d+")
+private val CLOCK_TIME_24H = Regex("^([01]\\d|2[0-3]):([0-5]\\d)$")
+
+/** Valida formato estricto 24 h `HH:mm`; devuelve `null` si no cumple. */
+fun sanitizeClockTime(raw: String): String? {
+    val trimmed = raw.trim()
+    return trimmed.takeIf { CLOCK_TIME_24H.matches(it) }
+}
 
 private fun parseArrival(raw: JsonObject, fetchedAtMs: Long): Arrival? {
     val itinerario = raw["itinerario"].obj() ?: return null
@@ -43,7 +50,7 @@ private fun parseArrival(raw: JsonObject, fetchedAtMs: Long): Arrival? {
         internalLineId = linea?.get("id").str(),
         destination = itinerario["destino"].str().ifEmpty { itinerario["nombre"].str() },
         minutesAtFetch = maxOf(0, minutes.roundToInt()),
-        clockTime = raw["hora"].str().ifEmpty { null },
+        clockTime = sanitizeClockTime(raw["hora"].str()),
         source = if (raw["tipo"].double() == 1.0) ArrivalSource.LIVE else ArrivalSource.SCHEDULED,
         fetchedAtMs = fetchedAtMs,
         colorArgb = linea?.get("color").double()?.toLong()?.toInt(),
