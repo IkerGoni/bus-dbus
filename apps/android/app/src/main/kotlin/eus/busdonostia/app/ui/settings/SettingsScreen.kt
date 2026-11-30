@@ -64,22 +64,22 @@ import eus.busdonostia.app.domain.Catalog
 import eus.busdonostia.app.ui.components.TransitSegmentedControl
 import eus.busdonostia.app.ui.components.BorderedCard
 import eus.busdonostia.app.ui.ScreenChrome
+import eus.busdonostia.app.domain.ClockDriftDiagnostic
+import eus.busdonostia.app.ui.components.InfoBanner
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SectionLabel
 import eus.busdonostia.app.ui.components.SkeletonList
+import eus.busdonostia.app.ui.components.formatCatalogDate
+import eus.busdonostia.app.ui.components.formatMediumDateTime24h
 import eus.busdonostia.app.ui.system.BatteryGuideSheet
 import eus.busdonostia.app.ui.system.notificationSettingsIntent
 import eus.busdonostia.app.ui.system.openExternalUrl
 import eus.busdonostia.app.ui.system.openSettings
 import eus.busdonostia.app.ui.system.privacyPolicyIntent
-import eus.busdonostia.app.ui.system.readSystemStatus
+import eus.busdonostia.app.data.system.readSystemStatus
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
 import eus.busdonostia.app.ui.theme.MonoClock
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Locale
 
 /** A07 · Ajustes. */
@@ -91,6 +91,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     val locale = Locale.forLanguageTag(appLanguage.tag)
     val theme by container.settings.theme.collectAsStateWithLifecycle()
     val lastFetchMs by container.settings.lastLiveFetchMs.collectAsStateWithLifecycle()
+    val batteryLateTrigger by container.settings.batteryLateTriggerDetected.collectAsStateWithLifecycle()
+    val clockDrift by container.clockDrift.collectAsStateWithLifecycle()
     val catalog by container.catalog.collectAsStateWithLifecycle()
 
     var status by remember { mutableStateOf(readSystemStatus(context)) }
@@ -187,6 +189,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                         warnFg = colors.onWarningContainer,
                     )
                     if (!status.batteryUnrestricted) {
+                        if (batteryLateTrigger) {
+                            Hint(stringResource(R.string.settings_battery_late_trigger_hint))
+                        }
                         ActionButton(stringResource(R.string.settings_battery_change)) {
                             showBatteryGuide = true
                         }
@@ -220,6 +225,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                     ?: stringResource(R.string.settings_live_never),
                                 mono = lastFetchMs != null,
                             )
+                            ClockDriftNotice(clockDrift)
                         }
                     }
                 }
@@ -330,14 +336,21 @@ private fun StatusPill(
     }
 }
 
-private fun catalogDate(catalog: Catalog, locale: Locale): String? = runCatching {
-    DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(locale)
-        .format(Instant.parse(catalog.generatedAt).atZone(ZoneId.systemDefault()))
-}.getOrNull()
+@Composable
+internal fun ClockDriftNotice(clockDrift: ClockDriftDiagnostic?) {
+    if (clockDrift == null) return
+    InfoBanner(
+        visible = true,
+        text = stringResource(R.string.settings_clock_drift_banner, clockDrift.driftMinutes),
+        warning = true,
+    )
+}
 
-private fun liveDate(ms: Long, locale: Locale): String =
-    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT, FormatStyle.SHORT).withLocale(locale)
-        .format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+internal fun catalogDate(catalog: Catalog, locale: Locale): String? =
+    formatCatalogDate(catalog.generatedAt, locale)
+
+internal fun liveDate(ms: Long, locale: Locale): String =
+    formatMediumDateTime24h(ms, locale)
 
 @Composable
 private fun CardColumn(content: @Composable () -> Unit) {

@@ -5,6 +5,7 @@ import eus.busdonostia.app.data.Warn
 import eus.busdonostia.app.data.await
 import eus.busdonostia.app.data.logcatWarn
 import eus.busdonostia.app.domain.AlertsConfig
+import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.GeoConfig
 import eus.busdonostia.app.domain.PollingConfig
@@ -77,6 +78,9 @@ class ConfigRepository(
     private val _alertsConfig = MutableStateFlow(state.value.alerts)
     val alertsConfig: StateFlow<AlertsConfig> = _alertsConfig.asStateFlow()
 
+    private val _arrivalDisplayConfig = MutableStateFlow(state.value.arrivalDisplay)
+    val arrivalDisplayConfig: StateFlow<ArrivalDisplayConfig> = _arrivalDisplayConfig.asStateFlow()
+
     private val _geoConfig = MutableStateFlow(state.value.geo)
     val geoConfig: StateFlow<GeoConfig> = _geoConfig.asStateFlow()
 
@@ -113,6 +117,7 @@ class ConfigRepository(
         _pollingConfig.value = next.polling
         _freshnessConfig.value = next.freshness
         _alertsConfig.value = next.alerts
+        _arrivalDisplayConfig.value = next.arrivalDisplay
         _geoConfig.value = next.geo
         _uiLimitsConfig.value = next.uiLimits
     }

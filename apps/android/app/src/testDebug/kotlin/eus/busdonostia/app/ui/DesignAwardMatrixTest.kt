@@ -47,8 +47,8 @@ import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.DegradedReason
-import eus.busdonostia.app.ui.alerts.AlertEditContentView
 import eus.busdonostia.app.ui.alerts.AlertEditUiState
+import eus.busdonostia.app.ui.alerts.AlertEditorSheetContent
 import eus.busdonostia.app.ui.components.LocalBottomDockInset
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.components.clockOf
@@ -151,29 +151,17 @@ class DesignAwardMatrixTest(
                                     expandedKey = null,
                                     onToggleFavorite = {},
                                     onRefresh = {},
-                                    onQuickAlert = {},
+                                    onOpenAlertEditor = {},
                                 )
-                                Screen.EDITOR -> AlertEditContentView(
+                                Screen.EDITOR -> AlertEditorSheetContent(
                                     state = AlertEditUiState(
                                         loading = false,
                                         draft = AlertDraft(stopId = catalogStop.cod, lineId = "28", minutesAhead = 15),
                                         stopName = catalogStop.desc,
                                         stopLines = listOf("28"),
+                                        destinations = listOf("Ospitaleak"),
                                     ),
                                     modeChannelNotice = BlockedChannelNotice.NONE,
-                                    onDone = {},
-                                    onOpenChannelSettings = {},
-                                    onOpenStopPicker = {},
-                                    onCloseStopPicker = {},
-                                    onStopQuery = {},
-                                    onSelectStop = {},
-                                    onSelectLine = {},
-                                    onSelectDestination = {},
-                                    onSetMinutes = {},
-                                    onSetMode = {},
-                                    onSave = {},
-                                    onConfirmConflict = {},
-                                    onDismissConflict = {},
                                 )
                                 Screen.STOPS -> StopsContentView(
                                     state = StopsUiState(
@@ -199,7 +187,7 @@ class DesignAwardMatrixTest(
                                     onToggleStopStar = {},
                                     onSelectLine = {},
                                     onRefresh = {},
-                                    onCreateAlert = { _, _, _ -> },
+                                    onOpenAlertEditor = {},
                                 )
                             }
                         }
@@ -215,23 +203,23 @@ class DesignAwardMatrixTest(
         checkUi(::assertTouchTargets)
 
         compose.runOnIdle { screen.value = Screen.EDITOR }
-        assertIconContrast(context.getString(R.string.back), background, renderedView)
+        compose.onNodeWithText(context.getString(R.string.alert_new_title)).assertDoesNotExist()
         val save = compose.onNode(hasClickAction() and hasText(context.getString(R.string.alert_save)))
-            .assertIsDisplayed().fetchSemanticsNode()
-        assertTrue("Guardar queda encima del inset inferior", save.boundsInRoot.bottom <= 640f - navigationInset)
-        val presets = listOf(2, 5, 8, 10, 15).map { context.getString(R.string.alert_minutes_chip, it) }
+            .performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+        assertTrue("Guardar queda dentro del viewport", save.boundsInRoot.bottom <= 640f)
+        val presets = listOf(5, 10, 15).map { context.getString(R.string.alert_minutes_chip, it) }
         val presetRowTop = presets.map { label ->
             val chip = compose.onNode(hasClickAction() and hasText(label))
             chip.performScrollTo().assertIsDisplayed()
             chip.fetchSemanticsNode().boundsInRoot.top
         }
-        assertEquals("Cinco presets en la misma fila", 1, presetRowTop.distinct().size)
+        assertEquals("Tres presets en la misma fila", 1, presetRowTop.distinct().size)
         presets.forEach { checkUi { assertTextFits(it) } }
         checkUi(::assertTouchTargets)
-        checkUi { assertTextFits(context.getString(R.string.alert_step_minutes).uppercase()) }
         compose.onNodeWithContentDescription(context.getString(R.string.alert_minutes_slider))
             .performScrollTo().assertIsDisplayed()
         checkUi { assertTextFits(context.getString(R.string.alert_mode_notification)) }
+        checkUi { assertTextFits(context.getString(R.string.alert_sheet_once_caption)) }
         checkUi { assertCounterFits(context.getString(R.string.alert_minutes_readout, 15), "15") }
         checkUi(::assertTouchTargets)
 

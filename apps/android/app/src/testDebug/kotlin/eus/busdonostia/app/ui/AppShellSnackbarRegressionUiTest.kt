@@ -32,6 +32,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -55,12 +56,14 @@ import eus.busdonostia.app.domain.AlertDetail
 import eus.busdonostia.app.domain.AlertItem
 import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.ComputedAlertStatus
+import eus.busdonostia.app.ui.alerts.AlertEditorRequest
+import eus.busdonostia.app.ui.alerts.AlertEditorSheet
 import eus.busdonostia.app.ui.alerts.AlertsContentView
 import eus.busdonostia.app.ui.alerts.AlertsUiState
 import eus.busdonostia.app.ui.components.LocalBottomDockInset
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
-import eus.busdonostia.app.ui.system.SystemStatus
+import eus.busdonostia.app.data.system.SystemStatus
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.MotionTokens
@@ -143,9 +146,9 @@ class AppShellSnackbarRegressionUiTest {
             alertsUndoBounds.bottom > alertsDockBounds.top - fabAllowance - navBarDp,
         )
 
-        // Navega mediante FAB a AlertEditScreen: pausa a mitad de salida del dock (50 ms de 200 ms).
+        // Navega desde Mis avisos a Ajustes: pausa a mitad de salida del dock (50 ms de 200 ms).
         observedViewportPaddings.clear()
-        compose.runOnUiThread { navController.navigate(DetailRoutes.alertNew()) }
+        compose.runOnUiThread { navController.navigate(DetailRoutes.SETTINGS) }
         compose.mainClock.advanceTimeBy(50L)
         compose.waitForIdle()
 
@@ -295,7 +298,7 @@ class AppShellSnackbarRegressionUiTest {
     }
 
     @Test
-    fun snackbarDeshacerNoSolapaFabSalienteRealDeMisAvisosDurantePushANuevoAviso() {
+    fun snackbarDeshacerNoSolapaFabSalienteRealDeMisAvisosDurantePushYFabAbreHoja() {
         compose.mainClock.autoAdvance = false
         lateinit var hostView: View
         val snackbar = SnackbarHostState()
@@ -310,18 +313,14 @@ class AppShellSnackbarRegressionUiTest {
         )
         val showSnackbarTrigger = mutableStateOf(false)
         val observedViewportPaddings = mutableListOf<PaddingValues>()
+        val openedEditorRequests = mutableListOf<AlertEditorRequest>()
 
         compose.setContent {
             RealAlertsFabShellHarness(
                 alertsState = alertsState,
                 snackbarHostState = snackbar,
                 showUndoSnackbar = showSnackbarTrigger.value,
-                onDeleteAlert = { rule ->
-                    alertsState.value = alertsState.value.copy(
-                        active = alertsState.value.active.filterNot { it.rule.id == rule.id },
-                    )
-                    showSnackbarTrigger.value = true
-                },
+                onOpenEditor = { openedEditorRequests += it },
                 onViewReady = { hostView = it },
                 onViewportPadding = { observedViewportPaddings += it },
             )
@@ -338,12 +337,22 @@ class AppShellSnackbarRegressionUiTest {
         val newAlertLabel = context.getString(R.string.alerts_new)
         val steadyDockBounds = compose.onNodeWithTag("app-shell-bottom-dock").getUnclippedBoundsInRoot()
 
-        // Borra uno de los dos avisos: queda un aviso activo, el FAB real sigue visible y aparece el snackbar «Deshacer».
-        compose.onNodeWithText("Miramon").performClick()
-        compose.mainClock.advanceTimeBy(MotionTokens.Transitions.INFO_BANNER_MS.toLong() + 100L)
+        // 1. El FAB real de Mis avisos abre la hoja única (New()) en vez de empujar una ruta alert/new.
+        alertsFabNode(newAlertLabel).performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
-        compose.onNodeWithText(context.getString(R.string.alert_delete))
-            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.advanceTimeBy(500L)
+        compose.waitForIdle()
+        assertEquals(listOf(AlertEditorRequest.New()), openedEditorRequests)
+        compose.onNodeWithTag("alert-editor-sheet").assertExists()
+
+        // Cierra la hoja y simula borrado tras editar (queda 1 aviso activo, el FAB sigue visible y aparece el snackbar).
+        compose.runOnUiThread {
+            alertsState.value = alertsState.value.copy(
+                active = alertsState.value.active.drop(1),
+            )
+            showSnackbarTrigger.value = true
+        }
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(300L)
@@ -358,16 +367,17 @@ class AppShellSnackbarRegressionUiTest {
             steadySurfaceBounds.bottom <= steadyFabBounds.top,
         )
 
-        // Pulsa el FAB real «Nuevo aviso» y detiene el reloj a 65 ms del push (dock parcialmente oculto y FAB aún expuesto).
+        // 2. Pulsa Ajustes en Mis avisos y detiene el reloj a 65 ms del push (dock parcialmente oculto y FAB aún expuesto).
         observedViewportPaddings.clear()
-        alertsFabNode(newAlertLabel).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithContentDescription(context.getString(R.string.settings_open))
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.advanceTimeBy(65L)
         compose.waitForIdle()
 
         val rootBounds = compose.onNodeWithTag("shell-root").getUnclippedBoundsInRoot()
         val midDockBounds = compose.onNodeWithTag("app-shell-bottom-dock").getUnclippedBoundsInRoot()
         val midFabBounds = alertsFabBounds(newAlertLabel)
-        val midDetailBounds = compose.onNodeWithTag("alert-new-screen").getUnclippedBoundsInRoot()
+        val midDetailBounds = compose.onNodeWithTag("settings-detail-screen").getUnclippedBoundsInRoot()
         val midSurfaceBounds = snackbarSurfaceBounds(deletedMessage, undoLabel)
 
         // Comprueba que el fotograma elegido tiene el dock parcialmente oculto y el FAB real expuesto horizontalmente bajo la superficie del snackbar.
@@ -377,7 +387,7 @@ class AppShellSnackbarRegressionUiTest {
         )
         val exposedFabRight = min(midFabBounds.right.value, midDetailBounds.left.value).dp
         assertTrue(
-            "A los 65 ms el FAB real debe seguir expuesto a la izquierda de Nuevo aviso (fabLeft=${midFabBounds.left}, detailLeft=${midDetailBounds.left})",
+            "A los 65 ms el FAB real debe seguir expuesto a la izquierda de Ajustes (fabLeft=${midFabBounds.left}, detailLeft=${midDetailBounds.left})",
             exposedFabRight > midFabBounds.left,
         )
         assertTrue(
@@ -387,7 +397,7 @@ class AppShellSnackbarRegressionUiTest {
 
         // Criterio principal: la superficie del snackbar NO puede solapar verticalmente el FAB real saliente ni el dock saliente.
         assertTrue(
-            "Durante push Mis avisos -> Nuevo aviso (65 ms), la superficie del snackbar (bottom=${midSurfaceBounds.bottom}) no puede solapar el FAB real saliente (top=${midFabBounds.top})",
+            "Durante push Mis avisos -> Ajustes (65 ms), la superficie del snackbar (bottom=${midSurfaceBounds.bottom}) no puede solapar el FAB real saliente (top=${midFabBounds.top})",
             midSurfaceBounds.bottom <= midFabBounds.top,
         )
         assertTrue(
@@ -404,7 +414,7 @@ class AppShellSnackbarRegressionUiTest {
             observedViewportPaddings.distinct().size,
         )
 
-        // Al finalizar la transición en Nuevo aviso, el dock y el FAB desaparecen y el snackbar baja limpiamente al inset de sistema.
+        // Al finalizar la transición en Ajustes, el dock y el FAB desaparecen y el snackbar baja limpiamente al inset de sistema.
         compose.mainClock.advanceTimeBy(MotionTokens.Navigation.DETAIL_SLIDE_IN_MS.toLong() + 100L)
         compose.waitForIdle()
         assertTrue(
@@ -413,11 +423,11 @@ class AppShellSnackbarRegressionUiTest {
         )
         val settledSurfaceBounds = snackbarSurfaceBounds(deletedMessage, undoLabel)
         assertTrue(
-            "Asentado en Nuevo aviso la superficie del snackbar (${settledSurfaceBounds.bottom}) despeja el inset inferior (${rootBounds.bottom - navBarDp})",
+            "Asentado en Ajustes la superficie del snackbar (${settledSurfaceBounds.bottom}) despeja el inset inferior (${rootBounds.bottom - navBarDp})",
             settledSurfaceBounds.bottom <= rootBounds.bottom - navBarDp,
         )
         assertTrue(
-            "Asentado en Nuevo aviso la superficie del snackbar (${settledSurfaceBounds.bottom}) descuenta el inset de Scaffold sin doble suma",
+            "Asentado en Ajustes la superficie del snackbar (${settledSurfaceBounds.bottom}) descuenta el inset de Scaffold sin doble suma",
             settledSurfaceBounds.bottom > rootBounds.bottom - navBarDp * 2,
         )
     }
@@ -484,14 +494,16 @@ class AppShellSnackbarRegressionUiTest {
         alertsState: State<AlertsUiState>,
         snackbarHostState: SnackbarHostState,
         showUndoSnackbar: Boolean,
-        onDeleteAlert: (AlertRule) -> Unit,
+        onOpenEditor: (AlertEditorRequest) -> Unit,
         onViewReady: (View) -> Unit,
         onViewportPadding: (PaddingValues) -> Unit,
     ) {
         val message = context.getString(R.string.alert_deleted)
         val undoLabel = context.getString(R.string.undo)
+        var activeEditor by remember { mutableStateOf<AlertEditorRequest?>(null) }
         LaunchedEffect(showUndoSnackbar) {
             if (showUndoSnackbar) {
+                activeEditor = null
                 snackbarHostState.showSnackbar(
                     message = message,
                     actionLabel = undoLabel,
@@ -554,29 +566,41 @@ class AppShellSnackbarRegressionUiTest {
                                             state = alertsState.value,
                                             system = SystemStatus(notificationsEnabled = true, batteryUnrestricted = true),
                                             snackbar = snackbarHostState,
-                                            onNewAlert = { navController.navigate(DetailRoutes.alertNew()) },
+                                            onNewAlert = {
+                                                val req = AlertEditorRequest.New()
+                                                onOpenEditor(req)
+                                                activeEditor = req
+                                            },
+                                            onEditAlert = { id ->
+                                                val req = AlertEditorRequest.Edit(id)
+                                                onOpenEditor(req)
+                                                activeEditor = req
+                                            },
                                             onChooseStop = {},
-                                            onOpenSettings = {},
+                                            onOpenSettings = { navController.navigate(DetailRoutes.SETTINGS) },
                                             onOpenNotificationSettings = {},
                                             onOpenChannelSettings = {},
                                             onRefresh = {},
                                             onSetActive = { _, _ -> },
-                                            onSetAdvance = { _, _ -> },
-                                            onSetMode = { _, _ -> },
-                                            onDelete = onDeleteAlert,
                                         )
                                     }
                                 }
                             }
-                            composable(DetailRoutes.ALERT_NEW) {
+                            composable(DetailRoutes.SETTINGS) {
                                 CompositionLocalProvider(LocalBottomDockInset provides currentDetailInset) {
-                                    AppDestinationContainer(modifier = Modifier.testTag("alert-new-screen")) {
+                                    AppDestinationContainer(modifier = Modifier.testTag("settings-detail-screen")) {
                                         Box(Modifier.fillMaxSize())
                                     }
                                 }
                             }
                         }
                     }
+                }
+                activeEditor?.let { request ->
+                    AlertEditorSheet(
+                        request = request,
+                        onDismiss = { activeEditor = null },
+                    )
                 }
             }
         }
@@ -675,7 +699,7 @@ class AppShellSnackbarRegressionUiTest {
                                 AppDestinationContainer { Box(Modifier.fillMaxSize()) }
                             }
                         }
-                        composable(DetailRoutes.ALERT_NEW) {
+                        composable(DetailRoutes.SETTINGS) {
                             CompositionLocalProvider(LocalBottomDockInset provides detailBottomInset) {
                                 AppDestinationContainer { Box(Modifier.fillMaxSize()) }
                             }

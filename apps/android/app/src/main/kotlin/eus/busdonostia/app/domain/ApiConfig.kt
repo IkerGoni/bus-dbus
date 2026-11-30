@@ -42,7 +42,7 @@ data class AlertsConfig(
     val triggerBufferSec: Int = 0,
     val expirationDays: Int = 7,
     val minMinutesAhead: Int = 1,
-    val maxMinutesAhead: Int = 30,
+    val maxMinutesAhead: Int = 60,
     val maxBadgeCount: Int = 9,
     /**
      * Tope de vigilancia continua (A5-09): pasado este tiempo desde que se guardó el aviso
@@ -52,6 +52,30 @@ data class AlertsConfig(
     val maxWatchHours: Int = 3,
     /** Tiempo máximo que suena un aviso en modo alarma; pasado, se silencia solo. */
     val alarmTimeoutSec: Int = 60,
+    /** Presets rápidos tonales en la hoja de aviso. */
+    val quickPresetMinutes: List<Int> = listOf(5, 10, 15),
+    val sliderFineMaxMinutes: Int = 15,
+    val sliderCoarseStartMinutes: Int = 20,
+    val sliderCoarseStepMinutes: Int = 5,
+    /** Antelación inicial propuesta para llegadas accionables (< 60 min). */
+    val defaultActionableMinutesAhead: Int = 5,
+    /** Antelación inicial propuesta para llegadas lejanas (>= 60 min). */
+    val defaultDistantMinutesAhead: Int = 10,
+    /** Margen mínimo respecto a la ETA al calcular la antelación inicial propuesta. */
+    val initialAdvanceMarginMinutes: Int = 2,
+    /**
+     * Minutos mínimos de retraso en un disparo real respecto a `minutesAhead` para reactivar
+     * el banner de optimización de batería (excluyendo disparos inmediatos previstos al guardar).
+     */
+    val batteryLateTriggerMinMinutes: Int = 1,
+)
+
+@Serializable
+data class ArrivalDisplayConfig(
+    /** Llegadas con <= estos minutos se presentan como «Llegando». */
+    val arrivingMaxMin: Int = 1,
+    /** Umbral mínimo en minutos para considerar una llegada accionable (aviso / horizonte). */
+    val actionableMin: Int = 5,
 )
 
 @Serializable
@@ -59,8 +83,12 @@ data class GeoConfig(
     val walkingSpeedKmh: Double = 4.8,
     /** Factor de recorrido urbano sobre distancia en línea recta. */
     val routeFactor: Double = 1.3,
-    /** Distancia máxima en metros para mostrar minutos a pie estimados. */
+    /** Distancia máxima en metros para calcular una estimación a pie. */
     val maxWalkMeters: Int = 2_000,
+    /** Distancia máxima en metros para mostrar la estimación en Paradas y Detalle. */
+    val walkMinutesDisplayMaxMeters: Int = 1_200,
+    /** Distancia a partir de la cual se considera al usuario fuera de la red Dbus. */
+    val outOfNetworkMeters: Int = 5_000,
     /** Tope máximo de minutos a pie para mostrar estimación. */
     val maxWalkMinutes: Int = 30,
     /** Antigüedad máxima de la última posición del sistema para usarla como atajo. */

@@ -14,6 +14,8 @@ import eus.busdonostia.app.data.live.LiveRepository
 import eus.busdonostia.app.data.location.LocationProvider
 import eus.busdonostia.app.data.settings.SettingsStore
 import eus.busdonostia.app.data.settings.currentAppLanguage
+import eus.busdonostia.app.data.system.offsetAtMs
+import eus.busdonostia.app.data.system.resolveClockZone
 import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.Catalog
 import eus.busdonostia.app.domain.CatalogIndex
@@ -22,12 +24,16 @@ import eus.busdonostia.app.domain.Ticker
 import eus.busdonostia.app.engine.MonitoringStarter
 import eus.busdonostia.app.engine.MonitoringStore
 import eus.busdonostia.app.engine.createNotificationChannels
+import eus.busdonostia.app.domain.ClockDriftDiagnostic
+import eus.busdonostia.app.domain.detectClockDrift
 import eus.busdonostia.app.ui.theme.LineColorRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -115,6 +121,15 @@ class AppContainer internal constructor(
         scope = appScope,
         nowMs = nowMs,
     )
+
+    /** Diagnóstico de deriva de reloj entre el dispositivo y Dbus (P2-1), consumible desde Ajustes y cabeceras. */
+    val clockDrift: StateFlow<ClockDriftDiagnostic?> = combine(
+        live.feeds,
+        configRepository.freshnessConfig,
+    ) { feeds, freshness ->
+        val zone = resolveClockZone(freshness.clockTimeZoneId)
+        detectClockDrift(feeds.values.mapNotNull { it.lastValid }, freshness, zone::offsetAtMs)
+    }.distinctUntilChanged().stateIn(appScope, SharingStarted.Eagerly, null)
 
     val ticker = Ticker(
         scope = appScope,

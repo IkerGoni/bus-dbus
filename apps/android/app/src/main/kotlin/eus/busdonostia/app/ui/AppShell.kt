@@ -52,8 +52,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -65,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +80,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -102,9 +106,14 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
+import eus.busdonostia.app.BusDonostiaApp
+import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.badgeText
-import eus.busdonostia.app.ui.alerts.AlertEditScreen
+import eus.busdonostia.app.ui.alerts.AlertEditorRequest
+import eus.busdonostia.app.ui.alerts.AlertEditorRequestSaver
+import eus.busdonostia.app.ui.alerts.AlertEditorSheet
 import eus.busdonostia.app.ui.alerts.AlertsScreen
+import eus.busdonostia.app.ui.alerts.restoreAlert
 import eus.busdonostia.app.ui.components.AlertBadge
 import eus.busdonostia.app.ui.components.LocalAnimatedVisibilityScope
 import eus.busdonostia.app.ui.components.LocalBottomDockInset
@@ -121,24 +130,17 @@ import eus.busdonostia.app.ui.stopdetail.StopDetailScreen
 import eus.busdonostia.app.ui.stops.StopsScreen
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.MotionTokens
+import kotlinx.coroutines.launch
 import kotlin.math.ceil
 
-/** Rutas de detalle (A05, A03b, A06, A07). Los parámetros son códigos públicos reales. */
+/** Rutas de detalle (A05, A03b, A07). Los parámetros son códigos públicos reales. */
 object DetailRoutes {
     const val STOP = "stop/{stopId}?line={line}&from={from}"
     const val LINE = "line/{lineId}"
-    const val ALERT_NEW = "alert/new?stopId={stopId}&lineId={lineId}&destination={destination}"
     const val SETTINGS = "settings"
 
     /** Tap en la notificación de un aviso (manifest: scheme `dbus`, host `stop`). */
     const val STOP_DEEP_LINK = "dbus://stop/{stopId}?highlightLine={line}"
-
-    fun alertNew(stopId: String? = null, lineId: String? = null, destination: String? = null): String =
-        "alert/new?" + listOfNotNull(
-            stopId?.let { "stopId=${Uri.encode(it)}" },
-            lineId?.let { "lineId=${Uri.encode(it)}" },
-            destination?.let { "destination=${Uri.encode(it)}" },
-        ).joinToString("&")
 
     fun stop(stopId: String, lineId: String? = null, from: String? = null): String =
         "stop/${Uri.encode(stopId)}" + stopRouteQuery(lineId, from)
@@ -501,6 +503,15 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
     val motion = rememberEffectiveMotionTokens()
     val reducedMotion = LocalReducedMotion.current
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val container = remember(context) { (context.applicationContext as BusDonostiaApp).container }
+    val deletedText = stringResource(R.string.alert_deleted)
+    val undoText = stringResource(R.string.undo)
+    var activeAlertEditor by rememberSaveable(stateSaver = AlertEditorRequestSaver) {
+        mutableStateOf<AlertEditorRequest?>(null)
+    }
+    val openAlertEditor: (AlertEditorRequest) -> Unit = { activeAlertEditor = it }
     val transitions = appNavTransitions(
         tabRoutes = tabRoutes,
         motion = motion,
@@ -539,7 +550,13 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
                 ) {
                     appDestination(Destination.HOME.route, isRootTab = true) {
                         CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-                            HomeScreen(onNavigate = navigateTo, onOpenStop = openStop, onOpenLine = openLine, onOpenSettings = openSettings)
+                            HomeScreen(
+                                onNavigate = navigateTo,
+                                onOpenStop = openStop,
+                                onOpenLine = openLine,
+                                onOpenSettings = openSettings,
+                                onOpenAlertEditor = openAlertEditor,
+                            )
                         }
                     }
                     appDestination(Destination.STOPS.route, isRootTab = true) {
@@ -555,31 +572,12 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
                     appDestination(Destination.ALERTS.route, isRootTab = true) {
                         CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
                             AlertsScreen(
-                                onNewAlert = { navController.navigate(DetailRoutes.alertNew()) },
+                                onOpenAlertEditor = openAlertEditor,
                                 onChooseStop = { navigateTo(Destination.STOPS) },
                                 onOpenFavoriteStop = { openStop(it, null, null) },
                                 onOpenSettings = openSettings,
                             )
                         }
-                    }
-                    appDestination(
-                        DetailRoutes.ALERT_NEW,
-                        isRootTab = false,
-                        arguments = listOf("stopId", "lineId", "destination").map { name ->
-                            navArgument(name) {
-                                type = NavType.StringType
-                                nullable = true
-                                defaultValue = null
-                            }
-                        },
-                    ) { entry ->
-                        val args = checkNotNull(entry.arguments)
-                        AlertEditScreen(
-                            stopId = args.getString("stopId"),
-                            lineId = args.getString("lineId"),
-                            destination = args.getString("destination"),
-                            onDone = { navController.popBackStack() },
-                        )
                     }
                     appDestination(DetailRoutes.SETTINGS, isRootTab = false) {
                         SettingsScreen(onBack = { navController.popBackStack() })
@@ -609,7 +607,7 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
                                 highlightLine = args.getString("line"),
                                 sharedOrigin = args.getString("from"),
                                 onBack = { navController.popBackStack() },
-                                onCreateAlert = { stop, line, destination -> navController.navigate(DetailRoutes.alertNew(stop, line, destination)) },
+                                onOpenAlertEditor = openAlertEditor,
                             )
                         }
                     }
@@ -629,6 +627,27 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
                 }
             }
         }
+    }
+
+    activeAlertEditor?.let { request ->
+        AlertEditorSheet(
+            request = request,
+            onDismiss = { activeAlertEditor = null },
+            onDeleted = { deleted ->
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val result = snackbar.showSnackbar(
+                        message = deletedText,
+                        actionLabel = undoText,
+                        withDismissAction = false,
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        container.restoreAlert(deleted)
+                    }
+                }
+            },
+        )
     }
 }
 

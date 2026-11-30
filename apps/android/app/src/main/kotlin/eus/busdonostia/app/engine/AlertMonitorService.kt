@@ -20,7 +20,9 @@ import eus.busdonostia.app.domain.failedTick
 import eus.busdonostia.app.domain.monitorableRules
 import eus.busdonostia.app.domain.nextPollDelayMs
 import eus.busdonostia.app.domain.pollDelayMs
+import eus.busdonostia.app.domain.remainingMinutes
 import eus.busdonostia.app.domain.resumeAfterStop
+import eus.busdonostia.app.data.system.readSystemStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +79,16 @@ class AlertMonitorService : Service() {
             onNotifyWatchExpired = { rule, maxHours -> notifyWatchExpired(this, rule, maxHours) },
             onUpdateMonitoring = { watching, intervalSec -> updateMonitoringNotification(this, watching, intervalSec) },
             unnotified = unnotifiedAlerts,
+            onAlertFired = { firing, now, alertsCfg ->
+                val remaining = remainingMinutes(firing.arrival, now + alertsCfg.triggerBufferSec * 1_000L)
+                container.settings.recordAlertFired(
+                    alertId = firing.rule.id,
+                    minutesAhead = firing.rule.minutesAhead,
+                    remainingAtTriggerMinutes = remaining,
+                    alertsConfig = alertsCfg,
+                    batteryUnrestricted = readSystemStatus(this).batteryUnrestricted,
+                )
+            },
         )
     }
 

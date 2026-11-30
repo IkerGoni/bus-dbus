@@ -10,8 +10,10 @@ import eus.busdonostia.app.data.live.feedView
 import eus.busdonostia.app.data.live.freshnessWakeFlow
 import eus.busdonostia.app.domain.AlertItem
 import eus.busdonostia.app.domain.AlertRule
+import eus.busdonostia.app.domain.AlertTriggerPreview
 import eus.busdonostia.app.domain.AlertsConfig
 import eus.busdonostia.app.domain.Arrival
+import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.Catalog
@@ -23,8 +25,11 @@ import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.Ticker
 import eus.busdonostia.app.domain.UiLimitsConfig
 import eus.busdonostia.app.domain.arrivalRows
+import eus.busdonostia.app.domain.computeAlertTriggerPreview
 import eus.busdonostia.app.domain.filterArrivals
+import eus.busdonostia.app.domain.isActiveGroup
 import eus.busdonostia.app.domain.nextAlert
+import eus.busdonostia.app.domain.normalizeLine
 import eus.busdonostia.app.domain.remainingMinutes
 import eus.busdonostia.app.domain.searchLines
 import eus.busdonostia.app.domain.searchStops
@@ -33,6 +38,7 @@ import eus.busdonostia.app.ui.alerts.alertItems
 import eus.busdonostia.app.ui.alerts.pollStops
 import eus.busdonostia.app.ui.alerts.setAlertActive
 import eus.busdonostia.app.ui.alerts.updateAlert
+import eus.busdonostia.app.domain.ClockDriftDiagnostic
 import eus.busdonostia.app.ui.components.SharedOrigins
 import eus.busdonostia.app.ui.components.recentWalkingMinutesTo
 import eus.busdonostia.app.engine.MonitoringStatus
@@ -71,6 +77,9 @@ data class HomeUiState(
     val alertsLoaded: Boolean = false,
     val nextAlert: AlertItem? = null,
     val nextAlertView: ArrivalsView? = null,
+    val nextAlertTriggerPreview: AlertTriggerPreview = AlertTriggerPreview.NoEta,
+    /** Avisos activos por `(stopId, lineId)` para abrir la hoja en `Edit` al tocar la campana. */
+    val activeAlertsByStopAndLine: Map<Pair<String, String>, AlertRule> = emptyMap(),
     val favorites: List<FavoriteStopCard> = emptyList(),
     val query: String = "",
     val stopResults: List<CatalogStop> = emptyList(),
@@ -78,6 +87,9 @@ data class HomeUiState(
     val refreshing: Boolean = false,
     /** Reservado para horas congeladas del próximo aviso. Siempre null por la política de frescura. */
     val nextAlertFrozenAtMs: Long? = null,
+    val clockDriftDetected: Boolean = false,
+    val freshnessConfig: FreshnessConfig = FreshnessConfig(),
+    val arrivalDisplayConfig: ArrivalDisplayConfig = ArrivalDisplayConfig(),
 ) {
     val loading: Boolean get() = catalogReady == null || !alertsLoaded
     val isEmpty: Boolean get() = !loading && nextAlert == null && favorites.isEmpty()
@@ -127,28 +139,42 @@ internal fun homeUiState(
     nowMs: Long,
     freshnessConfig: FreshnessConfig = FreshnessConfig(),
     alertsConfig: AlertsConfig = AlertsConfig(),
+    arrivalDisplayConfig: ArrivalDisplayConfig = ArrivalDisplayConfig(),
     uiLimitsConfig: UiLimitsConfig = UiLimitsConfig(),
     query: String = "",
     refreshing: Boolean = false,
     monitoringActive: Boolean = true,
+    clockDriftDetected: Boolean = false,
 ): HomeUiState {
     val catalog = catalogResult?.getOrNull()
     if (catalog == null) {
         return HomeUiState(catalogReady = catalogResult?.let { false }, query = query)
     }
+    val items = alerts?.let { alertItems(it, feeds, nowMs, freshnessConfig, alertsConfig) }.orEmpty()
     // «Tu próximo aviso» solo mientras el motor vigila de verdad; si se interrumpió, lo explica Mis avisos.
-    val next = alerts?.takeIf { monitoringActive }?.let { nextAlert(alertItems(it, feeds, nowMs, freshnessConfig, alertsConfig)) }
+    val next = items.takeIf { alerts != null && monitoringActive }?.let(::nextAlert)
+    val nextPreview = next?.let {
+        computeAlertTriggerPreview(it.nextArrival, it.rule.minutesAhead, nowMs, alertsConfig)
+    } ?: AlertTriggerPreview.NoEta
+    val activeByStopAndLine = items
+        .filter { isActiveGroup(it.status) }
+        .associate { (it.rule.stopId to normalizeLine(it.rule.lineId)) to it.rule }
     val searchLimit = uiLimitsConfig.homeSearchLimit
     return HomeUiState(
         catalogReady = true,
         alertsLoaded = alerts != null,
         nextAlert = next,
         nextAlertView = next?.let { feedView(feeds, it.rule.stopId, nowMs, freshnessConfig) },
+        nextAlertTriggerPreview = nextPreview,
+        activeAlertsByStopAndLine = activeByStopAndLine,
         favorites = favoriteCards(catalog, favorites, feeds, nowMs, freshnessConfig, uiLimitsConfig),
         query = query,
         stopResults = searchStops(catalog, query, limit = searchLimit),
         lineResults = searchLines(catalog, query, limit = searchLimit),
         refreshing = refreshing,
+        clockDriftDetected = clockDriftDetected,
+        freshnessConfig = freshnessConfig,
+        arrivalDisplayConfig = arrivalDisplayConfig,
     )
 }
 
@@ -170,6 +196,7 @@ class HomeViewModel internal constructor(
     private val appScope: CoroutineScope,
     private val monitoring: StateFlow<MonitoringStatus> = MutableStateFlow(MonitoringStatus.Watching),
     private val walkingMinutes: suspend (String) -> Int? = { null },
+    private val clockDrift: StateFlow<ClockDriftDiagnostic?> = MutableStateFlow(null),
 ) : ViewModel() {
     constructor(container: AppContainer) : this(
         catalog = container.catalog,
@@ -180,12 +207,16 @@ class HomeViewModel internal constructor(
         config = container.configRepository.config,
         pollWatched = { watchedStops -> container.pollStops(watchedStops) },
         fetchStops = { stops -> container.live.fetchStops(stops) },
-        pauseAlert = { rule -> container.setAlertActive(rule, false) },
+        pauseAlert = { rule ->
+            container.settings.clearExpectedImmediateAlert(rule.id)
+            container.setAlertActive(rule, false)
+        },
         undoPauseAlert = container::updateAlert,
         toggleFavorite = { type, stopId, lineId, atMs -> container.database.favorites().toggle(type, stopId, lineId, atMs) },
         appScope = container.appScope,
         monitoring = container.monitoringStore.status,
         walkingMinutes = { container.recentWalkingMinutesTo(it) },
+        clockDrift = container.clockDrift,
     )
 
     private val query = MutableStateFlow("")
@@ -214,10 +245,12 @@ class HomeViewModel internal constructor(
         nowMs = ticker.currentTimeMs(),
         freshnessConfig = config.value.freshness,
         alertsConfig = config.value.alerts,
+        arrivalDisplayConfig = config.value.arrivalDisplay,
         uiLimitsConfig = config.value.uiLimits,
         query = query.value,
         refreshing = refreshing.value,
         monitoringActive = monitoring.value == MonitoringStatus.Watching,
+        clockDriftDetected = clockDrift.value != null,
     )
 
     private val _state = MutableStateFlow(currentState())
@@ -237,7 +270,8 @@ class HomeViewModel internal constructor(
                             inputs,
                             liveAndConfig,
                             monitoring,
-                        ) { catalogResult, input, (allFeeds, nowMs, cfg), monitoringStatus ->
+                            clockDrift,
+                        ) { catalogResult, input, (allFeeds, nowMs, cfg), monitoringStatus, drift ->
                             homeUiState(
                                 catalogResult = catalogResult,
                                 favorites = input.favorites,
@@ -246,10 +280,12 @@ class HomeViewModel internal constructor(
                                 nowMs = nowMs,
                                 freshnessConfig = cfg.freshness,
                                 alertsConfig = cfg.alerts,
+                                arrivalDisplayConfig = cfg.arrivalDisplay,
                                 uiLimitsConfig = cfg.uiLimits,
                                 query = input.query,
                                 refreshing = input.refreshing,
                                 monitoringActive = monitoringStatus == MonitoringStatus.Watching,
+                                clockDriftDetected = drift != null,
                             )
                         }.distinctUntilChanged().collect { _state.value = it }
                     } else {

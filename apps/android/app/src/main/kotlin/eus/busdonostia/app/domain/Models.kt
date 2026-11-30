@@ -1,5 +1,7 @@
 package eus.busdonostia.app.domain
 
+import kotlinx.serialization.Serializable
+
 /*
  * Modelos canónicos (docs/07-android-mvp/docs/02-domain-contracts.md §1).
  * Kotlin puro: sin dependencias de Android.
@@ -14,6 +16,7 @@ enum class ArrivalSource { LIVE, SCHEDULED }
  */
 enum class StopFeedStatus { OK, NO_SERVICE, EMPTY, API_ERROR }
 
+@Serializable
 data class Arrival(
     /** Siempre código público ("28"). */
     val lineId: String,
@@ -70,7 +73,7 @@ data class AlertRule(
     val lineId: String,
     /** Filtro de destino (paridad con el bot). */
     val destination: String? = null,
-    /** Entero 1..30. */
+    /** Entero en `alerts.minMinutesAhead..alerts.maxMinutesAhead` (1..60 por defecto). */
     val minutesAhead: Int,
     val active: Boolean = true,
     val createdAtMs: Long,

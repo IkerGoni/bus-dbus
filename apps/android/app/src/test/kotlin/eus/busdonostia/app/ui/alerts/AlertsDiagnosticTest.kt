@@ -3,7 +3,7 @@ package eus.busdonostia.app.ui.alerts
 import eus.busdonostia.app.domain.AlertMode
 import eus.busdonostia.app.engine.MonitoringStopReason
 import eus.busdonostia.app.ui.system.BlockedChannelNotice
-import eus.busdonostia.app.ui.system.SystemStatus
+import eus.busdonostia.app.data.system.SystemStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -31,5 +31,27 @@ class AlertsDiagnosticTest {
         assertEquals(AlertsDiagnostic.PollWarning, alertsDiagnostic(unrestricted, modes, null, true))
         assertNull(alertsDiagnostic(unrestricted, modes, null, false))
         assertNull(alertsDiagnostic(withChannel, emptyList(), reason, false))
+    }
+
+    @Test
+    fun `descartar el banner de bateria lo oculta hasta su reactivacion`() {
+        val restricted = SystemStatus(
+            notificationsEnabled = true,
+            batteryUnrestricted = false,
+            arrivalsChannelEnabled = true,
+            alarmChannelEnabled = true,
+        )
+        val modes = listOf(AlertMode.NOTIFICATION)
+        assertEquals(
+            AlertsDiagnostic.BatteryRestricted,
+            alertsDiagnostic(restricted, modes, null, pollWarning = false, batteryBannerDismissed = false),
+        )
+        assertNull(
+            alertsDiagnostic(restricted, modes, null, pollWarning = false, batteryBannerDismissed = true),
+        )
+        assertEquals(
+            AlertsDiagnostic.PollWarning,
+            alertsDiagnostic(restricted, modes, null, pollWarning = true, batteryBannerDismissed = true),
+        )
     }
 }

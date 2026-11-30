@@ -361,6 +361,7 @@ private fun LazyListScope.rows(
         StopCard(
             row = row,
             origin = origin,
+            geoConfig = state.geoConfig,
             onClick = { onOpenStop(row.stopId, row.favoriteLineId, origin) },
             onStar = { onStar(row) },
             modifier = motionAnimateItem(),
@@ -428,6 +429,7 @@ private fun NearbyFootnote(attribution: String?, walkMetersPerMin: Int) {
 private fun StopCard(
     row: StopRow,
     origin: String,
+    geoConfig: eus.busdonostia.app.domain.GeoConfig,
     onClick: () -> Unit,
     onStar: () -> Unit,
     modifier: Modifier = Modifier,
@@ -492,7 +494,7 @@ private fun StopCard(
                         )
                     }
                 }
-                val distance = row.meters?.let { walkingDistanceText(it, row.walkMinutes) }
+                val distance = row.meters?.let { walkingDistanceText(it, row.walkMinutes, geoConfig) }
                 if (distance != null) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,

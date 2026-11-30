@@ -8,17 +8,15 @@ import eus.busdonostia.app.data.db.toDomain
 import eus.busdonostia.app.data.db.toEntity
 import eus.busdonostia.app.data.live.feedView
 import eus.busdonostia.app.domain.AlertItem
-import eus.busdonostia.app.domain.AlertMode
-import eus.busdonostia.app.domain.AlertsConfig
 import eus.busdonostia.app.domain.AlertRule
+import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.ArrivalsView
+import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.groupAlerts
 import eus.busdonostia.app.domain.withActive
 import eus.busdonostia.app.engine.MonitoringStatus
 import eus.busdonostia.app.engine.MonitoringStopReason
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,9 +40,15 @@ data class AlertsUiState(
     val stopViews: Map<String, ArrivalsView> = emptyMap(),
     val refreshing: Boolean = false,
     val monitoring: MonitoringStatus = MonitoringStatus.Loading,
-    val advanceRange: IntRange = AlertsConfig().let { it.minMinutesAhead..it.maxMinutesAhead },
+    val batteryBannerDismissed: Boolean = false,
+    val clockDriftDetected: Boolean = false,
+    val freshnessConfig: FreshnessConfig = FreshnessConfig(),
+    val arrivalDisplayConfig: ArrivalDisplayConfig = ArrivalDisplayConfig(),
 ) {
     val isEmpty: Boolean get() = !loading && active.isEmpty() && silenced.isEmpty()
+
+    /** P1-7: cabecera «Activos N» solo si también hay avisos pausados. */
+    val showActiveSectionHeader: Boolean get() = active.isNotEmpty() && silenced.isNotEmpty()
 
     val monitoringStopReason: MonitoringStopReason? get() = when (monitoring) {
         is MonitoringStatus.Interrupted -> monitoring.reason
@@ -66,12 +70,18 @@ class AlertsViewModel(private val container: AppContainer) : ViewModel() {
         container.configRepository.config,
     ) { feeds, nowMs, cfg -> Triple(feeds, nowMs, cfg) }
 
+    private val diagnostics = combine(
+        container.monitoringStore.status,
+        container.settings.batteryBannerDismissed,
+        container.clockDrift.map { it != null }.distinctUntilChanged(),
+    ) { monitoring, batteryDismissed, clockDrift -> Triple(monitoring, batteryDismissed, clockDrift) }
+
     val state: StateFlow<AlertsUiState> = combine(
         container.alerts,
         liveAndConfig,
         refreshing,
-        container.monitoringStore.status,
-    ) { rules, (feeds, nowMs, cfg), isRefreshing, monitoring ->
+        diagnostics,
+    ) { rules, (feeds, nowMs, cfg), isRefreshing, (monitoring, batteryDismissed, clockDrift) ->
         if (rules == null) return@combine AlertsUiState()
         val (active, silenced) = groupAlerts(alertItems(rules, feeds, nowMs, cfg.freshness, cfg.alerts))
         AlertsUiState(
@@ -81,7 +91,10 @@ class AlertsViewModel(private val container: AppContainer) : ViewModel() {
             stopViews = stopsToWatch(rules).associateWith { feedView(feeds, it, nowMs, cfg.freshness) },
             refreshing = isRefreshing,
             monitoring = monitoring,
-            advanceRange = cfg.alerts.minMinutesAhead..cfg.alerts.maxMinutesAhead,
+            batteryBannerDismissed = batteryDismissed,
+            clockDriftDetected = clockDrift,
+            freshnessConfig = cfg.freshness,
+            arrivalDisplayConfig = cfg.arrivalDisplay,
         )
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), AlertsUiState())
 
@@ -89,6 +102,8 @@ class AlertsViewModel(private val container: AppContainer) : ViewModel() {
     suspend fun pollWhileVisible() = container.pollStops(container.alerts.filterNotNull().map(::stopsToWatch))
 
     fun resumeMonitoring() = container.monitoring.resume()
+
+    fun dismissBatteryBanner() = container.settings.dismissBatteryBanner()
 
     fun refresh() {
         val rules = container.alerts.value ?: return
@@ -102,15 +117,10 @@ class AlertsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun setActive(rule: AlertRule, active: Boolean) =
+    fun setActive(rule: AlertRule, active: Boolean) {
+        if (!active) container.settings.clearExpectedImmediateAlert(rule.id)
         update(rule.id) { it.withActive(active, System.currentTimeMillis()) }
-
-    fun setAdvance(rule: AlertRule, minutes: Int) = update(rule.id) { current ->
-        val config = container.configRepository.config.value.alerts
-        if (minutes in config.minMinutesAhead..config.maxMinutesAhead) current.copy(minutesAhead = minutes) else current
     }
-
-    fun setMode(rule: AlertRule, mode: AlertMode) = update(rule.id) { it.copy(mode = mode) }
 
     /** La lectura de la fila actual y el cambio se hacen juntos para preservar otras ediciones. */
     private fun update(id: String, transform: (AlertRule) -> AlertRule) {
@@ -125,18 +135,4 @@ class AlertsViewModel(private val container: AppContainer) : ViewModel() {
             }
         }
     }
-
-    fun delete(rule: AlertRule): Deferred<AlertRule?> =
-        container.appScope.async(start = CoroutineStart.UNDISPATCHED) {
-            writes.withLock {
-                container.database.withTransaction {
-                    val dao = container.database.alerts()
-                    val deleted = dao.findById(rule.id)?.toDomain() ?: return@withTransaction null
-                    dao.delete(rule.id)
-                    deleted
-                }
-            }
-        }
-
-    fun undoDelete(rule: AlertRule) = container.restoreAlert(rule)
 }

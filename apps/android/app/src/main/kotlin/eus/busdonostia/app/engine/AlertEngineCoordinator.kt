@@ -119,6 +119,7 @@ internal class AlertTickRunner(
     private val onNotifyWatchExpired: (AlertRule, Int) -> Unit,
     private val onUpdateMonitoring: (List<AlertRule>, Int) -> Unit,
     private val unnotified: UnnotifiedAlertRegistry,
+    private val onAlertFired: suspend (Firing, Long, AlertsConfig) -> Unit = { _, _, _ -> },
 ) {
     suspend fun executeTick(baseMs: Long, troubleSinceMs: Long?): TickOutcome {
         val alertsCfg = alertsConfig()
@@ -185,7 +186,7 @@ internal class AlertTickRunner(
                     { onNotifyArrival(firing, now, alertsCfg) },
                 )
             ) {
-                ConsumeOutcome.CONSUMED -> Unit
+                ConsumeOutcome.CONSUMED -> onAlertFired(firing, now, alertsCfg)
                 ConsumeOutcome.MUTATED -> mutatedDuringCommit = true
                 ConsumeOutcome.CHANNEL_BLOCKED -> newlyUnnotified += UnnotifiedAlert(firing.rule, UnnotifiedReason.FIRING)
                 ConsumeOutcome.PUBLISH_FAILED -> newlyUnnotified += UnnotifiedAlert(firing.rule, UnnotifiedReason.PUBLISH_FAILED)

@@ -22,13 +22,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import eus.busdonostia.app.AppContainer
 import eus.busdonostia.app.R
+import eus.busdonostia.app.domain.AlertsConfig
 import eus.busdonostia.app.domain.Arrival
+import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
+import eus.busdonostia.app.domain.FreshnessConfig
+import eus.busdonostia.app.domain.GeoConfig
 import eus.busdonostia.app.domain.destinationsMatch
 import eus.busdonostia.app.domain.estimatedArrivalAtMs
 import eus.busdonostia.app.domain.haversineMeters
-import eus.busdonostia.app.domain.walkMinutes
+import eus.busdonostia.app.domain.walkMinutesOrNull
 import eus.busdonostia.app.ui.theme.ArrivalActionable
 import eus.busdonostia.app.ui.theme.ArrivalClock
 import eus.busdonostia.app.ui.theme.ArrivalImminent
@@ -37,22 +41,12 @@ import eus.busdonostia.app.ui.theme.LocalStatusColors
 import eus.busdonostia.app.ui.theme.MonoClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.Duration
-import java.time.Instant
-import java.time.LocalTime
 import java.time.ZoneId
 
-/** Reglas de presentación de llegadas y distancias del contrato de cinco horizontes. */
+/** Reglas de presentación de llegadas y distancias gobernadas por configuración operativa tipada. */
 object ArrivalDisplayFormatter {
-    private const val ARRIVING_MAX_MIN = 1
-    internal const val ACTIONABLE_MIN = 5
     private const val MINUTES_PER_HOUR = 60
-    private const val WALKING_LIMIT_METERS = 1_200L
-    private const val DISTANCE_LIMIT_METERS = 5_000L
     internal const val METERS_PER_KILOMETER = 1_000L
-    private const val ACTIONABLE_PRESET_MIN = 5
-    private const val DISTANT_PRESET_MIN = 10
-    private const val PRESET_MARGIN_MIN = 2
 
     enum class Horizon { ARRIVING, IMMINENT, ACTIONABLE, DISTANT, FROZEN }
 
@@ -60,34 +54,52 @@ object ArrivalDisplayFormatter {
 
     data class WalkingDistance(val meters: Long, val minutes: Int?)
 
-    fun horizon(minutes: Int, frozen: Boolean = false): Horizon = when {
+    fun horizon(
+        minutes: Int,
+        frozen: Boolean = false,
+        config: ArrivalDisplayConfig = ArrivalDisplayConfig(),
+    ): Horizon = when {
         frozen -> Horizon.FROZEN
-        minutes <= ARRIVING_MAX_MIN -> Horizon.ARRIVING
-        minutes < ACTIONABLE_MIN -> Horizon.IMMINENT
+        minutes <= config.arrivingMaxMin -> Horizon.ARRIVING
+        minutes < config.actionableMin -> Horizon.IMMINENT
         minutes < MINUTES_PER_HOUR -> Horizon.ACTIONABLE
         else -> Horizon.DISTANT
     }
 
     fun relativeTime(minutes: Int) = RelativeTime(minutes / MINUTES_PER_HOUR, minutes % MINUTES_PER_HOUR)
 
-    fun walkingDistance(meters: Long, walkMinutes: Int?): WalkingDistance? = when {
-        meters > DISTANCE_LIMIT_METERS -> null
-        meters > WALKING_LIMIT_METERS -> WalkingDistance(meters, null)
-        else -> WalkingDistance(meters, walkMinutes)
+    fun walkingDistance(
+        meters: Long,
+        walkMinutes: Int?,
+        geoConfig: GeoConfig = GeoConfig(),
+    ): WalkingDistance? = when {
+        meters > geoConfig.outOfNetworkMeters -> null
+        meters > minOf(geoConfig.walkMinutesDisplayMaxMeters, geoConfig.maxWalkMeters) -> WalkingDistance(meters, null)
+        else -> WalkingDistance(meters, walkMinutes?.takeIf { it <= geoConfig.maxWalkMinutes })
     }
 
-    fun walkingMinutes(meters: Long, speedKmh: Double): Int? =
-        if (meters <= WALKING_LIMIT_METERS) walkMinutes(meters, walkingSpeedKmh = speedKmh) else null
+    fun walkingMinutes(
+        meters: Long,
+        geoConfig: GeoConfig = GeoConfig(),
+    ): Int? = walkMinutesOrNull(meters, geoConfig).takeIf { meters <= geoConfig.walkMinutesDisplayMaxMeters }
 
-    fun alertTarget(first: ArrivalRow, next: ArrivalRow?): ArrivalRow? =
-        if (first.minutes >= ACTIONABLE_MIN) first else next?.takeIf {
-            it.minutes >= ACTIONABLE_MIN && sameDirection(first.arrival, it.arrival)
+    fun alertTarget(
+        first: ArrivalRow,
+        next: ArrivalRow?,
+        config: ArrivalDisplayConfig = ArrivalDisplayConfig(),
+    ): ArrivalRow? =
+        if (first.minutes >= config.actionableMin) first else next?.takeIf {
+            it.minutes >= config.actionableMin && sameDirection(first.arrival, it.arrival)
         }
 
-    fun earliestArrivalAtMs(rows: List<ArrivalRow>, target: ArrivalRow): Long? {
+    fun earliestArrivalAtMs(
+        rows: List<ArrivalRow>,
+        target: ArrivalRow,
+        config: ArrivalDisplayConfig = ArrivalDisplayConfig(),
+    ): Long? {
         val targetAt = estimatedArrivalAtMs(target.arrival)
         val excludedAt = rows.asSequence()
-            .filter { it.minutes < ACTIONABLE_MIN && sameDirection(target.arrival, it.arrival) }
+            .filter { it.minutes < config.actionableMin && sameDirection(target.arrival, it.arrival) }
             .map { estimatedArrivalAtMs(it.arrival) }
             .filter { it < targetAt }
             .maxOrNull() ?: return null
@@ -98,20 +110,33 @@ object ArrivalDisplayFormatter {
         first.lineId == other.lineId &&
             ((first.destination.isBlank() && other.destination.isBlank()) || destinationsMatch(first.destination, other.destination))
 
-    fun initialAlertAdvance(minutes: Int): Int =
-        if (minutes >= MINUTES_PER_HOUR) DISTANT_PRESET_MIN else minOf(ACTIONABLE_PRESET_MIN, minutes - PRESET_MARGIN_MIN)
-
-    /** La hora de Dbus prevalece. Su fecha se deduce de la estimación del fetch, también al cruzar medianoche. */
-    fun arrivalAtMs(arrival: Arrival, zone: ZoneId = ZoneId.systemDefault()): Long {
-        val projected = Instant.ofEpochMilli(estimatedArrivalAtMs(arrival))
-        val clock = arrival.clockTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-            ?: return projected.toEpochMilli()
-        val date = projected.atZone(zone).toLocalDate()
-        return listOf(date.minusDays(1), date, date.plusDays(1))
-            .map { it.atTime(clock).atZone(zone).toInstant() }
-            .minBy { Duration.between(projected, it).abs() }
-            .toEpochMilli()
+    fun initialAlertAdvance(
+        minutes: Int,
+        alertsConfig: AlertsConfig = AlertsConfig(),
+    ): Int {
+        val raw = if (minutes >= MINUTES_PER_HOUR) {
+            alertsConfig.defaultDistantMinutesAhead
+        } else {
+            minOf(alertsConfig.defaultActionableMinutesAhead, minutes - alertsConfig.initialAdvanceMarginMinutes)
+        }
+        return raw.coerceIn(alertsConfig.minMinutesAhead..alertsConfig.maxMinutesAhead)
     }
+
+    /**
+     * Instante estimado de llegada anclado al reloj del móvil (`fetchedAtMs + minutesAtFetch`).
+     * Nunca convierte el campo `hora` publicado por Dbus en base temporal para CTA ni motor (P2-1).
+     */
+    fun arrivalAtMs(arrival: Arrival): Long = estimatedArrivalAtMs(arrival)
+
+    /**
+     * Hora `HH:mm` para mostrar una llegada: reloj del móvil o `hora` de Dbus solo si cuadra dentro
+     * de `freshnessConfig.clockDriftMaxMinutes`.
+     */
+    fun arrivalClockText(
+        arrival: Arrival,
+        freshnessConfig: FreshnessConfig = FreshnessConfig(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String = displayArrivalClock(arrival, freshnessConfig, zone)
 }
 
 internal suspend fun AppContainer.recentWalkingMinutesTo(stopId: String): Int? = withContext(Dispatchers.IO) {
@@ -120,12 +145,16 @@ internal suspend fun AppContainer.recentWalkingMinutesTo(stopId: String): Int? =
     val longitude = stop.lon ?: return@withContext null
     val position = location.recent() ?: return@withContext null
     val meters = haversineMeters(position.latitude, position.longitude, latitude, longitude)
-    ArrivalDisplayFormatter.walkingMinutes(meters, configRepository.config.value.geo.walkingSpeedKmh)
+    ArrivalDisplayFormatter.walkingMinutes(meters, configRepository.config.value.geo)
 }
 
 @Composable
-fun walkingDistanceText(meters: Long, walkMinutes: Int?): String? {
-    val distance = ArrivalDisplayFormatter.walkingDistance(meters, walkMinutes) ?: return null
+fun walkingDistanceText(
+    meters: Long,
+    walkMinutes: Int?,
+    geoConfig: GeoConfig = GeoConfig(),
+): String? {
+    val distance = ArrivalDisplayFormatter.walkingDistance(meters, walkMinutes, geoConfig) ?: return null
     val metersPerKm = ArrivalDisplayFormatter.METERS_PER_KILOMETER
     val label = if (distance.meters < metersPerKm) {
         stringResource(R.string.distance_m, distance.meters)
@@ -139,13 +168,17 @@ fun walkingDistanceText(meters: Long, walkMinutes: Int?): String? {
 fun ArrivalEtaCell(
     row: ArrivalRow,
     next: ArrivalRow?,
+    modifier: Modifier = Modifier,
     frozenAtMs: Long? = null,
     walkMinutes: Int? = null,
-    modifier: Modifier = Modifier,
+    freshnessConfig: FreshnessConfig = FreshnessConfig(),
+    displayConfig: ArrivalDisplayConfig = ArrivalDisplayConfig(),
 ) {
     val arrival = row.arrival
-    val horizon = ArrivalDisplayFormatter.horizon(row.minutes, frozenAtMs != null)
-    val clock = remember(arrival) { clockOf(ArrivalDisplayFormatter.arrivalAtMs(arrival)) }
+    val horizon = ArrivalDisplayFormatter.horizon(row.minutes, frozenAtMs != null, displayConfig)
+    val clock = remember(arrival, freshnessConfig) {
+        ArrivalDisplayFormatter.arrivalClockText(arrival, freshnessConfig)
+    }
     val missesBus = walkMinutes != null && walkMinutes > row.minutes
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val metricColor = if (missesBus) muted else MaterialTheme.colorScheme.onSurface
@@ -175,8 +208,10 @@ fun ArrivalEtaCell(
         }
         if (horizon != ArrivalDisplayFormatter.Horizon.FROZEN) {
             if (showNext) {
-                val nextLabel = if (ArrivalDisplayFormatter.horizon(next.minutes) == ArrivalDisplayFormatter.Horizon.DISTANT) {
-                    val nextClock = remember(next.arrival) { clockOf(ArrivalDisplayFormatter.arrivalAtMs(next.arrival)) }
+                val nextLabel = if (ArrivalDisplayFormatter.horizon(next.minutes, config = displayConfig) == ArrivalDisplayFormatter.Horizon.DISTANT) {
+                    val nextClock = remember(next.arrival, freshnessConfig) {
+                        ArrivalDisplayFormatter.arrivalClockText(next.arrival, freshnessConfig)
+                    }
                     stringResource(R.string.arrival_next_clock, nextClock)
                 } else {
                     stringResource(R.string.arrival_next_minutes, next.minutes)
