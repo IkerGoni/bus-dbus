@@ -110,6 +110,7 @@ import eus.busdonostia.app.BusDonostiaApp
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.badgeText
 import eus.busdonostia.app.ui.alerts.AlertEditorRequest
+import eus.busdonostia.app.ui.alerts.AlertEditorRequestSaver
 import eus.busdonostia.app.ui.alerts.AlertEditorSheet
 import eus.busdonostia.app.ui.alerts.AlertsScreen
 import eus.busdonostia.app.ui.alerts.restoreAlert
@@ -507,7 +508,9 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
     val container = remember(context) { (context.applicationContext as BusDonostiaApp).container }
     val deletedText = stringResource(R.string.alert_deleted)
     val undoText = stringResource(R.string.undo)
-    var activeAlertEditor by remember { mutableStateOf<AlertEditorRequest?>(null) }
+    var activeAlertEditor by rememberSaveable(stateSaver = AlertEditorRequestSaver) {
+        mutableStateOf<AlertEditorRequest?>(null)
+    }
     val openAlertEditor: (AlertEditorRequest) -> Unit = { activeAlertEditor = it }
     val transitions = appNavTransitions(
         tabRoutes = tabRoutes,

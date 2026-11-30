@@ -1,6 +1,24 @@
 package eus.busdonostia.app.ui.alerts
 
 import android.content.Context
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import java.util.Locale
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -39,8 +57,9 @@ import eus.busdonostia.app.ui.home.HomeUiState
 import eus.busdonostia.app.ui.settings.ClockDriftNotice
 import eus.busdonostia.app.ui.stopdetail.StopDetailContent
 import eus.busdonostia.app.ui.stopdetail.StopDetailUiState
-import eus.busdonostia.app.ui.system.SystemStatus
+import eus.busdonostia.app.data.system.SystemStatus
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
+import eus.busdonostia.app.ui.theme.DesignTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -48,6 +67,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Cobertura completa de la hoja única de aviso (P1-1), los seis puntos de entrada,
@@ -334,6 +354,109 @@ class AlertEditorSheetUiTest {
         }
 
         compose.onNodeWithText(context.getString(R.string.settings_clock_drift_banner, 360)).assertExists()
+    }
+
+    @Test
+    fun restauraLaHojaAbiertaYElBorradorDelBuscador() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            var request by rememberSaveable(stateSaver = AlertEditorRequestSaver) {
+                mutableStateOf<AlertEditorRequest?>(null)
+            }
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    androidx.compose.material3.Button(onClick = { request = AlertEditorRequest.New() }) {
+                        androidx.compose.material3.Text(context.getString(R.string.alerts_new))
+                    }
+                    request?.let { AlertEditorSheet(it, onDismiss = { request = null }) }
+                }
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.alerts_new)).performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("Boulevard")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("alert-editor-sheet").assertExists()
+        compose.onNodeWithText("Boulevard", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun tarjetasDeInicioYMisAvisosMantienenPalabrasEnteras() {
+        data class Scenario(
+            val language: String,
+            val fontScale: Float,
+            val width: Int,
+            val home: Boolean,
+            val eta: Boolean,
+        )
+
+        val scenarios = listOf("es", "eu", "en").flatMap { language ->
+            listOf(1f, 1.3f).flatMap { fontScale ->
+                listOf(320, 360).flatMap { width ->
+                    listOf(false, true).flatMap { home ->
+                        listOf(false, true).map { eta -> Scenario(language, fontScale, width, home, eta) }
+                    }
+                }
+            }
+        }
+        val scenario = mutableStateOf(scenarios.first())
+        val now = 1_700_000_000_000L
+        val arrival = Arrival("28", "32", "Loiola–Martutene", 12, null, ArrivalSource.LIVE, now, null)
+        val rule = AlertRule("a1", "1", "Boulevard 9", "28", arrival.destination, 5, true, now)
+        compose.setContent {
+            val case = scenario.value
+            val baseDensity = LocalDensity.current.density
+            val resources = remember(case) {
+                val config = Configuration(context.resources.configuration)
+                config.setLocale(Locale.forLanguageTag(case.language))
+                config.fontScale = case.fontScale
+                context.createConfigurationContext(config)
+            }
+            CompositionLocalProvider(
+                LocalContext provides resources,
+                LocalConfiguration provides resources.resources.configuration,
+                LocalDensity provides Density(baseDensity, case.fontScale),
+            ) {
+                BusDonostiaTheme {
+                    Box(Modifier.requiredWidth(case.width.dp).padding(horizontal = DesignTokens.spacingLg)) {
+                        AlertSummaryCard(
+                            item = AlertItem(
+                                rule, ComputedAlertStatus.ACTIVE, AlertDetail.NONE,
+                                arrival.takeIf { case.eta }, 12.takeIf { case.eta },
+                            ),
+                            stopView = null,
+                            onEdit = {},
+                            onActiveChange = {},
+                            highlightNextAlert = case.home,
+                            triggerPreview = if (case.eta) AlertTriggerPreview.Scheduled(now, 7, 12)
+                            else AlertTriggerPreview.NoEta,
+                        )
+                    }
+                }
+            }
+        }
+        for (case in scenarios) {
+            compose.runOnIdle { scenario.value = case }
+            val tags = if (case.home && case.eta) listOf("alert-card-title", "alert-card-bus")
+            else listOf("alert-card-title")
+            for (tag in tags) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithTag(tag, useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                val result = layouts.single()
+                val text = result.layoutInput.text.text
+                for (line in 0 until result.lineCount - 1) {
+                    val end = result.getLineEnd(line)
+                    assertTrue(
+                        "$case: corte en ${text.take(end)} | ${text.drop(end)}",
+                        !text[end - 1].isLetterOrDigit() || !text[end].isLetterOrDigit(),
+                    )
+                }
+                val lastLine = result.lineCount - 1
+                assertEquals("$case: texto truncado: $text", text.length, result.getLineEnd(lastLine))
+                assertTrue("$case: elipsis en $text", (0..lastLine).none(result::isLineEllipsized))
+            }
+        }
     }
 
     @Test

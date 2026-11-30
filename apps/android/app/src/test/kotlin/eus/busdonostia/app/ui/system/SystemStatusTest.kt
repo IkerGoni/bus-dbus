@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import eus.busdonostia.app.data.system.SystemStatus
+import eus.busdonostia.app.data.system.readSystemStatus
 import eus.busdonostia.app.domain.AlertMode
 import eus.busdonostia.app.engine.CHANNEL_ALARM
 import eus.busdonostia.app.engine.CHANNEL_ARRIVALS

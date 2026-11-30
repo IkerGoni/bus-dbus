@@ -5,32 +5,31 @@ package eus.busdonostia.app.domain
  * (02-domain-contracts.md §1). Puro: sin Android ni java.*. La UI solo pinta y llama a estas funciones.
  */
 
-private const val SLIDER_FINE_MAX_MIN = 15
-private const val SLIDER_COARSE_START_MIN = 20
-private const val SLIDER_COARSE_STEP_MIN = 5
-
 /**
  * Escala por tramos del slider de antelación (P1-1):
  * 1..15 de 1 en 1 y luego 20..max de 5 en 5 (24 posiciones exactas para 1..60).
  */
-fun alertSliderSteps(range: IntRange = AlertsConfig().let { it.minMinutesAhead..it.maxMinutesAhead }): List<Int> {
+fun alertSliderSteps(
+    range: IntRange = AlertsConfig().let { it.minMinutesAhead..it.maxMinutesAhead },
+    config: AlertsConfig = AlertsConfig(),
+): List<Int> {
     if (range.isEmpty()) return emptyList()
     return buildList {
         add(range.first)
-        val fineEnd = minOf(range.last, SLIDER_FINE_MAX_MIN)
+        val fineEnd = minOf(range.last, config.sliderFineMaxMinutes)
         for (minute in maxOf(range.first, 1)..fineEnd) {
             add(minute)
         }
-        var coarse = SLIDER_COARSE_START_MIN
+        var coarse = config.sliderCoarseStartMinutes
         while (coarse <= range.last) {
             if (coarse >= range.first) add(coarse)
-            coarse += SLIDER_COARSE_STEP_MIN
+            coarse += config.sliderCoarseStepMinutes
         }
         add(range.last)
     }.distinct().sorted()
 }
 
-val DEFAULT_ALERT_SLIDER_STEPS: List<Int> = alertSliderSteps(1..60)
+val DEFAULT_ALERT_SLIDER_STEPS: List<Int> = alertSliderSteps()
 
 /** Convierte una posición discreta del slider a minutos reales dentro de [steps]. */
 fun sliderPositionToMinutes(position: Int, steps: List<Int> = DEFAULT_ALERT_SLIDER_STEPS): Int {

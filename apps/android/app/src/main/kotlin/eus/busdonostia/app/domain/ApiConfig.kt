@@ -54,6 +54,9 @@ data class AlertsConfig(
     val alarmTimeoutSec: Int = 60,
     /** Presets rápidos tonales en la hoja de aviso. */
     val quickPresetMinutes: List<Int> = listOf(5, 10, 15),
+    val sliderFineMaxMinutes: Int = 15,
+    val sliderCoarseStartMinutes: Int = 20,
+    val sliderCoarseStepMinutes: Int = 5,
     /** Antelación inicial propuesta para llegadas accionables (< 60 min). */
     val defaultActionableMinutesAhead: Int = 5,
     /** Antelación inicial propuesta para llegadas lejanas (>= 60 min). */
@@ -80,8 +83,10 @@ data class GeoConfig(
     val walkingSpeedKmh: Double = 4.8,
     /** Factor de recorrido urbano sobre distancia en línea recta. */
     val routeFactor: Double = 1.3,
-    /** Distancia máxima en metros para mostrar minutos a pie estimados. */
+    /** Distancia máxima en metros para calcular una estimación a pie. */
     val maxWalkMeters: Int = 2_000,
+    /** Distancia máxima en metros para mostrar la estimación en Paradas y Detalle. */
+    val walkMinutesDisplayMaxMeters: Int = 1_200,
     /** Distancia a partir de la cual se considera al usuario fuera de la red Dbus. */
     val outOfNetworkMeters: Int = 5_000,
     /** Tope máximo de minutos a pie para mostrar estimación. */

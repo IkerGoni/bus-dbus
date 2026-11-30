@@ -134,6 +134,10 @@ data class ApiConfig(
         if (alerts.maxBadgeCount !in 1..99) add("alerts.maxBadgeCount fuera de rango")
         if (alerts.maxWatchHours !in 1..24) add("alerts.maxWatchHours fuera de rango")
         if (alerts.alarmTimeoutSec !in 10..300) add("alerts.alarmTimeoutSec fuera de rango")
+        if (alerts.sliderFineMaxMinutes !in 1..60 ||
+            alerts.sliderCoarseStartMinutes !in (alerts.sliderFineMaxMinutes + 1)..60 ||
+            alerts.sliderCoarseStepMinutes !in 1..60
+        ) add("alerts.slider fuera de rango")
         if (alerts.quickPresetMinutes.isEmpty() || alerts.quickPresetMinutes.size > 6) {
             add("alerts.quickPresetMinutes tamaño inválido")
         } else {
@@ -166,6 +170,7 @@ data class ApiConfig(
         if (geo.walkingSpeedKmh !in 1.0..15.0) add("geo.walkingSpeedKmh fuera de rango")
         if (!geo.routeFactor.isFinite() || geo.routeFactor !in 1.0..3.0) add("geo.routeFactor fuera de rango")
         if (geo.maxWalkMeters !in 200..10_000) add("geo.maxWalkMeters fuera de rango")
+        if (geo.walkMinutesDisplayMaxMeters !in 200..10_000) add("geo.walkMinutesDisplayMaxMeters fuera de rango")
         if (geo.outOfNetworkMeters !in 1_000..50_000 || geo.outOfNetworkMeters < geo.maxWalkMeters) {
             add("geo.outOfNetworkMeters fuera de rango")
         }

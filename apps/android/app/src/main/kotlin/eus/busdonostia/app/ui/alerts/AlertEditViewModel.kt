@@ -22,6 +22,7 @@ import eus.busdonostia.app.domain.DraftError
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.FreshnessLevel
 import eus.busdonostia.app.domain.SavePlan
+import eus.busdonostia.app.domain.alertSliderSteps
 import eus.busdonostia.app.domain.computeAlertTriggerPreview
 import eus.busdonostia.app.domain.computeFreshness
 import eus.busdonostia.app.domain.destinationsMatch
@@ -48,9 +49,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import java.util.UUID
 
 /** Contexto real de llegada al abrir la hoja desde la campana de una fila. */
+@Serializable
 data class AlertArrivalTarget(
     val arrival: Arrival,
     val minutes: Int,
@@ -58,7 +61,9 @@ data class AlertArrivalTarget(
 )
 
 /** Petición única para abrir la hoja de aviso (P1-1). */
+@Serializable
 sealed interface AlertEditorRequest {
+    @Serializable
     data class New(
         val stopId: String? = null,
         val lineId: String? = null,
@@ -66,6 +71,7 @@ sealed interface AlertEditorRequest {
         val target: AlertArrivalTarget? = null,
     ) : AlertEditorRequest
 
+    @Serializable
     data class Edit(
         val alertId: String,
     ) : AlertEditorRequest
@@ -113,6 +119,7 @@ data class AlertEditUiState(
     val minutesRange: IntRange = AlertsConfig().let { it.minMinutesAhead..it.maxMinutesAhead },
     /** Presets tonales configurados (`alerts.quickPresetMinutes`). */
     val quickPresetMinutes: List<Int> = AlertsConfig().quickPresetMinutes,
+    val sliderSteps: List<Int> = alertSliderSteps(),
     /** Caducidad del aviso (`alerts.expirationDays`). */
     val expirationDays: Int = AlertsConfig().expirationDays,
     /** Límite de tiempo sonando como alarma (`alerts.alarmTimeoutSec`). */
@@ -339,6 +346,7 @@ class AlertEditViewModel(
             },
             minutesRange = cfg.alerts.minMinutesAhead..cfg.alerts.maxMinutesAhead,
             quickPresetMinutes = cfg.alerts.quickPresetMinutes,
+            sliderSteps = alertSliderSteps(cfg.alerts.minMinutesAhead..cfg.alerts.maxMinutesAhead, cfg.alerts),
             expirationDays = cfg.alerts.expirationDays,
             alarmTimeoutSec = cfg.alerts.alarmTimeoutSec,
         )
@@ -486,7 +494,9 @@ class AlertEditViewModel(
         if (snapshot.saving || snapshot.saved || snapshot.deletedRule != null) return
         form.update { it.copy(saving = true, conflict = null, saveFailed = false) }
         viewModelScope.launch {
+            var rollbackMarker: (() -> Unit)? = null
             try {
+                container.settings.ready.first { it }
                 val nowMs = container.ticker.currentTimeMs()
                 val db = container.database
                 val dao = db.alerts()
@@ -505,17 +515,6 @@ class AlertEditViewModel(
                         config = alertsCfg,
                     )
                     if (result is SavePlan.Write) {
-                        result.deleteId?.let { dao.delete(it) }
-                        val entity = result.rule.copy(earliestArrivalAtMs = snapshot.earliestArrivalAtMs).toEntity()
-                        if (result.insert) dao.insert(entity) else dao.update(entity)
-                    }
-                    result
-                }
-                when (plan) {
-                    is SavePlan.NeedsConfirmation ->
-                        form.update { it.copy(conflict = ConflictInfo(plan.existing.lineId, plan.existing.stopName)) }
-                    is SavePlan.Write -> {
-                        plan.deleteId?.let(container.settings::clearExpectedImmediateAlert)
                         val (matchedArrival, _) = resolveAlertTargetArrival(
                             draft = draft,
                             entry = draft.stopId?.let { container.live.feeds.value[it] },
@@ -527,20 +526,37 @@ class AlertEditViewModel(
                         )
                         val previewAtSave = computeAlertTriggerPreview(
                             arrival = matchedArrival,
-                            minutesAhead = plan.rule.minutesAhead,
+                            minutesAhead = result.rule.minutesAhead,
                             nowMs = nowMs,
                             config = alertsCfg,
                         )
-                        container.settings.setExpectedImmediateAlert(
-                            alertId = plan.rule.id,
+                        // El motor puede consumir la regla en cuanto Room publique el commit.
+                        val previous = container.settings.setExpectedImmediateAlert(
+                            alertId = result.rule.id,
                             expectedImmediate = previewAtSave is AlertTriggerPreview.ImmediateOnSave,
                         )
+                        rollbackMarker = {
+                            container.settings.setExpectedImmediateAlert(result.rule.id, previous)
+                        }
+                        result.deleteId?.let { dao.delete(it) }
+                        val entity = result.rule.copy(earliestArrivalAtMs = snapshot.earliestArrivalAtMs).toEntity()
+                        if (result.insert) dao.insert(entity) else dao.update(entity)
+                    }
+                    result
+                }
+                rollbackMarker = null
+                when (plan) {
+                    is SavePlan.NeedsConfirmation ->
+                        form.update { it.copy(conflict = ConflictInfo(plan.existing.lineId, plan.existing.stopName)) }
+                    is SavePlan.Write -> {
+                        plan.deleteId?.let(container.settings::clearExpectedImmediateAlert)
                         form.update { it.copy(saved = true) }
                     }
                 }
             } catch (_: SQLiteException) {
                 form.update { it.copy(saveFailed = true) }
             } finally {
+                rollbackMarker?.invoke()
                 form.update { it.copy(saving = false) }
             }
         }

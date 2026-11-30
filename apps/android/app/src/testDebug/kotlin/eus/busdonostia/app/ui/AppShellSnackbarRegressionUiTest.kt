@@ -63,7 +63,7 @@ import eus.busdonostia.app.ui.alerts.AlertsUiState
 import eus.busdonostia.app.ui.components.LocalBottomDockInset
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
-import eus.busdonostia.app.ui.system.SystemStatus
+import eus.busdonostia.app.data.system.SystemStatus
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.MotionTokens

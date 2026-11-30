@@ -10,6 +10,16 @@ class AlertDraftTest {
     private val base = AlertDraft(stopId = "340", stopName = "Pío Baroja 10", lineId = "5", minutesAhead = 5)
 
     @Test
+    fun sliderRespetaTramosDeConfiguracion() {
+        val config = AlertsConfig(
+            sliderFineMaxMinutes = 4,
+            sliderCoarseStartMinutes = 6,
+            sliderCoarseStepMinutes = 3,
+        )
+        assertEquals(listOf(2, 3, 4, 6, 9, 12, 13), alertSliderSteps(2..13, config))
+    }
+
+    @Test
     fun onceValidoYFaltaParadaLineaOAntelacion() {
         assertEquals(emptyList<DraftError>(), validateDraft(base))
         assertEquals(emptyList<DraftError>(), validateDraft(base.copy(minutesAhead = 60)))

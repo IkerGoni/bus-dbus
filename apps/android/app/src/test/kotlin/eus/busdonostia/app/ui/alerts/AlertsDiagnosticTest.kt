@@ -3,7 +3,7 @@ package eus.busdonostia.app.ui.alerts
 import eus.busdonostia.app.domain.AlertMode
 import eus.busdonostia.app.engine.MonitoringStopReason
 import eus.busdonostia.app.ui.system.BlockedChannelNotice
-import eus.busdonostia.app.ui.system.SystemStatus
+import eus.busdonostia.app.data.system.SystemStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

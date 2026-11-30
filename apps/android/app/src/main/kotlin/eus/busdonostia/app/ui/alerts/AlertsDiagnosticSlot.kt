@@ -18,7 +18,7 @@ import eus.busdonostia.app.domain.AlertMode
 import eus.busdonostia.app.engine.MonitoringStopReason
 import eus.busdonostia.app.ui.components.InfoBanner
 import eus.busdonostia.app.ui.system.BlockedChannelNotice
-import eus.busdonostia.app.ui.system.SystemStatus
+import eus.busdonostia.app.data.system.SystemStatus
 import eus.busdonostia.app.ui.system.blockedChannelNoticeForAlerts
 import eus.busdonostia.app.ui.theme.DesignTokens
 

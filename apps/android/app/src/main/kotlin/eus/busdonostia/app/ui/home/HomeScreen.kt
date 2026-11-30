@@ -107,7 +107,7 @@ import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.stops.StopRow
-import eus.busdonostia.app.ui.system.readSystemStatus
+import eus.busdonostia.app.data.system.readSystemStatus
 import eus.busdonostia.app.ui.system.shouldShowSettingsIndicator
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.DesignTokens

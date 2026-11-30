@@ -53,21 +53,19 @@ class ArrivalDisplayFormatterTest {
 
     @Test
     fun walkingDistanceAndMinutesConsumeGeoConfigThresholds() {
-        val defaultGeo = GeoConfig() // maxWalkMeters = 2000, maxWalkMinutes = 30, outOfNetworkMeters = 5000
+        val defaultGeo = GeoConfig()
         assertEquals(4, ArrivalDisplayFormatter.walkingDistance(350, 4, defaultGeo)?.minutes)
-        assertEquals(20, ArrivalDisplayFormatter.walkingDistance(2_000, 20, defaultGeo)?.minutes)
-        assertNull(ArrivalDisplayFormatter.walkingDistance(2_000, 31, defaultGeo)?.minutes)
-        assertEquals(30, ArrivalDisplayFormatter.walkingMinutes(1_800, defaultGeo))
-        assertNull(ArrivalDisplayFormatter.walkingMinutes(2_000, defaultGeo)) // 2000 m * 1.3 / 80 = 33 min > maxWalkMinutes(30)
-        assertNull(ArrivalDisplayFormatter.walkingDistance(2_001, 25, defaultGeo)?.minutes)
-        assertNull(ArrivalDisplayFormatter.walkingMinutes(2_001, defaultGeo))
+        assertEquals(20, ArrivalDisplayFormatter.walkingDistance(1_200, 20, defaultGeo)?.minutes)
+        assertNull(ArrivalDisplayFormatter.walkingDistance(1_201, 20, defaultGeo)?.minutes)
+        assertEquals(20, ArrivalDisplayFormatter.walkingMinutes(1_200, defaultGeo))
+        assertNull(ArrivalDisplayFormatter.walkingMinutes(1_201, defaultGeo))
         assertEquals(5_000L, ArrivalDisplayFormatter.walkingDistance(5_000, 60, defaultGeo)?.meters)
         assertNull(ArrivalDisplayFormatter.walkingDistance(5_001, 61, defaultGeo))
 
-        // Config personalizada (p. ej. 1200 m / 3000 m)
-        val customGeo = GeoConfig(maxWalkMeters = 1_200, outOfNetworkMeters = 3_000)
-        assertEquals(20, ArrivalDisplayFormatter.walkingMinutes(1_200, customGeo))
-        assertNull(ArrivalDisplayFormatter.walkingMinutes(1_201, customGeo))
+        val customGeo = GeoConfig(walkMinutesDisplayMaxMeters = 1_500, outOfNetworkMeters = 3_000)
+        assertEquals(25, ArrivalDisplayFormatter.walkingMinutes(1_500, customGeo))
+        assertNull(ArrivalDisplayFormatter.walkingMinutes(1_501, customGeo))
+        assertNull(ArrivalDisplayFormatter.walkingDistance(1_500, 31, customGeo)?.minutes)
         assertEquals(3_000L, ArrivalDisplayFormatter.walkingDistance(3_000, 40, customGeo)?.meters)
         assertNull(ArrivalDisplayFormatter.walkingDistance(3_001, 41, customGeo))
     }

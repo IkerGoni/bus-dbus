@@ -37,7 +37,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,7 +59,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview as ComposePreview
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.runtime.saveable.Saver
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -73,7 +74,6 @@ import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.AlertTriggerPreview
 import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.DraftError
-import eus.busdonostia.app.domain.alertSliderSteps
 import eus.busdonostia.app.domain.destinationChoices
 import eus.busdonostia.app.domain.minutesToSliderPosition
 import eus.busdonostia.app.domain.sliderEtaInactiveStartFraction
@@ -99,13 +99,40 @@ import eus.busdonostia.app.ui.system.blockedChannelNoticeForMode
 import eus.busdonostia.app.ui.system.channelSettingsIntent
 import eus.busdonostia.app.ui.system.needsNotificationPermission
 import eus.busdonostia.app.ui.system.openSettings
-import eus.busdonostia.app.ui.system.readSystemStatus
+import eus.busdonostia.app.data.system.readSystemStatus
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.CountdownRow
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
 import eus.busdonostia.app.ui.theme.MonoFamily
+import kotlinx.serialization.json.Json
 import kotlin.math.roundToInt
+
+internal val AlertEditorRequestSaver = Saver<AlertEditorRequest?, String>(
+    save = { request -> request?.let { Json.encodeToString<AlertEditorRequest>(it) } },
+    restore = { Json.decodeFromString<AlertEditorRequest>(it) },
+)
+
+/** Conserva el editor abierto en el propietario de la actividad durante una recreación. */
+private class AlertEditorStore : ViewModel() {
+    private var currentRequest: AlertEditorRequest? = null
+    val store = ViewModelStore()
+
+    fun open(request: AlertEditorRequest): ViewModelStore {
+        if (currentRequest != request) {
+            store.clear()
+            currentRequest = request
+        }
+        return store
+    }
+
+    fun dismiss() {
+        currentRequest = null
+        store.clear()
+    }
+
+    override fun onCleared() = dismiss()
+}
 
 /**
  * Hoja modal única de aviso (P1-1): sustituye a `AlertEditScreen`, a la hoja antigua de llegadas
@@ -120,16 +147,19 @@ fun AlertEditorSheet(
 ) {
     val parent = checkNotNull(LocalViewModelStoreOwner.current)
     val factoryOwner = parent as HasDefaultViewModelProviderFactory
+    val editor = appViewModel { AlertEditorStore() }
     val owner = remember(parent, request) {
         object : ViewModelStoreOwner, HasDefaultViewModelProviderFactory by factoryOwner {
-            override val viewModelStore = ViewModelStore()
+            override val viewModelStore = editor.open(request)
         }
     }
-    DisposableEffect(owner) { onDispose(owner.viewModelStore::clear) }
     CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
         AlertEditorSheetHost(
             request = request,
-            onDismiss = onDismiss,
+            onDismiss = {
+                editor.dismiss()
+                onDismiss()
+            },
             onDeleted = onDeleted,
         )
     }
@@ -270,7 +300,7 @@ internal fun AlertEditorSheetContent(
 
                 PiecewiseAdvanceSlider(
                     minutes = state.draft.minutesAhead,
-                    range = state.minutesRange,
+                    steps = state.sliderSteps,
                     etaMinutes = state.liveEtaMinutes,
                     interactionSource = sliderInteraction,
                     dragging = dragging,
@@ -593,14 +623,13 @@ private fun AdvanceValueBlock(
 @Composable
 private fun PiecewiseAdvanceSlider(
     minutes: Int,
-    range: IntRange,
+    steps: List<Int>,
     etaMinutes: Int?,
     interactionSource: MutableInteractionSource,
     dragging: Boolean,
     onChange: (Int) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val steps = remember(range) { alertSliderSteps(range) }
     val maxPosition = (steps.size - 1).coerceAtLeast(1)
     val currentPosition = minutesToSliderPosition(minutes, steps)
     var lastDetent by remember { mutableIntStateOf(currentPosition) }

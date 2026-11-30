@@ -15,11 +15,16 @@ import eus.busdonostia.app.domain.StopFeed
 import eus.busdonostia.app.domain.StopFeedStatus
 import eus.busdonostia.app.domain.remainingMinutes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,6 +40,33 @@ class BatteryBannerSettingsTest {
 
     private fun newStore(scope: CoroutineScope, name: String): SettingsStore =
         SettingsStore({ context.getSharedPreferences(name, Context.MODE_PRIVATE) }, scope)
+
+    @Test
+    fun disparoAntesDeLeerPreferenciasRespetaLaMarcaInmediataPersistida() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val releaseRead = CountDownLatch(1)
+        val prefs = context.getSharedPreferences("battery_banner_delayed_load", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putStringSet("expected_immediate_alerts", setOf("immediate"))
+            .putBoolean("battery_banner_dismissed", true)
+            .commit()
+        val store = SettingsStore({
+            check(releaseRead.await(10, TimeUnit.SECONDS))
+            prefs
+        }, scope)
+        try {
+            val fired = async(start = CoroutineStart.UNDISPATCHED) {
+                store.recordAlertFired("immediate", 5, 2, batteryUnrestricted = false)
+            }
+            releaseRead.countDown()
+            assertFalse(withTimeout(10_000) { fired.await() })
+            assertTrue(store.batteryBannerDismissed.value)
+            assertFalse(store.batteryLateTriggerDetected.value)
+        } finally {
+            releaseRead.countDown()
+            scope.cancel()
+        }
+    }
 
     @Test
     fun descarteYReactivacionDelBannerConDisparoRealYExclusionDeInmediatoPrevisto() = runBlocking {

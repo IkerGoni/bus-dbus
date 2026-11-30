@@ -119,7 +119,7 @@ internal class AlertTickRunner(
     private val onNotifyWatchExpired: (AlertRule, Int) -> Unit,
     private val onUpdateMonitoring: (List<AlertRule>, Int) -> Unit,
     private val unnotified: UnnotifiedAlertRegistry,
-    private val onAlertFired: (Firing, Long, AlertsConfig) -> Unit = { _, _, _ -> },
+    private val onAlertFired: suspend (Firing, Long, AlertsConfig) -> Unit = { _, _, _ -> },
 ) {
     suspend fun executeTick(baseMs: Long, troubleSinceMs: Long?): TickOutcome {
         val alertsCfg = alertsConfig()

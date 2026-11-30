@@ -3,6 +3,7 @@ package eus.busdonostia.app.ui.alerts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,13 +20,17 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.AlertDetail
@@ -160,45 +165,30 @@ fun AlertSummaryCard(
                         is AlertTriggerPreview.ImmediateOnSave -> stringResource(R.string.alert_next_now)
                         AlertTriggerPreview.NoEta -> destination
                     }
-                    Text(
+                    AlertCardTitle(
                         text = headline,
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (triggerPreview is AlertTriggerPreview.Scheduled) {
-                        val busText = stringResource(
-                            R.string.alert_next_bus_eta,
-                            arrivalMinutesText(triggerPreview.remainingMin),
-                        )
-                        Text(
+                    val remaining = when (triggerPreview) {
+                        is AlertTriggerPreview.Scheduled -> triggerPreview.remainingMin
+                        is AlertTriggerPreview.ImmediateOnSave -> triggerPreview.remainingMin
+                        AlertTriggerPreview.NoEta -> null
+                    }
+                    if (remaining != null) {
+                        val busText = stringResource(R.string.alert_next_bus_eta, arrivalMinutesText(remaining))
+                        AlertCardTitle(
                             text = "$destination · $busText",
                             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else if (triggerPreview is AlertTriggerPreview.ImmediateOnSave) {
-                        val busText = stringResource(
-                            R.string.alert_next_bus_eta,
-                            arrivalMinutesText(triggerPreview.remainingMin),
-                        )
-                        Text(
-                            text = "$destination · $busText",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                            tag = "alert-card-bus",
                         )
                     }
                 } else {
-                    Text(
+                    AlertCardTitle(
                         text = destination,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -290,6 +280,39 @@ fun AlertSummaryCard(
                 }
             }
         }
+    }
+}
+
+/** Da prioridad a palabras completas incluso si una sola palabra supera el ancho de la columna. */
+@Composable
+private fun AlertCardTitle(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    tag: String = "alert-card-title",
+) {
+    val breakableText = remember(text) {
+        text.replace("-", "-\u200B").replace("–", "–\u200B")
+    }
+    BoxWithConstraints {
+        val measurer = rememberTextMeasurer()
+        val longestWord = remember(breakableText, measurer, style) {
+            breakableText.split(Regex("[\\s\u200B]+")).maxOf { word ->
+                measurer.measure(word, style = style, softWrap = false).size.width
+            }
+        }
+        val width = constraints.maxWidth
+        val fittedStyle = if (width in 1 until longestWord) {
+            style.copy(fontSize = style.fontSize * (width.toFloat() / longestWord))
+        } else {
+            style
+        }
+        Text(
+            text = breakableText,
+            style = fittedStyle,
+            color = color,
+            modifier = Modifier.testTag(tag),
+        )
     }
 }
 

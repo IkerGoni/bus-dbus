@@ -22,7 +22,7 @@ import eus.busdonostia.app.domain.nextPollDelayMs
 import eus.busdonostia.app.domain.pollDelayMs
 import eus.busdonostia.app.domain.remainingMinutes
 import eus.busdonostia.app.domain.resumeAfterStop
-import eus.busdonostia.app.ui.system.readSystemStatus
+import eus.busdonostia.app.data.system.readSystemStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -76,7 +76,7 @@ import eus.busdonostia.app.ui.system.notificationSettingsIntent
 import eus.busdonostia.app.ui.system.openExternalUrl
 import eus.busdonostia.app.ui.system.openSettings
 import eus.busdonostia.app.ui.system.privacyPolicyIntent
-import eus.busdonostia.app.ui.system.readSystemStatus
+import eus.busdonostia.app.data.system.readSystemStatus
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
 import eus.busdonostia.app.ui.theme.MonoClock

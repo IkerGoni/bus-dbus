@@ -19,7 +19,7 @@ import eus.busdonostia.app.domain.ComputedAlertStatus
 import eus.busdonostia.app.engine.MonitoringStatus
 import eus.busdonostia.app.engine.MonitoringStopReason
 import eus.busdonostia.app.ui.components.LocalReducedMotion
-import eus.busdonostia.app.ui.system.SystemStatus
+import eus.busdonostia.app.data.system.SystemStatus
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule

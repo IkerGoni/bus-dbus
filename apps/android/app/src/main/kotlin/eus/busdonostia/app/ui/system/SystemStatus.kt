@@ -5,15 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.PowerManager
 import android.provider.Settings
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import eus.busdonostia.app.data.settings.AppLanguage
 import eus.busdonostia.app.domain.AlertMode
-import eus.busdonostia.app.engine.CHANNEL_ALARM
-import eus.busdonostia.app.engine.CHANNEL_ARRIVALS
+import eus.busdonostia.app.data.system.SystemStatus
 
 /*
  * Estado real de permisos y ajustes del sistema que afectan a los avisos (A06, A07, A08).
@@ -37,15 +34,6 @@ fun Context.openExternalUrl(intent: Intent) {
     } catch (_: RuntimeException) {
     }
 }
-
-data class SystemStatus(
-    /** Notificaciones de la app activadas (permiso en 13+ y switch del sistema). */
-    val notificationsEnabled: Boolean,
-    /** La app está fuera de la optimización de batería. */
-    val batteryUnrestricted: Boolean,
-    val arrivalsChannelEnabled: Boolean = true,
-    val alarmChannelEnabled: Boolean = true,
-)
 
 enum class BlockedChannelNotice { NONE, BOTH, ARRIVALS, ALARM }
 
@@ -80,17 +68,6 @@ fun shouldShowSettingsIndicator(
     status: SystemStatus,
     clockDriftDetected: Boolean = false,
 ): Boolean = !status.batteryUnrestricted || clockDriftDetected
-
-fun readSystemStatus(context: Context): SystemStatus {
-    val power = context.getSystemService(PowerManager::class.java)
-    val manager = NotificationManagerCompat.from(context)
-    return SystemStatus(
-        notificationsEnabled = manager.areNotificationsEnabled(),
-        batteryUnrestricted = power?.isIgnoringBatteryOptimizations(context.packageName) == true,
-        arrivalsChannelEnabled = manager.getNotificationChannelCompat(CHANNEL_ARRIVALS)?.importance != NotificationManagerCompat.IMPORTANCE_NONE,
-        alarmChannelEnabled = manager.getNotificationChannelCompat(CHANNEL_ALARM)?.importance != NotificationManagerCompat.IMPORTANCE_NONE,
-    )
-}
 
 /** `POST_NOTIFICATIONS` existe desde Android 13; antes no hay nada que pedir. */
 fun needsNotificationPermission(context: Context): Boolean =

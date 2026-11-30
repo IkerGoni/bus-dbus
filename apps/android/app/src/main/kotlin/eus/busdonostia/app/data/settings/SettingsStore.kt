@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Apariencia elegida en A07. */
@@ -111,18 +112,20 @@ class SettingsStore(
     }
 
     /** Marca un aviso guardado como disparo inmediato previsto («Sonará al guardar»). */
-    fun setExpectedImmediateAlert(alertId: String, expectedImmediate: Boolean) {
-        val snapshot = synchronized(immediateLock) {
-            if (expectedImmediate) {
-                expectedImmediateAlertIds.add(alertId)
-            } else {
-                expectedImmediateAlertIds.remove(alertId)
-            }
-            expectedImmediateAlertIds.toSet()
+    fun setExpectedImmediateAlert(alertId: String, expectedImmediate: Boolean): Boolean {
+        val previous = synchronized(immediateLock) {
+            val wasMarked = alertId in expectedImmediateAlertIds
+            if (expectedImmediate) expectedImmediateAlertIds.add(alertId)
+            else expectedImmediateAlertIds.remove(alertId)
+            wasMarked
         }
         scope.launch(Dispatchers.IO) {
-            prefs.edit { putStringSet(KEY_EXPECTED_IMMEDIATE_ALERTS, snapshot) }
+            ready.first { it }
+            synchronized(immediateLock) {
+                prefs.edit { putStringSet(KEY_EXPECTED_IMMEDIATE_ALERTS, expectedImmediateAlertIds.toSet()) }
+            }
         }
+        return previous
     }
 
     /** Elimina la marca de disparo inmediato cuando un aviso se borra o se sustituye. */
@@ -135,16 +138,16 @@ class SettingsStore(
      *
      * @return true si el disparo reactivó el banner/señal de batería.
      */
-    fun recordAlertFired(
+    suspend fun recordAlertFired(
         alertId: String,
         minutesAhead: Int,
         remainingAtTriggerMinutes: Int,
         alertsConfig: AlertsConfig = AlertsConfig(),
         batteryUnrestricted: Boolean,
     ): Boolean {
-        val (wasExpectedImmediate, snapshot) = synchronized(immediateLock) {
-            val removed = expectedImmediateAlertIds.remove(alertId)
-            removed to expectedImmediateAlertIds.toSet()
+        ready.first { it }
+        val wasExpectedImmediate = synchronized(immediateLock) {
+            expectedImmediateAlertIds.remove(alertId)
         }
         val late = !batteryUnrestricted && isLateBatteryTrigger(
             minutesAhead = minutesAhead,
@@ -157,11 +160,13 @@ class SettingsStore(
             _batteryLateTriggerDetected.value = true
         }
         scope.launch(Dispatchers.IO) {
-            prefs.edit {
-                putStringSet(KEY_EXPECTED_IMMEDIATE_ALERTS, snapshot)
-                if (late) {
-                    putBoolean(KEY_BATTERY_BANNER_DISMISSED, false)
-                    putBoolean(KEY_BATTERY_LATE_TRIGGER, true)
+            synchronized(immediateLock) {
+                prefs.edit {
+                    putStringSet(KEY_EXPECTED_IMMEDIATE_ALERTS, expectedImmediateAlertIds.toSet())
+                    if (late) {
+                        putBoolean(KEY_BATTERY_BANNER_DISMISSED, _batteryBannerDismissed.value)
+                        putBoolean(KEY_BATTERY_LATE_TRIGGER, _batteryLateTriggerDetected.value)
+                    }
                 }
             }
         }
