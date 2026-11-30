@@ -1,6 +1,7 @@
 package eus.busdonostia.app.ui
 
 import androidx.compose.ui.unit.dp
+import eus.busdonostia.app.ui.theme.DesignTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -114,15 +115,80 @@ class AppShellNavigationLogicTest {
         )
         assertEquals(
             81.dp,
-            resolveSnackbarBottomClearance(showBottomDock = true, dockInset = 105.dp, systemBottomInset = 24.dp),
+            resolveSnackbarBottomClearance(
+                visibleDockHeight = 105.dp,
+                imeBottomInset = 0.dp,
+                systemBottomInset = 24.dp,
+            ),
+        )
+        assertEquals(
+            44.dp,
+            resolveSnackbarBottomClearance(
+                visibleDockHeight = 68.dp,
+                imeBottomInset = 0.dp,
+                systemBottomInset = 24.dp,
+            ),
+        )
+        assertEquals(
+            232.dp,
+            resolveSnackbarBottomClearance(
+                visibleDockHeight = 68.dp,
+                imeBottomInset = 280.dp,
+                systemBottomInset = 48.dp,
+            ),
         )
         assertEquals(
             0.dp,
-            resolveSnackbarBottomClearance(showBottomDock = false, dockInset = 105.dp, systemBottomInset = 24.dp),
+            resolveSnackbarBottomClearance(
+                visibleDockHeight = 0.dp,
+                imeBottomInset = 0.dp,
+                systemBottomInset = 24.dp,
+            ),
         )
         assertEquals(
             0.dp,
-            resolveSnackbarBottomClearance(showBottomDock = true, dockInset = 20.dp, systemBottomInset = 24.dp),
+            resolveSnackbarBottomClearance(
+                visibleDockHeight = 20.dp,
+                imeBottomInset = 0.dp,
+                systemBottomInset = 24.dp,
+            ),
+        )
+        val expectedFab = DesignTokens.floatingDockHeight + DesignTokens.spacingLg
+        assertEquals(
+            expectedFab,
+            resolveAlertsFabAllowance(
+                route = Destination.ALERTS.route,
+                visibleRoutes = listOf(Destination.ALERTS.route),
+                imeVisible = false,
+                imeBottomInset = 0.dp,
+            ),
+        )
+        assertEquals(
+            expectedFab,
+            resolveAlertsFabAllowance(
+                route = DetailRoutes.ALERT_NEW,
+                visibleRoutes = listOf(Destination.ALERTS.route, DetailRoutes.ALERT_NEW),
+                imeVisible = false,
+                imeBottomInset = 0.dp,
+            ),
+        )
+        assertEquals(
+            0.dp,
+            resolveAlertsFabAllowance(
+                route = DetailRoutes.ALERT_NEW,
+                visibleRoutes = listOf(DetailRoutes.ALERT_NEW),
+                imeVisible = false,
+                imeBottomInset = 0.dp,
+            ),
+        )
+        assertEquals(
+            0.dp,
+            resolveAlertsFabAllowance(
+                route = Destination.ALERTS.route,
+                visibleRoutes = listOf(Destination.ALERTS.route),
+                imeVisible = true,
+                imeBottomInset = 280.dp,
+            ),
         )
     }
 }

@@ -9,8 +9,11 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -36,6 +39,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -76,6 +80,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -116,6 +121,7 @@ import eus.busdonostia.app.ui.stopdetail.StopDetailScreen
 import eus.busdonostia.app.ui.stops.StopsScreen
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.MotionTokens
+import kotlin.math.ceil
 
 /** Rutas de detalle (A05, A03b, A06, A07). Los parámetros son códigos públicos reales. */
 object DetailRoutes {
@@ -178,10 +184,27 @@ internal fun resolveRootBottomDockInset(
 ): Dp = if (imeVisible) systemBottomInset else maxOf(dockInset, systemBottomInset)
 
 internal fun resolveSnackbarBottomClearance(
-    showBottomDock: Boolean,
-    dockInset: Dp,
+    visibleDockHeight: Dp,
+    imeBottomInset: Dp,
     systemBottomInset: Dp,
-): Dp = if (showBottomDock) (dockInset - systemBottomInset).coerceAtLeast(0.dp) else 0.dp
+): Dp {
+    val bottomObstacle = maxOf(systemBottomInset, visibleDockHeight, imeBottomInset)
+    return (bottomObstacle - systemBottomInset).coerceAtLeast(0.dp)
+}
+
+internal fun resolveAlertsFabAllowance(
+    route: String?,
+    visibleRoutes: List<String?>,
+    imeVisible: Boolean,
+    imeBottomInset: Dp,
+): Dp {
+    val alertsVisible = route == Destination.ALERTS.route || Destination.ALERTS.route in visibleRoutes
+    return if (alertsVisible && !imeVisible && imeBottomInset <= 0.dp) {
+        DesignTokens.floatingDockHeight + DesignTokens.spacingLg
+    } else {
+        0.dp
+    }
+}
 
 internal data class AppNavTransitions(
     val enterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition,
@@ -326,6 +349,122 @@ private fun NavGraphBuilder.appDestination(
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
 @Composable
+internal fun AppShellScaffoldLayout(
+    route: String?,
+    visibleRoutes: List<String?>,
+    currentTab: String,
+    tabRoutes: Set<String>,
+    alertBadge: Int,
+    snackbarHostState: SnackbarHostState,
+    onSelectTab: (Destination) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (
+        viewportPadding: PaddingValues,
+        rootBottomInset: Dp,
+        detailBottomInset: Dp,
+    ) -> Unit,
+) {
+    val imeVisible = WindowInsets.isImeVisible
+    val imeBottomInset = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val showBottomDock = shouldShowBottomDock(
+        visibleRoutes = visibleRoutes,
+        tabRoutes = tabRoutes,
+        imeVisible = imeVisible,
+    )
+    val motion = rememberEffectiveMotionTokens()
+    val reducedMotion = LocalReducedMotion.current
+    val contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val systemBottomInset = contentWindowInsets.asPaddingValues().calculateBottomPadding()
+    val density = LocalDensity.current
+    var measuredDockHeightPx by remember { mutableIntStateOf(0) }
+    val fallbackDockInset = systemBottomInset + DesignTokens.floatingDockHeight + DesignTokens.spacingSm * 2 + 1.dp
+    val dockInset = if (measuredDockHeightPx > 0) {
+        maxOf(with(density) { measuredDockHeightPx.toDp() }, systemBottomInset)
+    } else {
+        fallbackDockInset
+    }
+    val rootBottomInset = resolveRootBottomDockInset(
+        dockInset = dockInset,
+        systemBottomInset = systemBottomInset,
+        imeVisible = imeVisible,
+    )
+    val dockTransition = updateTransition(targetState = showBottomDock, label = "bottomDockVisibility")
+    val dockVisibleFraction by dockTransition.animateFloat(
+        transitionSpec = {
+            if (reducedMotion) snap() else tween(motion.dockVisibilityMs, easing = FastOutSlowInEasing)
+        },
+        label = "bottomDockVisibleFraction",
+    ) { visible -> if (visible) 1f else 0f }
+    val visibleDockHeight = with(density) {
+        ceil(dockInset.toPx() * dockVisibleFraction).toDp()
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = contentWindowInsets,
+        snackbarHost = {
+            val aboveAddAlert = resolveAlertsFabAllowance(
+                route = route,
+                visibleRoutes = visibleRoutes,
+                imeVisible = imeVisible,
+                imeBottomInset = imeBottomInset,
+            )
+            val aboveBottomObstacle = resolveSnackbarBottomClearance(
+                visibleDockHeight = visibleDockHeight,
+                imeBottomInset = imeBottomInset,
+                systemBottomInset = systemBottomInset,
+            )
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .testTag("app-shell-snackbar-host")
+                    .padding(
+                        start = DesignTokens.spacingLg,
+                        end = DesignTokens.spacingLg,
+                        bottom = aboveBottomObstacle + aboveAddAlert,
+                    ),
+            )
+        },
+    ) { innerPadding ->
+        val layoutDirection = LocalLayoutDirection.current
+        val viewportPadding = PaddingValues(
+            start = innerPadding.calculateStartPadding(layoutDirection),
+            top = innerPadding.calculateTopPadding(),
+            end = innerPadding.calculateEndPadding(layoutDirection),
+        )
+        Box(Modifier.fillMaxSize()) {
+            content(viewportPadding, rootBottomInset, systemBottomInset)
+            dockTransition.AnimatedVisibility(
+                visible = { it },
+                enter = bottomDockEnterTransition(motion = motion, reducedMotion = reducedMotion),
+                exit = bottomDockExitTransition(motion = motion, reducedMotion = reducedMotion),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("app-shell-bottom-dock")
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .onSizeChanged { size ->
+                            if (size.height > 0) measuredDockHeightPx = size.height
+                        },
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    FloatingNavDock(
+                        currentTab = currentTab,
+                        alertBadge = alertBadge,
+                        onSelect = onSelectTab,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
+@Composable
 fun AppShell(navController: NavHostController = rememberNavController()) {
     var currentTab by rememberSaveable { mutableStateOf(Destination.HOME.route) }
     val route = navController.currentBackStackEntryAsState().value?.destination?.route
@@ -335,12 +474,6 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
         if (route in tabRoutes) currentTab = checkNotNull(route)
     }
 
-    val imeVisible = WindowInsets.isImeVisible
-    val showBottomDock = shouldShowBottomDock(
-        visibleRoutes = visibleEntries.map { it.destination.route },
-        tabRoutes = tabRoutes,
-        imeVisible = imeVisible,
-    )
     val navigateTo: (Destination) -> Unit = { dest ->
         val reselected = dest.route == currentTab
         currentTab = dest.route
@@ -364,193 +497,131 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
     val motion = rememberEffectiveMotionTokens()
     val reducedMotion = LocalReducedMotion.current
     val snackbar = remember { SnackbarHostState() }
-    val contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-    val systemBottomInset = contentWindowInsets.asPaddingValues().calculateBottomPadding()
-    val density = LocalDensity.current
-    var measuredDockHeightPx by remember { mutableIntStateOf(0) }
-    val fallbackDockInset = systemBottomInset + DesignTokens.floatingDockHeight + DesignTokens.spacingSm * 2 + 1.dp
-    val dockInset = if (measuredDockHeightPx > 0) {
-        maxOf(with(density) { measuredDockHeightPx.toDp() }, systemBottomInset)
-    } else {
-        fallbackDockInset
-    }
-    val rootBottomInset = resolveRootBottomDockInset(
-        dockInset = dockInset,
-        systemBottomInset = systemBottomInset,
-        imeVisible = imeVisible,
-    )
     val transitions = appNavTransitions(
         tabRoutes = tabRoutes,
         motion = motion,
         reducedMotion = reducedMotion,
     )
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onBackground,
-        contentWindowInsets = contentWindowInsets,
-        snackbarHost = {
-            val aboveAddAlert = if (route == Destination.ALERTS.route) {
-                DesignTokens.floatingDockHeight + DesignTokens.spacingLg
-            } else {
-                0.dp
-            }
-            val aboveBottomDock = resolveSnackbarBottomClearance(
-                showBottomDock = showBottomDock,
-                dockInset = dockInset,
-                systemBottomInset = systemBottomInset,
-            )
-            SnackbarHost(
-                hostState = snackbar,
-                modifier = Modifier.padding(
-                    start = DesignTokens.spacingLg,
-                    end = DesignTokens.spacingLg,
-                    bottom = aboveBottomDock + aboveAddAlert,
-                ),
-            )
-        },
-    ) { innerPadding ->
-        val layoutDirection = LocalLayoutDirection.current
-        val viewportPadding = PaddingValues(
-            start = innerPadding.calculateStartPadding(layoutDirection),
-            top = innerPadding.calculateTopPadding(),
-            end = innerPadding.calculateEndPadding(layoutDirection),
-        )
-        Box(Modifier.fillMaxSize()) {
-            SharedTransitionLayout {
-                CompositionLocalProvider(
-                    LocalSharedTransitionScope provides this,
-                    LocalRootBottomDockInset provides rootBottomInset,
-                    LocalDetailBottomDockInset provides systemBottomInset,
-                    LocalBottomDockInset provides systemBottomInset,
-                    LocalAppSnackbarHostState provides snackbar,
+    AppShellScaffoldLayout(
+        route = route,
+        visibleRoutes = visibleEntries.map { it.destination.route },
+        currentTab = currentTab,
+        tabRoutes = tabRoutes,
+        alertBadge = badge,
+        snackbarHostState = snackbar,
+        onSelectTab = navigateTo,
+    ) { viewportPadding, rootBottomInset, detailBottomInset ->
+        SharedTransitionLayout {
+            CompositionLocalProvider(
+                LocalSharedTransitionScope provides this,
+                LocalRootBottomDockInset provides rootBottomInset,
+                LocalDetailBottomDockInset provides detailBottomInset,
+                LocalBottomDockInset provides detailBottomInset,
+                LocalAppSnackbarHostState provides snackbar,
+            ) {
+                NavHost(
+                    navController = navController,
+                    startDestination = Destination.HOME.route,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(viewportPadding)
+                        .consumeWindowInsets(viewportPadding)
+                        .background(MaterialTheme.colorScheme.background),
+                    enterTransition = transitions.enterTransition,
+                    exitTransition = transitions.exitTransition,
+                    popEnterTransition = transitions.popEnterTransition,
+                    popExitTransition = transitions.popExitTransition,
                 ) {
-                    NavHost(
-                        navController = navController,
-                        startDestination = Destination.HOME.route,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(viewportPadding)
-                            .consumeWindowInsets(viewportPadding)
-                            .background(MaterialTheme.colorScheme.background),
-                        enterTransition = transitions.enterTransition,
-                        exitTransition = transitions.exitTransition,
-                        popEnterTransition = transitions.popEnterTransition,
-                        popExitTransition = transitions.popExitTransition,
-                    ) {
-                        appDestination(Destination.HOME.route, isRootTab = true) {
-                            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-                                HomeScreen(onNavigate = navigateTo, onOpenStop = openStop, onOpenLine = openLine, onOpenSettings = openSettings)
-                            }
-                        }
-                        appDestination(Destination.STOPS.route, isRootTab = true) {
-                            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-                                StopsScreen(onOpenStop = openStop)
-                            }
-                        }
-                        appDestination(Destination.LINES.route, isRootTab = true) {
-                            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-                                LinesScreen(onOpenLine = openLine)
-                            }
-                        }
-                        appDestination(Destination.ALERTS.route, isRootTab = true) {
-                            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-                                AlertsScreen(
-                                    onNewAlert = { navController.navigate(DetailRoutes.alertNew()) },
-                                    onChooseStop = { navigateTo(Destination.STOPS) },
-                                    onOpenFavoriteStop = { openStop(it, null, null) },
-                                    onOpenSettings = openSettings,
-                                )
-                            }
-                        }
-                        appDestination(
-                            DetailRoutes.ALERT_NEW,
-                            isRootTab = false,
-                            arguments = listOf("stopId", "lineId", "destination").map { name ->
-                                navArgument(name) {
-                                    type = NavType.StringType
-                                    nullable = true
-                                    defaultValue = null
-                                }
-                            },
-                        ) { entry ->
-                            val args = checkNotNull(entry.arguments)
-                            AlertEditScreen(
-                                stopId = args.getString("stopId"),
-                                lineId = args.getString("lineId"),
-                                destination = args.getString("destination"),
-                                onDone = { navController.popBackStack() },
-                            )
-                        }
-                        appDestination(DetailRoutes.SETTINGS, isRootTab = false) {
-                            SettingsScreen(onBack = { navController.popBackStack() })
-                        }
-                        appDestination(
-                            DetailRoutes.STOP,
-                            isRootTab = false,
-                            arguments = listOf(
-                                navArgument("stopId") { type = NavType.StringType },
-                                navArgument("line") {
-                                    type = NavType.StringType
-                                    nullable = true
-                                    defaultValue = null
-                                },
-                                navArgument("from") {
-                                    type = NavType.StringType
-                                    nullable = true
-                                    defaultValue = null
-                                },
-                            ),
-                            deepLinks = listOf(navDeepLink { uriPattern = DetailRoutes.STOP_DEEP_LINK }),
-                        ) { entry ->
-                            val args = checkNotNull(entry.arguments)
-                            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-                                StopDetailScreen(
-                                    stopId = checkNotNull(args.getString("stopId")),
-                                    highlightLine = args.getString("line"),
-                                    sharedOrigin = args.getString("from"),
-                                    onBack = { navController.popBackStack() },
-                                    onCreateAlert = { stop, line, destination -> navController.navigate(DetailRoutes.alertNew(stop, line, destination)) },
-                                )
-                            }
-                        }
-                        appDestination(
-                            DetailRoutes.LINE,
-                            isRootTab = false,
-                            arguments = listOf(navArgument("lineId") { type = NavType.StringType }),
-                        ) { entry ->
-                            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-                                LineDetailScreen(
-                                    lineId = checkNotNull(checkNotNull(entry.arguments).getString("lineId")),
-                                    onBack = { navController.popBackStack() },
-                                    onOpenStop = openStop,
-                                )
-                            }
+                    appDestination(Destination.HOME.route, isRootTab = true) {
+                        CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                            HomeScreen(onNavigate = navigateTo, onOpenStop = openStop, onOpenLine = openLine, onOpenSettings = openSettings)
                         }
                     }
-                }
-            }
-            AnimatedVisibility(
-                visible = showBottomDock,
-                enter = bottomDockEnterTransition(motion = motion, reducedMotion = reducedMotion),
-                exit = bottomDockExitTransition(motion = motion, reducedMotion = reducedMotion),
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .onSizeChanged { size ->
-                            if (size.height > 0) measuredDockHeightPx = size.height
+                    appDestination(Destination.STOPS.route, isRootTab = true) {
+                        CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                            StopsScreen(onOpenStop = openStop)
+                        }
+                    }
+                    appDestination(Destination.LINES.route, isRootTab = true) {
+                        CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                            LinesScreen(onOpenLine = openLine)
+                        }
+                    }
+                    appDestination(Destination.ALERTS.route, isRootTab = true) {
+                        CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                            AlertsScreen(
+                                onNewAlert = { navController.navigate(DetailRoutes.alertNew()) },
+                                onChooseStop = { navigateTo(Destination.STOPS) },
+                                onOpenFavoriteStop = { openStop(it, null, null) },
+                                onOpenSettings = openSettings,
+                            )
+                        }
+                    }
+                    appDestination(
+                        DetailRoutes.ALERT_NEW,
+                        isRootTab = false,
+                        arguments = listOf("stopId", "lineId", "destination").map { name ->
+                            navArgument(name) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            }
                         },
-                ) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    FloatingNavDock(
-                        currentTab = currentTab,
-                        alertBadge = badge,
-                        onSelect = navigateTo,
-                    )
+                    ) { entry ->
+                        val args = checkNotNull(entry.arguments)
+                        AlertEditScreen(
+                            stopId = args.getString("stopId"),
+                            lineId = args.getString("lineId"),
+                            destination = args.getString("destination"),
+                            onDone = { navController.popBackStack() },
+                        )
+                    }
+                    appDestination(DetailRoutes.SETTINGS, isRootTab = false) {
+                        SettingsScreen(onBack = { navController.popBackStack() })
+                    }
+                    appDestination(
+                        DetailRoutes.STOP,
+                        isRootTab = false,
+                        arguments = listOf(
+                            navArgument("stopId") { type = NavType.StringType },
+                            navArgument("line") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                            navArgument("from") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
+                        deepLinks = listOf(navDeepLink { uriPattern = DetailRoutes.STOP_DEEP_LINK }),
+                    ) { entry ->
+                        val args = checkNotNull(entry.arguments)
+                        CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                            StopDetailScreen(
+                                stopId = checkNotNull(args.getString("stopId")),
+                                highlightLine = args.getString("line"),
+                                sharedOrigin = args.getString("from"),
+                                onBack = { navController.popBackStack() },
+                                onCreateAlert = { stop, line, destination -> navController.navigate(DetailRoutes.alertNew(stop, line, destination)) },
+                            )
+                        }
+                    }
+                    appDestination(
+                        DetailRoutes.LINE,
+                        isRootTab = false,
+                        arguments = listOf(navArgument("lineId") { type = NavType.StringType }),
+                    ) { entry ->
+                        CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                            LineDetailScreen(
+                                lineId = checkNotNull(checkNotNull(entry.arguments).getString("lineId")),
+                                onBack = { navController.popBackStack() },
+                                onOpenStop = openStop,
+                            )
+                        }
+                    }
                 }
             }
         }
