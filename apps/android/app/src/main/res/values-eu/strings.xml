@@ -30,6 +30,8 @@
     <string name="distance_m">%1$d m</string>
     <string name="distance_km">%1$.1f km</string>
     <string name="minutes_short">%1$d min</string>
+    <string name="hours_short">%1$d h</string>
+    <string name="hours_minutes_short">%1$d h %2$d min</string>
     <string name="minutes_now">Orain</string>
     <string name="source_live">Zuzenean</string>
     <string name="source_scheduled">Ordutegia</string>
@@ -50,7 +52,7 @@
     <string name="stops_section_results">Emaitzak</string>
     <string name="stops_by_distance">Distantziaren arabera</string>
     <string name="stops_distance_walk">%1$s · %2$d min</string>
-    <string name="stops_walk_estimate_note">Distantzia lerro zuzenean. Oinezko minutuak %1$d m/min-ko aurreikuntza dira.</string>
+    <string name="stops_walk_estimate_note">Distantzia lerro zuzenean. Oinezko minutuek hiriko ibilbidea estimatzen dute (%1$d m/min, bide-faktorearekin).</string>
     <string name="stops_location_title">Ikusi geltoki hurbilenak</string>
     <string name="stops_location_body">Zure kokapena mugikorrean bakarrik erabiltzen dugu geltokiak distantziaren arabera ordenatzeko. Ez da gordetzen ez bidaltzen.</string>
     <string name="stops_location_allow">Baimendu kokapena</string>

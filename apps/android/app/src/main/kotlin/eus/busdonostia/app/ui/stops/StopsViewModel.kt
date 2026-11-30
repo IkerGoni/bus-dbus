@@ -119,6 +119,7 @@ class StopsViewModel(private val container: AppContainer) : ViewModel() {
                         lat = it.lat,
                         lon = it.lon,
                         limit = cfg.uiLimits.nearbyStopsLimit,
+                        geoConfig = cfg.geo,
                         walkingSpeedKmh = cfg.geo.walkingSpeedKmh,
                     ).map { n -> row(n.stop, n.meters, n.walkMinutes) }
                 }
