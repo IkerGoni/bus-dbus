@@ -106,6 +106,14 @@ Config: `alerts.maxMinutesAhead` 30 → 60 en `assets/config.json` (la validaci�
   propia); `[☾ B4]` con la luna a la izquierda solo en tamaño grande; alto y ancho mínimos en vez
   de tamaño fijo; tamaños desde tokens; accesibilidad «Línea nocturna B4».
 
+**Paquete B (P1-2 y P1-3) integrado** en `android/sprint-9-ux` con el merge
+`8eca67b6d341bf9bd8fe3369880a4f1524635d57`. En ese SHA, `./gradlew check assembleDebug` pasó
+con 333/333 tests debug, 263/263 release, lint (0 errores, 40 advertencias) y APK debug. Las
+pruebas cubren el contraste APCA en claro/oscuro y con/sin selección, así como la semántica
+accesible de la tarjeta de B4 en Robolectric. `pnpm run verify` pasó con 55/55 tests y el guard
+de identidad pública dio 0 correos no aprobados y 0 rutas locales. Queda pendiente comprobar
+la locución de TalkBack en móvil físico.
+
 ### P1-4 · Paradas: estrella, chevron, distancia y filtros
 - **Causa de la estrella:** `Text(weight(1f, fill = false))` + `Spacer(weight(1f))`: el espacio se
   reparte al 50 % y la estrella cae en «texto + mitad del resto», distinta según el nombre
