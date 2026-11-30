@@ -18,6 +18,7 @@ import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.Catalog
 import eus.busdonostia.app.domain.Favorite
 import eus.busdonostia.app.domain.Ticker
+import eus.busdonostia.app.domain.mergeLineColors
 import eus.busdonostia.app.engine.MonitoringStarter
 import eus.busdonostia.app.engine.createNotificationChannels
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -65,10 +67,13 @@ class AppContainer(private val app: Application) {
 
     val location = LocationProvider(app) { configRepository.config.value.geo }
 
-    /** Colores de línea vistos en vivo, por código público. */
-    val lineColors: StateFlow<Map<String, Int>> = database.lineColors().observeAll()
-        .map { list -> list.associate { it.lineId to it.colorArgb } }
-        .stateIn(appScope, SharingStarted.Eagerly, emptyMap())
+    /** Colores de línea: oficiales del catálogo offline con override de los vistos en vivo. */
+    val lineColors: StateFlow<Map<String, Int>> = combine(
+        catalog,
+        database.lineColors().observeAll(),
+    ) { catalogResult, list ->
+        mergeLineColors(catalogResult?.getOrNull(), list.associate { it.lineId to it.colorArgb })
+    }.stateIn(appScope, SharingStarted.Eagerly, emptyMap())
 
     /** Favoritos de los 3 tipos, compartidos por todas las pantallas. */
     val favorites: StateFlow<List<Favorite>> = database.favorites().observeAll()

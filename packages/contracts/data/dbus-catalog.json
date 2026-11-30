@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-22T08:16:48.040Z",
+  "generatedAt": "2026-11-30T03:55:39.732Z",
   "source": "http://app.dbus.eus/SSIIMovilWSv2/ws/cons",
   "attribution": "Datos de paradas: Dbus Donostia (API pública SSIIMovilWSv2)",
   "coverage": {
@@ -11,6 +11,7 @@
     {
       "id": "1",
       "cod": "5",
+      "color": -11162842,
       "destinations": [
         "Benta Berri",
         "Boulevard",
@@ -59,6 +60,7 @@
     {
       "id": "4",
       "cod": "8",
+      "color": -6647359,
       "destinations": [
         "Gros - Intxaurrondo",
         "Boulevard",
@@ -94,6 +96,7 @@
     {
       "id": "6",
       "cod": "9",
+      "color": -7028548,
       "destinations": [
         "Egia - Intxaurrondo",
         "Okendo",
@@ -147,6 +150,7 @@
     {
       "id": "8",
       "cod": "13",
+      "color": -1966054,
       "destinations": [
         "Altza",
         "Boulevard",
@@ -225,6 +229,7 @@
     {
       "id": "10",
       "cod": "14",
+      "color": -10651243,
       "destinations": [
         "Bidebieta",
         "Gipuzkoa Plaza",
@@ -281,6 +286,7 @@
     {
       "id": "12",
       "cod": "16",
+      "color": -6169869,
       "destinations": [
         "Igeldo",
         "Pío Baroja - Boulevard"
@@ -338,6 +344,7 @@
     {
       "id": "14",
       "cod": "17",
+      "color": -16730649,
       "destinations": [
         "Amara-Ospitaleak-Miramon",
         "Gros",
@@ -384,6 +391,7 @@
     {
       "id": "16",
       "cod": "18",
+      "color": -2097029,
       "destinations": [
         "Seminario",
         "Gipuzkoa Plaza",
@@ -430,6 +438,7 @@
     {
       "id": "18",
       "cod": "19",
+      "color": -6910789,
       "destinations": [
         "Aiete - Bera Bera",
         "Gipuzkoa Plaza",
@@ -470,6 +479,7 @@
     {
       "id": "20",
       "cod": "21",
+      "color": -5897347,
       "destinations": [
         "Amara-Mutualitateak",
         "Boulevard"
@@ -494,6 +504,7 @@
     {
       "id": "22",
       "cod": "23",
+      "color": -4281600,
       "destinations": [
         "Errondo-Puio",
         "San Bartolome",
@@ -526,6 +537,7 @@
     {
       "id": "24",
       "cod": "24",
+      "color": -2709488,
       "destinations": [
         "Gros-Amara-Antiguo",
         "Amara-Intxaurrondo-Altza",
@@ -589,6 +601,7 @@
     {
       "id": "26",
       "cod": "25",
+      "color": -942143,
       "destinations": [
         "Benta Berri - Añorga - Belartza",
         "Boulevard",
@@ -642,6 +655,7 @@
     {
       "id": "28",
       "cod": "26",
+      "color": -6842084,
       "destinations": [
         "Amara - Riberas - Martutene",
         "Boulevard",
@@ -698,6 +712,7 @@
     {
       "id": "30",
       "cod": "27",
+      "color": -9144551,
       "destinations": [
         "Intxaurrondo - Amara - Antiguo",
         "Amara - Gros - Altza",
@@ -768,6 +783,7 @@
     {
       "id": "32",
       "cod": "28",
+      "color": -811520,
       "destinations": [
         "Amara - Ospitaleak - Miramon",
         "Boulevard",
@@ -813,6 +829,7 @@
     {
       "id": "34",
       "cod": "29",
+      "color": -2073207,
       "destinations": [
         "Intxaurrondo Sur",
         "Boulevard",
@@ -853,6 +870,7 @@
     {
       "id": "36",
       "cod": "31",
+      "color": -6747089,
       "destinations": [
         "Boulevard - Aiete - Ospitaleak",
         "Poligono 27 - Ospitaleak - Miramon",
@@ -953,6 +971,7 @@
     {
       "id": "38",
       "cod": "32",
+      "color": -5941734,
       "destinations": [
         "Puio-Errondo",
         "San Bartolome"
@@ -980,6 +999,7 @@
     {
       "id": "40",
       "cod": "33",
+      "color": -16744880,
       "destinations": [
         "Antiguo-Berio-Igara",
         "Gros-Intxaurrondo-Larratxo",
@@ -1056,6 +1076,7 @@
     {
       "id": "42",
       "cod": "35",
+      "color": -5070741,
       "destinations": [
         "Aiete-Antiguo-Arriola",
         "Antiguo-Aiete-Ospitaleak",
@@ -1125,6 +1146,7 @@
     {
       "id": "44",
       "cod": "36",
+      "color": -16731930,
       "destinations": [
         "Avda. Libertad-San Roque",
         "Avda.Libertad - Gros - Aldakonea",
@@ -1183,6 +1205,7 @@
     {
       "id": "46",
       "cod": "37",
+      "color": -16754022,
       "destinations": [
         "Gipuzkoa Plaza - Estación del Norte - Zorroaga",
         "Avd Libertad - Rodil",
@@ -1228,6 +1251,7 @@
     {
       "id": "48",
       "cod": "38",
+      "color": -4051696,
       "destinations": [
         "Larratxo-Altza-Eskalantegi-Molinao",
         "Trintxerpe-Azkuene"
@@ -1290,6 +1314,7 @@
     {
       "id": "52",
       "cod": "40",
+      "color": -1970688,
       "destinations": [
         "Antiguo-Igara",
         "Gros",
@@ -1337,6 +1362,7 @@
     {
       "id": "54",
       "cod": "41",
+      "color": -7361335,
       "destinations": [
         "Egia-Loiola-Martutene",
         "Gros"
@@ -1382,6 +1408,7 @@
     {
       "id": "58",
       "cod": "B1",
+      "color": -2711705,
       "destinations": [
         "Benta Berri - Añorga",
         "Boulevard"
@@ -1416,6 +1443,7 @@
     {
       "id": "60",
       "cod": "B2",
+      "color": -2711705,
       "destinations": [
         "Aiete - Bera Bera",
         "Boulevard"
@@ -1455,6 +1483,7 @@
     {
       "id": "62",
       "cod": "B3",
+      "color": -2711705,
       "destinations": [
         "Egia - Intxaurrondo - Zubiaurre",
         "Egia - Boulevard"
@@ -1501,6 +1530,7 @@
     {
       "id": "64",
       "cod": "B4",
+      "color": -2711705,
       "destinations": [
         "Amara - Riberas - Martutene",
         "Avda.Madrid - Boulevard"
@@ -1531,6 +1561,7 @@
     {
       "id": "68",
       "cod": "B6",
+      "color": -2711705,
       "destinations": [
         "Altza",
         "Buenavista - Bidebieta - Boulevard"
@@ -1588,6 +1619,7 @@
     {
       "id": "70",
       "cod": "B7",
+      "color": -2711705,
       "destinations": [
         "Igeldo",
         "Boulevard"
@@ -1616,6 +1648,7 @@
     {
       "id": "72",
       "cod": "B8",
+      "color": -2711705,
       "destinations": [
         "Miraconcha - Benta Berri - Seminario",
         "Boulevard"
@@ -1650,6 +1683,7 @@
     {
       "id": "74",
       "cod": "B9",
+      "color": -2711705,
       "destinations": [
         "Amara - Errondo - Puio",
         "Boulevard"
@@ -1680,6 +1714,7 @@
     {
       "id": "76",
       "cod": "B10",
+      "color": -2711705,
       "destinations": [
         "Zubiaurre - Bidebieta - Buenavista - Altza",
         "Boulevard"
@@ -1743,6 +1778,7 @@
     {
       "id": "81",
       "cod": "42",
+      "color": -1988719,
       "destinations": [
         "Aldapa-Egia",
         "Okendo",
@@ -1775,6 +1811,7 @@
     {
       "id": "82",
       "cod": "43",
+      "color": -12425544,
       "destinations": [
         "Antiguo-Unibertsitatea",
         "Amara-Anoeta"
@@ -1810,6 +1847,7 @@
     {
       "id": "87",
       "cod": "45",
+      "color": -10551527,
       "destinations": [
         "Antiguo - Uniber - Etxadi",
         "Antiguo-Estaciones RENFE-Bus Geltokiak"
@@ -1854,6 +1892,7 @@
     {
       "id": "88",
       "cod": "46",
+      "color": -9428349,
       "destinations": [
         "Morlans",
         "Avenida Libertad - San Antonio",
