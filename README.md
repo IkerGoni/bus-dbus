@@ -111,7 +111,7 @@ High output only compounds when the codebase stays coherent, observable, and rel
 
 - **Collision-free parallel lanes:** while one agent implements features or tests inside an isolated **Git worktree** within its assigned **lane** (`apps/android/**` or additive changes in `packages/**`), another workstream focuses in parallel on ADRs, UX specs, contract parity, or adversarial security/release audits.
 - **Written engineering guardrails:** every contributor and agent operates under [`AGENTS.md`](AGENTS.md) (non-negotiable domain rules, lane boundaries, 3-tier config/token policy, zero opaque internal IDs in UI) and [`docs/contributing/`](docs/contributing/README.md) (Conventional Commits, worktree isolation, and explicit human approval before remote or destructive Git actions).
-- **Automated truth over trust:** cross-language domain rules are locked by shared real-API fixtures in `packages/contracts/` and parity tests across TypeScript and Kotlin, backed by **245 automated tests**, Biome, Android Lint, GitHub Actions CI, and automated Play Store verification scripts (`tools/play-store/`).
+- **Automated truth over trust:** cross-language domain rules are locked by shared real-API fixtures in `packages/contracts/` and parity tests across TypeScript and Kotlin, backed by **304 automated tests**, Biome, Android Lint, GitHub Actions CI, and automated Play Store verification scripts (`tools/play-store/`).
 
 ```mermaid
 flowchart LR
@@ -128,7 +128,7 @@ flowchart LR
     DEV --> W2
     DEV --> W3
 
-    W1 --> REV["Human review + Automated gates<br/>AGENTS.md · Lint · 245 tests · TS/Kotlin parity"]
+    W1 --> REV["Human review + Automated gates<br/>AGENTS.md · Lint · 304 tests · TS/Kotlin parity"]
     W2 --> REV
     W3 --> REV
 

@@ -111,7 +111,7 @@ Producir rápido solo suma si la base de código sigue siendo coherente, manteni
 
 - **Lanes paralelos sin colisiones:** mientras un agente implementa una funcionalidad o refactor dentro de un **Git worktree aislado** en su *lane* (`apps/android/**` o cambios aditivos en `packages/**`), otro flujo avanza en paralelo en ADRs, especificaciones UX, paridad de contratos o auditorías de seguridad y publicación.
 - **Guardrails explícitos en el repo:** todo trabajo sigue [`AGENTS.md`](AGENTS.md) (reglas de dominio no negociables, propiedad de lanes, modelo de configuración/tokens en 3 niveles, cero IDs internos opacos en UI) y [`docs/contributing/`](docs/contributing/README.md) (Conventional Commits, aislamiento en worktrees y aprobación humana antes de operaciones Git remotas o destructivas).
-- **Verificación automática frente a confianza ciega:** las reglas compartidas se bloquean con fixtures reales de la API en `packages/contracts/` y tests de paridad TypeScript/Kotlin, respaldados por **245 tests automatizados**, Biome, Android Lint, GitHub Actions CI y scripts de verificación de publicación (`tools/play-store/`).
+- **Verificación automática frente a confianza ciega:** las reglas compartidas se bloquean con fixtures reales de la API en `packages/contracts/` y tests de paridad TypeScript/Kotlin, respaldados por **304 tests automatizados**, Biome, Android Lint, GitHub Actions CI y scripts de verificación de publicación (`tools/play-store/`).
 
 ```mermaid
 flowchart LR
@@ -128,7 +128,7 @@ flowchart LR
     DEV --> W2
     DEV --> W3
 
-    W1 --> REV["Revisión humana + Puertas automáticas<br/>AGENTS.md · Lint · 245 tests · paridad TS/Kotlin"]
+    W1 --> REV["Revisión humana + Puertas automáticas<br/>AGENTS.md · Lint · 304 tests · paridad TS/Kotlin"]
     W2 --> REV
     W3 --> REV
 
