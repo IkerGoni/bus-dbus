@@ -1,11 +1,18 @@
 package eus.busdonostia.app.ui.home
 
 import android.content.Context
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.AlertDetail
@@ -21,6 +28,7 @@ import eus.busdonostia.app.domain.DegradedReason
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.stops.StopRow
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
+import eus.busdonostia.app.ui.theme.DesignTokens
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -139,5 +147,41 @@ class HomeArrivalsUiTest {
 
         compose.onNodeWithText(context.getString(R.string.hours_minutes_short, 1, 5)).assertExists()
         compose.onNodeWithText(context.getString(R.string.hours_short, 1)).assertExists()
+    }
+
+    @Test
+    fun `NextAlertCard no recorta espera de 95 min a 360dp con fontScale 1_3`() {
+        val now = 1_700_000_000_000L
+        val rule = AlertRule("a95", "1281", "Boulevard 15", "28", "Ospitaleak", 5, true, now, AlertMode.NOTIFICATION)
+        val arrival = Arrival("28", "32", "Ospitaleak", 95, null, ArrivalSource.LIVE, now, null)
+        val item = AlertItem(rule, ComputedAlertStatus.ACTIVE, AlertDetail.NONE, arrival, 95)
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(
+                    LocalReducedMotion provides true,
+                    LocalDensity provides Density(density = 1f, fontScale = 1.3f),
+                ) {
+                    Box(Modifier.width(360.dp).padding(horizontal = DesignTokens.spacingLg)) {
+                        NextAlertCard(
+                            item = item,
+                            view = ArrivalsView.Live(listOf(arrival), notice = null, fetchedAtMs = now),
+                            colorArgb = null,
+                            onOpen = {},
+                            onPause = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val label = context.getString(R.string.hours_minutes_short, 1, 35)
+        val bounds = compose.onNodeWithText(label).getBoundsInRoot()
+        assertTrue("El texto de espera debe tener altura positiva", bounds.bottom > bounds.top)
+        assertTrue(
+            "La cuenta atrás no debe desbordar la tarjeta (${bounds.right} > ${360.dp - DesignTokens.spacingLg})",
+            bounds.right <= 360.dp - DesignTokens.spacingLg + 1.dp,
+        )
     }
 }

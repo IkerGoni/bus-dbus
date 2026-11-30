@@ -2,6 +2,7 @@ package eus.busdonostia.app.data.api
 
 import eus.busdonostia.app.domain.Arrival
 import eus.busdonostia.app.domain.ArrivalSource
+import eus.busdonostia.app.domain.CLOCK_TIME_24H
 import eus.busdonostia.app.domain.StopFeed
 import eus.busdonostia.app.domain.StopFeedStatus
 import kotlinx.serialization.SerializationException
@@ -29,7 +30,6 @@ private fun JsonElement?.double(): Double? =
 private fun JsonElement?.array(): List<JsonElement> = (this as? JsonArray).orEmpty()
 
 private val LINE_DIGITS = Regex("\\d+")
-private val CLOCK_TIME_24H = Regex("^([01]\\d|2[0-3]):([0-5]\\d)$")
 
 /** Valida formato estricto 24 h `HH:mm`; devuelve `null` si no cumple. */
 fun sanitizeClockTime(raw: String): String? {

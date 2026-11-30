@@ -21,7 +21,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -423,5 +425,106 @@ class AlertEditGeometryUiTest {
             val chipLabel = context.getString(R.string.alert_minutes_chip, minutes)
             compose.onNode(hasText(chipLabel) and hasClickAction()).assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun `cambiar errores con showErrors activo no fuerza scroll al final pero pulsar Guardar si`() {
+        val base = filledState()
+        var uiState by mutableStateOf(
+            base.copy(
+                draft = base.draft.copy(stopId = null, stopName = null, lineId = null, destination = null),
+                stopName = null,
+                stopLines = emptyList(),
+                destinations = emptyList(),
+                errors = listOf(DraftError.NO_STOP, DraftError.NO_LINE),
+                showErrors = false,
+            ),
+        )
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(
+                    LocalReducedMotion provides true,
+                    LocalDensity provides Density(1f),
+                    LocalRootInsets provides RootInsets(
+                        topBar = 24.dp,
+                        bottomBar = 48.dp,
+                        imeBottom = 280.dp,
+                        dockVisible = false,
+                        horizontalConsumedByShell = true,
+                    ),
+                ) {
+                    Box(Modifier.fillMaxSize().testTag("edit-errors-scroll-root")) {
+                        AlertEditContentView(
+                            state = uiState,
+                            modeChannelNotice = BlockedChannelNotice.NONE,
+                            onDone = {},
+                            onOpenChannelSettings = {},
+                            onOpenStopPicker = {},
+                            onCloseStopPicker = {},
+                            onStopQuery = {},
+                            onSelectStop = {},
+                            onSelectLine = {},
+                            onSelectDestination = {},
+                            onSetMinutes = {},
+                            onSetMode = {},
+                            onSave = {},
+                            onConfirmConflict = {},
+                            onDismissConflict = {},
+                            bottomCtaInsets = WindowInsets(bottom = 280.dp),
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        uiState = uiState.copy(showErrors = true)
+        compose.waitForIdle()
+
+        val saveLabel = context.getString(R.string.alert_save)
+        val saveBounds = compose.onNodeWithText(saveLabel).getBoundsInRoot()
+        val initialErrorBounds = compose.onNodeWithText(context.getString(R.string.alert_error_no_stop)).getBoundsInRoot()
+        assertTrue(
+            "El primer showErrors debe desplazar los errores por encima del CTA Guardar",
+            initialErrorBounds.bottom > initialErrorBounds.top && initialErrorBounds.bottom <= saveBounds.top,
+        )
+
+        // Usuario sube manualmente a la cabecera del formulario para elegir parada y línea.
+        repeat(8) {
+            compose.onNodeWithTag("edit-errors-scroll-root").performTouchInput {
+                swipeDown(startY = saveBounds.top.value * 0.25f, endY = saveBounds.top.value * 0.85f)
+            }
+        }
+        compose.waitForIdle()
+
+        val stepStopLabel = context.getString(R.string.alert_step_stop).uppercase()
+        val topBefore = compose.onNodeWithText(stepStopLabel).getBoundsInRoot().top
+        assertTrue("El bloque superior debe ser visible tras volver arriba (top=$topBefore)", topBefore >= 0.dp)
+
+        // Elegir parada cambia errors a [NO_LINE] manteniendo showErrors = true: NO debe saltar al final.
+        uiState = uiState.copy(
+            draft = uiState.draft.copy(stopId = "1281", stopName = "Boulevard 15"),
+            stopName = "Boulevard 15",
+            stopLines = listOf("5", "26", "28"),
+            errors = listOf(DraftError.NO_LINE),
+        )
+        compose.waitForIdle()
+
+        val topAfter = compose.onNodeWithText(stepStopLabel).getBoundsInRoot().top
+        assertTrue(
+            "Cambiar errores con showErrors activo no debe forzar scroll abajo (antes=$topBefore, despues=$topAfter)",
+            kotlin.math.abs((topAfter - topBefore).value) < 4f,
+        )
+
+        // Volver a pulsar Guardar incrementa saveAttempt y sí desplaza a los errores pendientes.
+        compose.onNodeWithText(saveLabel).performClick()
+        compose.waitForIdle()
+
+        val noLineBounds = compose.onNodeWithText(context.getString(R.string.alert_error_no_line)).getBoundsInRoot()
+        assertTrue(
+            "Pulsar Guardar con errores pendientes debe hacer scroll al error",
+            noLineBounds.bottom > noLineBounds.top && noLineBounds.top >= 0.dp && noLineBounds.bottom <= saveBounds.top,
+        )
     }
 }

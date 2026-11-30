@@ -31,6 +31,10 @@ data class FreshnessConfig(
     val freshMaxSec: Int = 45,
     val staleMaxSec: Int = 90,
     val liveFeedHistorySize: Int = 3,
+    /** Tolerancia máxima (en minutos) entre `hora` de Dbus y `fetchedAtMs + minutesAtFetch`. */
+    val clockDriftMaxMinutes: Int = 5,
+    /** Zona horaria IANA de las horas `HH:mm` emitidas por Dbus. */
+    val clockTimeZoneId: String = "Europe/Madrid",
 )
 
 @Serializable

@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import eus.busdonostia.app.ui.theme.DesignTokens
@@ -192,6 +193,9 @@ fun AnimatedMinutesText(
     modifier: Modifier = Modifier,
     style: TextStyle = LocalTextStyle.current,
     color: Color = Color.Unspecified,
+    maxLines: Int = 1,
+    softWrap: Boolean = false,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
     val reducedMotion = LocalReducedMotion.current
     val motion = rememberEffectiveMotionTokens()
@@ -203,8 +207,9 @@ fun AnimatedMinutesText(
             style = tabularStyle,
             color = color,
             modifier = modifier,
-            maxLines = 1,
-            softWrap = false,
+            maxLines = maxLines,
+            softWrap = softWrap,
+            overflow = overflow,
         )
     } else {
         AnimatedContent(
@@ -243,8 +248,9 @@ fun AnimatedMinutesText(
                 text = text,
                 style = tabularStyle,
                 color = color,
-                maxLines = 1,
-                softWrap = false,
+                maxLines = maxLines,
+                softWrap = softWrap,
+                overflow = overflow,
             )
         }
     }

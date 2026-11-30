@@ -118,7 +118,6 @@ class DesignTokensParityTest {
             "componentsDp.progressIndicatorSize" to DesignTokens.progressIndicatorSize.value,
             "componentsDp.progressIndicatorStroke" to DesignTokens.progressIndicatorStroke.value,
             "componentsDp.arrivalRowMinHeight" to DesignTokens.arrivalRowMinHeight.value,
-            "componentsDp.arrivalDividerInset" to DesignTokens.arrivalDividerInset.value,
             "componentsDp.stateMessageVerticalPadding" to DesignTokens.stateMessageVerticalPadding.value,
             "componentsDp.floatingDockHeight" to DesignTokens.floatingDockHeight.value,
             "componentsDp.bottomDockClearance" to DesignTokens.bottomDockClearance.value,

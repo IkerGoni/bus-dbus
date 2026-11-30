@@ -1,19 +1,27 @@
 package eus.busdonostia.app.ui.components
 
-import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import eus.busdonostia.app.R
+import eus.busdonostia.app.domain.CLOCK_TIME_24H
+import eus.busdonostia.app.domain.FreshnessConfig
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
 private val HH_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-private val STRICT_CLOCK_TIME_24H = Regex("^([01]\\d|2[0-3]):([0-5]\\d)$")
+private val DEFAULT_FRESHNESS = FreshnessConfig()
 private const val MINUTES_PER_HOUR = 60
 private const val MINUTES_PER_DAY = 24 * MINUTES_PER_HOUR
 private const val MILLIS_PER_MINUTE = 60_000L
+
+/** Zona horaria por defecto para las horas `HH:mm` publicadas por Dbus. */
+val DBUS_CLOCK_ZONE: ZoneId = ZoneId.of(DEFAULT_FRESHNESS.clockTimeZoneId)
+
+/** Resuelve un ID IANA de zona horaria con fallback seguro a [DBUS_CLOCK_ZONE]. */
+fun resolveClockZone(zoneId: String): ZoneId =
+    runCatching { ZoneId.of(zoneId) }.getOrDefault(DBUS_CLOCK_ZONE)
 
 /** Formatea un epoch en milisegundos como `HH:mm` en la zona horaria del dispositivo. */
 fun clockOf(ms: Long): String = HH_MM.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
@@ -30,18 +38,6 @@ fun splitArrivalMinutes(totalMinutes: Int): ArrivalDurationParts {
 }
 
 /** Formatea una espera en minutos usando `Ahora`, `X min`, `X h` o `X h Y min`. */
-fun formatArrivalMinutes(context: Context, minutes: Int): String {
-    if (minutes <= 0) return context.getString(R.string.minutes_now)
-    if (minutes < MINUTES_PER_HOUR) return context.getString(R.string.minutes_short, minutes)
-    val parts = splitArrivalMinutes(minutes)
-    return if (parts.minutes == 0) {
-        context.getString(R.string.hours_short, parts.hours)
-    } else {
-        context.getString(R.string.hours_minutes_short, parts.hours, parts.minutes)
-    }
-}
-
-/** Versión Composable de [formatArrivalMinutes]. */
 @Composable
 fun arrivalMinutesText(minutes: Int): String {
     if (minutes <= 0) return stringResource(R.string.minutes_now)
@@ -62,11 +58,11 @@ fun validatedClockTime(
     clockTime: String?,
     fetchedAtMs: Long,
     minutesAtFetch: Int,
-    zone: ZoneId = ZoneId.systemDefault(),
-    maxDriftMinutes: Int = 5,
+    zone: ZoneId = DBUS_CLOCK_ZONE,
+    maxDriftMinutes: Int = DEFAULT_FRESHNESS.clockDriftMaxMinutes,
 ): String? {
     val normalized = clockTime?.trim() ?: return null
-    val match = STRICT_CLOCK_TIME_24H.matchEntire(normalized) ?: return null
+    val match = CLOCK_TIME_24H.matchEntire(normalized) ?: return null
     val parsedHour = match.groupValues[1].toInt()
     val parsedMinute = match.groupValues[2].toInt()
     val parsedMin = parsedHour * MINUTES_PER_HOUR + parsedMinute

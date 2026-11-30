@@ -148,7 +148,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
             "skeletonRowHeight", "heroSkeletonHeight", "alertSkeletonHeight",
             "iconSmall", "iconMedium", "iconDefault", "iconLarge", "lineBadgeChipSize",
             "progressIndicatorSize", "progressIndicatorStroke",
-            "arrivalRowMinHeight", "arrivalDividerInset", "stateMessageVerticalPadding",
+            "arrivalRowMinHeight", "stateMessageVerticalPadding",
             "floatingDockHeight", "bottomDockClearance", "accentRailWidth", "illustrationSize",
             "timelineColumnWidth", "timelineStroke",
         )
@@ -433,7 +433,6 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val PROGRESS_INDICATOR_SIZE = ${intVal(comps, "progressIndicatorSize")}.dp
                     val PROGRESS_INDICATOR_STROKE = ${intVal(comps, "progressIndicatorStroke")}.dp
                     val ARRIVAL_ROW_MIN_HEIGHT = ${intVal(comps, "arrivalRowMinHeight")}.dp
-                    val ARRIVAL_DIVIDER_INSET = ${intVal(comps, "arrivalDividerInset")}.dp
                     val STATE_MESSAGE_VERTICAL_PADDING = ${intVal(comps, "stateMessageVerticalPadding")}.dp
                     val FLOATING_DOCK_HEIGHT = ${intVal(comps, "floatingDockHeight")}.dp
                     val BOTTOM_DOCK_CLEARANCE = ${intVal(comps, "bottomDockClearance")}.dp
@@ -482,7 +481,6 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                 val progressIndicatorSize: Dp = Components.PROGRESS_INDICATOR_SIZE
                 val progressIndicatorStroke: Dp = Components.PROGRESS_INDICATOR_STROKE
                 val arrivalRowMinHeight: Dp = Components.ARRIVAL_ROW_MIN_HEIGHT
-                val arrivalDividerInset: Dp = Components.ARRIVAL_DIVIDER_INSET
                 val stateMessageVerticalPadding: Dp = Components.STATE_MESSAGE_VERTICAL_PADDING
                 val floatingDockHeight: Dp = Components.FLOATING_DOCK_HEIGHT
                 val bottomDockClearance: Dp = Components.BOTTOM_DOCK_CLEARANCE

@@ -79,6 +79,7 @@ import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.DegradedReason
+import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.ui.appViewModel
 import eus.busdonostia.app.ui.components.AccentRailCard
 import eus.busdonostia.app.ui.components.AnimatedMinutesText
@@ -105,10 +106,13 @@ import eus.busdonostia.app.ui.components.lineColor
 import eus.busdonostia.app.ui.components.motionAnimateItem
 import eus.busdonostia.app.ui.components.optionalSharedElement
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
+import eus.busdonostia.app.ui.components.resolveClockZone
+import eus.busdonostia.app.ui.components.splitArrivalMinutes
 import eus.busdonostia.app.ui.components.validatedClockTime
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
+import eus.busdonostia.app.ui.theme.CountdownCard
 import eus.busdonostia.app.ui.theme.CountdownHero
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
@@ -418,6 +422,8 @@ private fun LazyListScope.stopDetailItems(
                         horizontal = DesignTokens.spacingLg,
                         vertical = DesignTokens.spacingXs,
                     ),
+                    clockDriftMaxMinutes = state.clockDriftMaxMinutes,
+                    clockTimeZoneId = state.clockTimeZoneId,
                 )
             }
             val following = state.rows.drop(1)
@@ -435,7 +441,10 @@ private fun LazyListScope.stopDetailItems(
                             stopName = stopName,
                             starred = arrival.lineId in state.starredLines,
                             onStar = { onStar(arrival) },
-                        ) { onBell(arrival) }
+                            onBell = { onBell(arrival) },
+                            clockDriftMaxMinutes = state.clockDriftMaxMinutes,
+                            clockTimeZoneId = state.clockTimeZoneId,
+                        )
                         if (index < following.lastIndex) {
                             HorizontalDivider(
                                 Modifier.padding(horizontal = DesignTokens.spacingLg),
@@ -493,7 +502,7 @@ private fun ArrivalsHeader(refreshing: Boolean, onRetry: () -> Unit) {
 
 /**
  * Signature Moment 1 (`NextBusHeroBoard`): eleva la primera llegada en vivo o programada
- * a un tablero protagonista con raíl cromático Dbus, cuenta atrás `42.sp` y acciones rápidas `48.dp`.
+ * a un tablero protagonista con raíl cromático Dbus, cuenta atrás adaptativa (`42.sp` / `24.sp` ≥ 60 min) y acciones rápidas `48.dp`.
  */
 @Composable
 internal fun NextBusHeroBoard(
@@ -504,6 +513,8 @@ internal fun NextBusHeroBoard(
     onStar: () -> Unit,
     onBell: () -> Unit,
     modifier: Modifier = Modifier,
+    clockDriftMaxMinutes: Int = FreshnessConfig().clockDriftMaxMinutes,
+    clockTimeZoneId: String = FreshnessConfig().clockTimeZoneId,
 ) {
     val arrival = row.arrival
     val colors = LocalStatusColors.current
@@ -581,7 +592,13 @@ internal fun NextBusHeroBoard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    validatedClockTime(arrival.clockTime, arrival.fetchedAtMs, arrival.minutesAtFetch)?.let { clock ->
+                    validatedClockTime(
+                        arrival.clockTime,
+                        arrival.fetchedAtMs,
+                        arrival.minutesAtFetch,
+                        zone = resolveClockZone(clockTimeZoneId),
+                        maxDriftMinutes = clockDriftMaxMinutes,
+                    )?.let { clock ->
                         Text(
                             text = clock,
                             style = MonoClock,
@@ -595,14 +612,17 @@ internal fun NextBusHeroBoard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AnimatedMinutesText(
                     minutes = row.minutes,
                     formattedText = arrivalMinutesText(row.minutes),
-                    style = CountdownHero,
+                    style = if (splitArrivalMinutes(row.minutes).hours > 0) CountdownCard else CountdownHero,
                     color = metricColor,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    softWrap = true,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FavoriteStar(
@@ -719,6 +739,8 @@ private fun ArrivalRow(
     starred: Boolean,
     onStar: () -> Unit,
     onBell: () -> Unit,
+    clockDriftMaxMinutes: Int = FreshnessConfig().clockDriftMaxMinutes,
+    clockTimeZoneId: String = FreshnessConfig().clockTimeZoneId,
 ) {
     Row(
         modifier = Modifier
@@ -742,7 +764,13 @@ private fun ArrivalRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            validatedClockTime(arrival.clockTime, arrival.fetchedAtMs, arrival.minutesAtFetch)?.let { clock ->
+            validatedClockTime(
+                arrival.clockTime,
+                arrival.fetchedAtMs,
+                arrival.minutesAtFetch,
+                zone = resolveClockZone(clockTimeZoneId),
+                maxDriftMinutes = clockDriftMaxMinutes,
+            )?.let { clock ->
                 Text(
                     text = clock,
                     style = MonoClock,

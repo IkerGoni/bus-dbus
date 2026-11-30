@@ -219,7 +219,7 @@ internal fun AlertEditContentView(
                 val scrollState = rememberScrollState()
                 val reducedMotion = LocalReducedMotion.current
                 var saveAttempt by remember { mutableIntStateOf(0) }
-                LaunchedEffect(state.showErrors, state.errors, saveAttempt) {
+                LaunchedEffect(state.showErrors, saveAttempt) {
                     if (state.showErrors && state.errors.isNotEmpty()) {
                         withFrameNanos { }
                         if (reducedMotion) {

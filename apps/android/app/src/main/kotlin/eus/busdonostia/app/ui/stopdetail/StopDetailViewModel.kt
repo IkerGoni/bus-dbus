@@ -6,8 +6,9 @@ import eus.busdonostia.app.AppContainer
 import eus.busdonostia.app.data.db.toggle
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalsView
-import eus.busdonostia.app.domain.arrivalRows
 import eus.busdonostia.app.domain.FavoriteType
+import eus.busdonostia.app.domain.FreshnessConfig
+import eus.busdonostia.app.domain.arrivalRows
 import eus.busdonostia.app.domain.StopFeed
 import eus.busdonostia.app.domain.StopFeedStatus
 import eus.busdonostia.app.domain.favoriteId
@@ -57,6 +58,8 @@ data class StopDetailUiState(
     val lineColors: Map<String, Int> = emptyMap(),
     /** Atribución ODbL de las coordenadas (se usan en `Cómo llegar`). */
     val coordinatesAttribution: String? = null,
+    val clockDriftMaxMinutes: Int = FreshnessConfig().clockDriftMaxMinutes,
+    val clockTimeZoneId: String = FreshnessConfig().clockTimeZoneId,
 )
 
 private data class FeedState(
@@ -120,6 +123,8 @@ class StopDetailViewModel(
                 .mapNotNullTo(HashSet()) { it.lineId },
             lineColors = colors,
             coordinatesAttribution = catalog?.coordinates?.attribution,
+            clockDriftMaxMinutes = cfg.freshness.clockDriftMaxMinutes,
+            clockTimeZoneId = cfg.freshness.clockTimeZoneId,
         )
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), StopDetailUiState(stopId))
 

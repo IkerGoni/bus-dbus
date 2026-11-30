@@ -43,7 +43,9 @@
   "freshness": {
     "freshMaxSec": 45,
     "staleMaxSec": 90,
-    "liveFeedHistorySize": 3
+    "liveFeedHistorySize": 3,
+    "clockDriftMaxMinutes": 5,
+    "clockTimeZoneId": "Europe/Madrid"
   },
   "alerts": {
     "triggerBufferSec": 0,

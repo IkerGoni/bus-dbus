@@ -96,7 +96,6 @@
       "progressIndicatorSize": 20,
       "progressIndicatorStroke": 2,
       "arrivalRowMinHeight": 56,
-      "arrivalDividerInset": 60,
       "stateMessageVerticalPadding": 32,
       "floatingDockHeight": 64,
       "bottomDockClearance": 96,

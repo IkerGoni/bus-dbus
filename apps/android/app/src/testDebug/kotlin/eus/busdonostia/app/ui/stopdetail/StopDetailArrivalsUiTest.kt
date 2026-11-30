@@ -1,14 +1,22 @@
 package eus.busdonostia.app.ui.stopdetail
 
 import android.content.Context
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.Arrival
@@ -17,6 +25,7 @@ import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
+import eus.busdonostia.app.ui.theme.DesignTokens
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -132,7 +141,7 @@ class StopDetailArrivalsUiTest {
     fun `NextBusHeroBoard muestra clockTime coherente y oculta desviados o invalidos`() {
         val fetchedAtMs = 1_700_000_000_000L
         val formatter = DateTimeFormatter.ofPattern("HH:mm")
-        val zone = ZoneId.systemDefault()
+        val zone = ZoneId.of("Europe/Madrid")
         val expectedValid = Instant.ofEpochMilli(fetchedAtMs + 8 * 60_000L).atZone(zone)
         val validClock = formatter.format(expectedValid)
         val expectedDrifted = Instant.ofEpochMilli(fetchedAtMs + 12 * 60_000L).atZone(zone)
@@ -198,7 +207,7 @@ class StopDetailArrivalsUiTest {
     fun `ArrivalRow muestra clockTime coherente y oculta desviados o invalidos`() {
         val fetchedAtMs = 1_700_000_000_000L
         val formatter = DateTimeFormatter.ofPattern("HH:mm")
-        val zone = ZoneId.systemDefault()
+        val zone = ZoneId.of("Europe/Madrid")
         val heroClock = formatter.format(Instant.ofEpochMilli(fetchedAtMs + 4 * 60_000L).atZone(zone))
         val validRowClock = formatter.format(Instant.ofEpochMilli(fetchedAtMs + 10 * 60_000L).atZone(zone))
         val driftedRowClock = formatter.format(Instant.ofEpochMilli(fetchedAtMs + 16 * 60_000L).atZone(zone).plusHours(4))
@@ -254,5 +263,58 @@ class StopDetailArrivalsUiTest {
         compose.waitForIdle()
         compose.onNodeWithText("Destino invalido").assertExists()
         compose.onNodeWithText(invalidClock).assertDoesNotExist()
+    }
+
+    @Test
+    fun `NextBusHeroBoard conserva estrella y campana completas con 95 min a 360dp y fontScale 1_3`() {
+        val now = 1_700_000_000_000L
+        val arrival = Arrival("28", "32", "Ospitaleak", 95, null, ArrivalSource.SCHEDULED, now, null)
+        val row = ArrivalRow("hero-95", arrival, 95)
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(
+                    LocalReducedMotion provides true,
+                    LocalDensity provides Density(density = 1f, fontScale = 1.3f),
+                ) {
+                    Box(Modifier.width(360.dp)) {
+                        NextBusHeroBoard(
+                            row = row,
+                            colorArgb = null,
+                            stopName = "Boulevard 15",
+                            starred = false,
+                            onStar = {},
+                            onBell = {},
+                            modifier = Modifier.padding(
+                                horizontal = DesignTokens.spacingLg,
+                                vertical = DesignTokens.spacingXs,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val starBounds = compose.onNodeWithContentDescription(
+            context.getString(R.string.a11y_favorite_stop_line, "28", "Boulevard 15"),
+        ).getBoundsInRoot()
+        val bellBounds = compose.onNodeWithContentDescription(
+            context.getString(R.string.a11y_alert_for_arrival, "28", "Ospitaleak"),
+        ).getBoundsInRoot()
+        val minutesBounds = compose.onNodeWithText(
+            context.getString(R.string.hours_minutes_short, 1, 35),
+        ).getBoundsInRoot()
+
+        val starWidth = starBounds.right - starBounds.left
+        val bellWidth = bellBounds.right - bellBounds.left
+        assertTrue("La estrella debe conservar al menos 48 dp (width=$starWidth)", starWidth >= 47.dp)
+        assertTrue("La campana debe conservar al menos 48 dp (width=$bellWidth)", bellWidth >= 47.dp)
+        assertTrue("La campana no puede desbordar los 360 dp (right=${bellBounds.right})", bellBounds.right <= 360.dp + 1.dp)
+        assertTrue(
+            "La cuenta atrás no debe invadir la estrella (${minutesBounds.right} > ${starBounds.left})",
+            minutesBounds.right <= starBounds.left + 1.dp,
+        )
+        assertTrue("La cuenta atrás debe tener altura positiva", minutesBounds.bottom > minutesBounds.top)
     }
 }

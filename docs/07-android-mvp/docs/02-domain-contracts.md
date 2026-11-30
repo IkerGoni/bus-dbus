@@ -164,8 +164,7 @@ export function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: 
 ```
 
 Misma fórmula que `haversineMeters` en `@dbus/core` (`packages/core/src/geo.ts`); el fixture de paridad la cubre (`packages/core/tests/geo-parity.test.ts` y `DomainParityTest`).
-El tiempo a pie (`140 m · 2 min`) se calcula a 80 m/min y se etiqueta como
-estimación en línea recta.
+La distancia mostrada (`140 m`) es en línea recta; el rango visible de paradas cercanas se acota con `GeoConfig` (`routeFactor`, `maxWalkMeters`, `maxWalkMinutes`) y se etiqueta como estimación.
 
 ## 5. Correcciones frente al paquete original
 
@@ -174,7 +173,7 @@ estimación en línea recta.
 | `etaSeconds` + cuenta atrás por segundo | La API da `minutos` enteros: segundos serían dato inventado | `minutesAtFetch` + `remainingMinutes()`; el reloj de 1 s solo decide cuándo baja el minuto |
 | `arrivalTimeIso` | La API da `hora` `"HH:mm"`, no ISO | `clockTime` |
 | ~548 paradas con `lat/lon` | Solo 514 tienen coordenadas (OSM, ODbL) | `lat/lon` opcionales; 34 sin cercanía ni `geo:` |
-| `colorHex` «oficial» en catálogo | El catálogo no guarda color; llega en vivo como `linea.color` ARGB | `colorArgb`; ampliar `build:catalog` para guardarlo |
+| `colorHex` «oficial» en catálogo | Antes solo llegaba en vivo como `linea.color` ARGB | `build:catalog` persiste `color` ARGB oficial en `dbus-catalog.json` y `mergeLineColors` prioriza el vivo |
 | RECURRING solo con días + silencio 23–07 | Sin franja horaria avisaría con cada bus del día | Recurrentes eliminados (2026-11-22): todo aviso es de un solo uso |
 | `recentlyTriggered` 2 min → `TRIGGERED` | Volvía a disparar con el siguiente bus | Al disparar, el aviso se borra |
 | ONCE sin final | Nunca se cerraba | Se borra al disparar; `INACTIVE` a los 7 días |

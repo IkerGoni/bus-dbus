@@ -8,6 +8,7 @@ import eus.busdonostia.app.domain.UiLimitsConfig
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.time.ZoneId
 
 /**
  * Configuración operativa y de la API de Dbus (ADR 009 § Configuración remota, `schemaVersion` 2).
@@ -118,6 +119,10 @@ data class ApiConfig(
             add("freshness umbrales inválidos")
         }
         if (freshness.liveFeedHistorySize !in 1..20) add("freshness.liveFeedHistorySize fuera de rango")
+        if (freshness.clockDriftMaxMinutes !in 0..60) add("freshness.clockDriftMaxMinutes fuera de rango")
+        if (freshness.clockTimeZoneId.isBlank() || runCatching { ZoneId.of(freshness.clockTimeZoneId) }.isFailure) {
+            add("freshness.clockTimeZoneId inválido")
+        }
 
         if (alerts.triggerBufferSec !in 0..120) add("alerts.triggerBufferSec fuera de rango")
         if (alerts.expirationDays !in 1..30) add("alerts.expirationDays fuera de rango")

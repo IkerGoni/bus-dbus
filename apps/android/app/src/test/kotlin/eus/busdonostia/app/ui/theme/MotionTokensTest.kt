@@ -75,7 +75,6 @@ class MotionTokensTest {
         assertEquals(12.dp, DesignTokens.cornerRadiusBanner)
         assertEquals(24.dp, DesignTokens.lineBadgeChipSize)
         assertEquals(56.dp, DesignTokens.arrivalRowMinHeight)
-        assertEquals(60.dp, DesignTokens.arrivalDividerInset)
         assertEquals(32.dp, DesignTokens.iconLarge)
         assertEquals(0.08f, DesignTokens.headerWashAlpha, 0f)
     }

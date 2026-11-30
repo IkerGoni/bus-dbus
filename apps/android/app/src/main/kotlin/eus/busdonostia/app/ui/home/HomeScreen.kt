@@ -104,10 +104,12 @@ import eus.busdonostia.app.ui.components.lineColor
 import eus.busdonostia.app.ui.components.motionAnimateItem
 import eus.busdonostia.app.ui.components.optionalSharedElement
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
+import eus.busdonostia.app.ui.components.splitArrivalMinutes
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.stops.StopRow
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
+import eus.busdonostia.app.ui.theme.CountdownCard
 import eus.busdonostia.app.ui.theme.CountdownHero
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
@@ -429,6 +431,7 @@ internal fun NextAlertCard(
                 val isLive = arrival.source == ArrivalSource.LIVE
                 val metricColor = if (isLive) colors.live else colors.scheduled
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXxs),
                 ) {
@@ -449,8 +452,11 @@ internal fun NextAlertCard(
                     AnimatedMinutesText(
                         minutes = minutes,
                         formattedText = arrivalMinutesText(minutes),
-                        style = CountdownHero,
+                        style = if (splitArrivalMinutes(minutes).hours > 0) CountdownCard else CountdownHero,
                         color = metricColor,
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = 2,
+                        softWrap = true,
                     )
                 }
             }
