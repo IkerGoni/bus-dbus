@@ -1,7 +1,7 @@
 # Plan Maestro de Ingeniería: Bus Donostia (Android)
 
-> **Actualización 2026-11-29 — ver [`ROADMAP.md`](ROADMAP.md) para el plan vigente:**
-> Sprints 5.0, 5.1 y 6 están completados; `Badator!` `v1.2.0` (`versionCode 3`, modo alarma validado en condiciones reales + rediseño visual v4) está en prueba cerrada (`alpha`) de Google Play (**2/14 días con >12 testers activos**). El bot de Telegram ([ADR 010](../03-architecture/adrs/010-archivo-bot-telegram.md), `BOT_TOKEN` revocado) y la PWA ([ADR 011](../03-architecture/adrs/011-archivo-pwa.md)) están archivados. **Sprint 7 (avisos recurrentes) está descartado** (decisión 2026-11-29) y **Sprint 8 (KMP/iOS) queda en espera de datos de uso de Play**.
+> **Actualización 2026-11-30 — ver [`ROADMAP.md`](ROADMAP.md) para el plan vigente:**
+> Sprints 5.0, 5.1 y 6 están completados; `Badator!` `v1.2.0` (`versionCode 3`, modo alarma + rediseño visual v4) está en prueba cerrada (`alpha`) de Google Play (observación reportada por Iker el 2026-11-29: `2/14 días con >12 testers activos`, sin confirmación oficial de Play todavía; modo alarma con prueba funcional acotada al escenario reportado por Iker el 2026-11-29, sin validación general cerrada). El bot de Telegram ([ADR 010](../03-architecture/adrs/010-archivo-bot-telegram.md)) y la PWA ([ADR 011](../03-architecture/adrs/011-archivo-pwa.md)) están archivados (token histórico expuesto revocado en la [auditoría del 2026-11-23](../07-android-mvp/auditoria-secretos.md); confirmación del `BOT_TOKEN` vigente tras el archivo aún no comprobada). **Sprint 7 (avisos recurrentes) está descartado** (decisión 2026-11-29) y **Sprint 8 (KMP/iOS) queda en espera de datos de uso de Play**.
 >
 > *Nota histórica:* el texto técnico inferior conserva el análisis original post-Sprint 4 (`b8e08f8`); las secciones sobre `apps/bot` o avisos recurrentes se mantienen solo como contexto histórico.
 
@@ -90,16 +90,16 @@ Al cruzar esa propuesta con los objetivos de **máximo rendimiento**, **estabili
 
 ---
 
-## 3. Matriz Consolidada de Sprints (estado al 2026-11-29)
+## 3. Matriz Consolidada de Sprints (estado al 2026-11-30)
 
 Para los hitos activos (`M1` producción, `M2` `v1.3` «Fiable», `M3` `v1.4`), ver [`ROADMAP.md`](ROADMAP.md).
 
-| Sprint | Versión | Foco Principal | Estado (2026-11-29) |
+| Sprint | Versión | Foco Principal | Estado (2026-11-30) |
 | :--- | :--- | :--- | :--- |
 | **Sprint 5.0** | `v1.0.0` | Release Play Store, R8 Full Mode, `config.json` v2 (escalones 4/10 min) y blindaje KMP en `domain/`. | **Completado** (Baseline Profile movido a M2 `v1.3`) |
 | **Sprint 5.1** | `v1.0.0` | 5 Quick Wins de animaciones + `MotionTokens.kt` / `DesignTokens.kt` + `ANIMATOR_DURATION_SCALE`. | **Completado** |
 | **Sprint 6** | `v1.1.0` | Generador build-time `packages/contracts/design-tokens.json` → `.kt` + `sharedElement()` seguro + punto GPS pulsante + `tnum` + stagger acotado + pull-to-refresh. | **Completado** (`v1.1.0` en GitHub Releases) |
-| **v1.2.0** | `v1.2.0` | Modo alarma en avisos puntuales, rediseño visual v4 y automatización de releases con `gplay`. | **En prueba cerrada (`alpha`)** en Google Play (`versionCode 3`, 2/14 días con >12 testers activos; modo alarma validado en condiciones reales) |
+| **v1.2.0** | `v1.2.0` | Modo alarma en avisos puntuales, rediseño visual v4 y automatización de releases con `gplay`. | **En prueba cerrada (`alpha`)** en Google Play (`versionCode 3`; observación del 2026-11-29: 2/14 días con >12 testers, confirmación Play pendiente; modo alarma probado por Iker el 2026-11-29 en el escenario reportado, validación general pendiente) |
 | **Sprint 7** | — | Avisos recurrentes diarios (`ScheduledAlertEntity` + `AlarmManager`). | **Descartado (decisión 2026-11-29)** — los avisos siguen siendo de un solo uso |
 | **Sprint 8** | `v2.0.0` | Módulo KMP compartido y app iOS nativa en SwiftUI. | **En espera de datos de uso de Google Play** |
 
