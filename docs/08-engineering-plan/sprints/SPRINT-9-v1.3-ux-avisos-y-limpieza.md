@@ -15,6 +15,10 @@ grabación. Tras este sprint: auditoría y depuración previas a publicar en Goo
 | Datos caducados | Política de `main`: pasan a `Error` y nunca se muestran como llegadas (sin horas «congeladas») |
 | Colores de línea | Campo `color` del catálogo, obtenido de la API de Dbus |
 
+**Pendiente de decidir (Iker):** nombre visible de la app (onboarding «Bus Donostia», diálogo
+del sistema «Bus Donostia (unofficial)», proyecto «Badator!»). Mientras tanto no se cambia ninguno
+y se mantiene visible que la app es no oficial.
+
 ## Principios transversales
 
 1. **Un solo foco saturado por vista:** solo el CTA primario usa relleno primario. Selecciones,
@@ -108,6 +112,7 @@ Config: `alerts.maxMinutesAhead` 30 → 60 en `assets/config.json` (la validaci�
 - **Filtros:** segmented a ancho completo `Cercanas | Favoritas | Recientes` reutilizando
   `TransitSegmentedControl` (tras P1-2), sin iconos. Fuera «Cerca de ti · Por distancia» y el
   botón de GPS de la barra superior mientras no haya permiso.
+- **Nota de distancias:** se reduce a «Distancias en línea recta» (sin la explicación de m/min).
 
 ### P1-5 · Detalle de parada
 - **«Schedul/ed»:** el destino y `ArrivalEtaCell` tienen `weight(1f)` a la vez; la columna de hora
@@ -131,7 +136,12 @@ Config: `alerts.maxMinutesAhead` 30 → 60 en `assets/config.json` (la validaci�
   agrupada por destino normalizado, con «desde X · N paradas» solo cuando hace falta distinguir.
 - **Timeline:** fuera números `01…11` y chevrons; origen y destino en negrita.
 - **Nombres:** `displayDestination()` pura en `domain/` (espacios en «SanRoque», guiones,
-  mayúsculas como «BIdebieta»); el catálogo no se edita.
+  mayúsculas como «BIdebieta»), aplicada en **todas** las pantallas que muestran destinos o
+  nombres del catálogo (Paradas, Detalle de parada, Líneas, avisos, notificaciones); el catálogo
+  no se edita y el emparejamiento con la API sigue usando el texto original.
+- **Lista de líneas:** fuera el subtítulo «39 líneas»; filtros `Todas | ★ Favoritas | ☾ Nocturnas`
+  con el mismo segmented a ancho completo de Paradas (icono siempre a la izquierda); tarjeta con
+  badge + nombre de línea, sin la lista del resto de destinos ni franja lateral.
 
 ### P1-7 · Mis avisos e Inicio
 - Tarjeta de aviso con la misma anatomía en Inicio y Mis avisos (izquierda: badge + destino/parada
@@ -141,8 +151,9 @@ Config: `alerts.maxMinutesAhead` 30 → 60 en `assets/config.json` (la validaci�
 - Banner de batería compacto y descartable, con punto en Ajustes; reaparece si un aviso llega tarde.
 - Cabecera «Activos N» solo si también hay avisos en pausa.
 - Inicio: «Tu próximo aviso» prioriza el aviso («Te aviso en 21 min · 09:49») y deja el bus como
-  dato secundario; con ubicación y sin favoritas, 1–2 paradas más cercanas; un solo CTA principal
-  en el estado vacío.
+  dato secundario; tocar la tarjeta abre la hoja de aviso en `Edit` y el nombre de la parada abre
+  su detalle; con ubicación y sin favoritas, 1–2 paradas más cercanas; un solo CTA principal en
+  el estado vacío (el secundario como texto).
 
 ## P2 — Robustez y pulido
 
@@ -171,6 +182,15 @@ licencias y privacidad.
   franja de 100 dp y lectura a fuente grande.
 - Eliminar los campos reservados `frozenAtMs` / `nextAlertFrozenAtMs` (siempre null) y su
   presentación.
+- Nivel 1 de `AGENTS.md`: mover a `assets/config.json` (con validación en `ConfigRepository` y
+  tests) las constantes de negocio escritas a mano en `ui/components/ArrivalDisplayFormatter.kt`
+  (`ACTIONABLE_MIN`, `WALKING_LIMIT_METERS`, `DISTANCE_LIMIT_METERS`, presets iniciales).
+
+## Convenciones del sprint
+
+- Textos nuevos en ficheros por funcionalidad (`values*/strings_<area>.xml`) con paridad ES/EU/EN,
+  para no chocar en `strings.xml`; el borrado de claves sin uso se hace al final (P2-3).
+- Tokens nuevos solo de forma aditiva en `packages/contracts/design-tokens.json`.
 
 ## Orden de ejecución
 
