@@ -335,32 +335,31 @@ fun TransitSegmentedControl(
             constraints.maxWidth
         } else {
             desiredWidths.sum().coerceAtLeast(minTouchPx * measurables.size)
-        }
+        }.coerceIn(constraints.minWidth, constraints.maxWidth)
         val segmentWidths = computeSegmentWidths(totalWidth, desiredWidths, minTouchPx)
+        val effectiveMinHeight = minOf(minTouchPx, constraints.maxHeight).coerceAtLeast(constraints.minHeight)
+        val intrinsicHeight = measurables.indices.maxOfOrNull { i ->
+            measurables[i].maxIntrinsicHeight(segmentWidths[i])
+        } ?: 0
+        val targetMinHeight = intrinsicHeight.coerceIn(effectiveMinHeight, constraints.maxHeight)
+        // Una sola llamada a measure() por hijo, respetando siempre min <= max del padre.
         val placeables = measurables.mapIndexed { i, measurable ->
             measurable.measure(
                 Constraints(
                     minWidth = segmentWidths[i],
                     maxWidth = segmentWidths[i],
-                    minHeight = minTouchPx,
+                    minHeight = targetMinHeight,
                     maxHeight = constraints.maxHeight,
                 ),
             )
         }
-        val height = placeables.maxOfOrNull { it.height }?.coerceAtLeast(minTouchPx) ?: minTouchPx
-        val finalPlaceables = placeables.mapIndexed { i, placeable ->
-            if (placeable.height == height) {
-                placeable
-            } else {
-                measurables[i].measure(
-                    Constraints.fixed(width = segmentWidths[i], height = height),
-                )
-            }
-        }
+        val height = placeables.maxOfOrNull { it.height }
+            ?.coerceIn(effectiveMinHeight, constraints.maxHeight)
+            ?: effectiveMinHeight
         layout(totalWidth, height) {
             var x = 0
             var changed = false
-            finalPlaceables.forEachIndexed { i, placeable ->
+            placeables.forEachIndexed { i, placeable ->
                 val placedLeft = when (layoutDirection) {
                     LayoutDirection.Ltr -> x
                     LayoutDirection.Rtl -> totalWidth - x - segmentWidths[i]
@@ -370,7 +369,7 @@ fun TransitSegmentedControl(
                     bounds.widths[i] = segmentWidths[i]
                     changed = true
                 }
-                placeable.place(placedLeft, 0)
+                placeable.place(placedLeft, (height - placeable.height) / 2)
                 x += segmentWidths[i]
             }
             if (changed) {

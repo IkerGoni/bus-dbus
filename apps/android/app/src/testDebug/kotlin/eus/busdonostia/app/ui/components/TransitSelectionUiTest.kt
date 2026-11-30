@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
@@ -280,6 +281,96 @@ class TransitSelectionUiTest {
         compose.waitForIdle()
         assertEquals(2, selectedIndex)
         compose.onNodeWithText(lastLabel).assertIsSelected()
+    }
+
+    @Test
+    fun `segmented 288dp con iconos y fontScale 1_5 soporta alturas desiguales en una sola pasada`() {
+        val context = localizedContext("es", fontScale = 1.5f)
+        var selectedIndex by mutableIntStateOf(2)
+        val labels = listOf(
+            context.getString(R.string.filter_all),
+            context.getString(R.string.stops_tab_favorites),
+            context.getString(R.string.lines_filter_night),
+        )
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides context,
+                LocalResources provides context.resources,
+                LocalConfiguration provides context.resources.configuration,
+                LocalDensity provides Density(context),
+            ) {
+                BusDonostiaTheme {
+                    CompositionLocalProvider(LocalReducedMotion provides true) {
+                        Box(Modifier.width(288.dp)) {
+                            TransitSegmentedControl(
+                                labels = labels,
+                                selectedIndex = selectedIndex,
+                                onSelected = { selectedIndex = it },
+                                leadingIcons = listOf(null, Icons.Filled.Star, Icons.Outlined.NightsStay),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        compose.onNodeWithText(labels[2]).assertIsSelected()
+        compose.onNodeWithText(labels[0]).assertIsNotSelected()
+        compose.onNodeWithText(labels[1]).assertIsNotSelected()
+        val heights = labels.map { label ->
+            val node = compose.onNodeWithText(label, useUnmergedTree = false).fetchSemanticsNode()
+            assertEquals(Role.RadioButton, node.config.getOrNull(SemanticsProperties.Role))
+            assertTrue("$label: objetivo táctil >= 48dp (${node.size})", node.size.width >= DesignTokens.touchTargetMin.value && node.size.height >= DesignTokens.touchTargetMin.value)
+            node.size.height
+        }
+        assertEquals("Todos los segmentos comparten altura unificada sin doble medición", 1, heights.distinct().size)
+
+        compose.onNodeWithText(labels[0]).performClick()
+        compose.waitForIdle()
+        assertEquals(0, selectedIndex)
+        compose.onNodeWithText(labels[0]).assertIsSelected()
+    }
+
+    @Test
+    fun `segmented sin iconos respeta maxHeight menor que 48dp sin lanzar excepcion`() {
+        val context = localizedContext("es")
+        var selectedIndex by mutableIntStateOf(0)
+        val labels = listOf(
+            context.getString(R.string.alert_mode_notification),
+            context.getString(R.string.alert_mode_alarm),
+        )
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides context,
+                LocalResources provides context.resources,
+                LocalConfiguration provides context.resources.configuration,
+                LocalDensity provides Density(context),
+            ) {
+                BusDonostiaTheme {
+                    CompositionLocalProvider(LocalReducedMotion provides true) {
+                        TransitSegmentedControl(
+                            labels = labels,
+                            selectedIndex = selectedIndex,
+                            onSelected = { selectedIndex = it },
+                            modifier = Modifier.heightIn(max = 44.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        compose.onNodeWithText(labels[0]).assertIsSelected()
+        compose.onNodeWithText(labels[1]).assertIsNotSelected()
+        labels.forEach { label ->
+            val node = compose.onNodeWithText(label).fetchSemanticsNode()
+            assertTrue("$label debe respetar tope 44dp, obtenido ${node.size.height}", node.size.height <= 44)
+        }
+        compose.onNodeWithText(labels[1]).performClick()
+        compose.waitForIdle()
+        assertEquals(1, selectedIndex)
+        compose.onNodeWithText(labels[1]).assertIsSelected()
     }
 
     @Test(expected = IllegalArgumentException::class)

@@ -28,6 +28,10 @@ import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import eus.busdonostia.app.R
 import eus.busdonostia.app.TestData
+import eus.busdonostia.app.ui.lines.LineRow
+import eus.busdonostia.app.ui.lines.LinesContentView
+import eus.busdonostia.app.ui.lines.LinesFilter
+import eus.busdonostia.app.ui.lines.LinesUiState
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LineColorRegistry
@@ -338,5 +342,79 @@ class LineBadgeUiTest {
             assertTrue(selectedNode.children.isEmpty())
             compose.onAllNodesWithText(lineId).assertCountEquals(0)
         }
+    }
+
+    @Test
+    fun `tarjeta real de Lineas para B4 anuncia linea nocturna una sola vez y conserva navegacion y favorito`() {
+        val context = localizedContext("es")
+        val b4 = TestData.catalog.lines.first { it.cod == "B4" }
+        val opened = mutableListOf<String>()
+        val starred = mutableStateOf(false)
+
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides context,
+                LocalResources provides context.resources,
+                LocalConfiguration provides context.resources.configuration,
+                LocalDensity provides Density(context),
+                LocalLineColorRegistry provides registry,
+            ) {
+                BusDonostiaTheme {
+                    CompositionLocalProvider(LocalReducedMotion provides true) {
+                        LinesContentView(
+                            state = LinesUiState(
+                                catalogReady = true,
+                                filter = LinesFilter.NIGHT,
+                                total = 1,
+                                rows = listOf(
+                                    LineRow(
+                                        lineId = b4.cod,
+                                        destinations = b4.destinations,
+                                        night = true,
+                                        starred = starred.value,
+                                    ),
+                                ),
+                            ),
+                            onQueryChange = {},
+                            onFilterChange = {},
+                            onOpenLine = { opened += it },
+                            onToggleStar = { starred.value = !starred.value },
+                        )
+                    }
+                }
+            }
+        }
+
+        val expectedA11y = context.getString(R.string.a11y_line_night, "B4")
+        val card = compose.onNodeWithContentDescription(expectedA11y, useUnmergedTree = false)
+        val cardNode = card.fetchSemanticsNode()
+        assertEquals(
+            "La tarjeta nocturna no debe duplicar la descripción con el icono decorativo",
+            listOf(expectedA11y),
+            cardNode.config.getOrNull(SemanticsProperties.ContentDescription),
+        )
+        val cardTexts = cardNode.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty()
+        assertTrue(
+            "La tarjeta debe conservar el destino principal (${b4.destinations.first()}), obtenido $cardTexts",
+            cardTexts.contains(b4.destinations.first()),
+        )
+
+        card.performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("B4"), opened)
+
+        val starDescription = context.getString(R.string.a11y_favorite_line, "B4")
+        val star = compose.onNodeWithContentDescription(starDescription, useUnmergedTree = false)
+        assertEquals(
+            androidx.compose.ui.state.ToggleableState.Off,
+            star.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ToggleableState),
+        )
+        star.performClick()
+        compose.waitForIdle()
+        assertTrue(starred.value)
+        assertEquals(
+            androidx.compose.ui.state.ToggleableState.On,
+            star.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ToggleableState),
+        )
     }
 }

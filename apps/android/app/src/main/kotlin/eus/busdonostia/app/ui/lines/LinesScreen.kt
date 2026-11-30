@@ -234,7 +234,7 @@ private fun LineCard(
                     if (row.night) {
                         Icon(
                             imageVector = Icons.Outlined.NightsStay,
-                            contentDescription = stringResource(R.string.lines_filter_night),
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(DesignTokens.iconSmall),
                         )
