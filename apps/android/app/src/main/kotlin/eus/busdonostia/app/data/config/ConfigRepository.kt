@@ -87,7 +87,11 @@ class ConfigRepository(
      * Inicializa desde disco (`assets/config.json` y `remote-config.json`) fuera del Main Thread.
      */
     fun initializeFromDisk(loadBundledFn: () -> ApiConfig = { bundled }) {
-        val loaded = runCatching(loadBundledFn)
+        val loaded = runCatching(loadBundledFn).mapCatching { candidate ->
+            val errors = candidate.validate()
+            require(errors.isEmpty()) { "assets/config.json inválida: ${errors.joinToString()}" }
+            candidate
+        }
         bundled = loaded.getOrElse { e ->
             warn("no se pudo leer assets/config.json", e)
             bundled
@@ -153,8 +157,14 @@ class ConfigRepository(
         null
     } else {
         try {
-            json.decodeFromString(Cached.serializer(), cacheFile.readText())
-                .let { it.copy(config = it.config?.takeIf { c -> c.validate().isEmpty() }) }
+            val decoded = json.decodeFromString(Cached.serializer(), cacheFile.readText())
+            val candidate = decoded.config
+            val errors = candidate?.validate().orEmpty()
+            val valid = candidate?.takeIf { errors.isEmpty() }
+            if (candidate != null && valid == null) {
+                warn("caché de config inválida: se ignora", IllegalArgumentException(errors.joinToString()))
+            }
+            decoded.copy(config = valid)
         } catch (e: Exception) {
             warn("caché de config ilegible: se ignora", e)
             null

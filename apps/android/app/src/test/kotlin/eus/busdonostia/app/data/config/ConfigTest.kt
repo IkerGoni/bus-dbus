@@ -128,6 +128,11 @@ class ConfigTest {
         assertNull(ApiConfig.parse(variantInt("schemaVersion", 3)))
         assertNull(ApiConfig.parse("{\"schemaVersion\":2}"))
         assertNull(ApiConfig.parse("no json"))
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 9, staleMaxSec = 90)).validate().isNotEmpty())
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 10, staleMaxSec = 11)).validate().isEmpty())
+        // Compatibilidad v2: sin topes superiores arbitrarios mientras se cumpla freshMaxSec >= 10 y staleMaxSec > freshMaxSec.
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 45, staleMaxSec = 900)).validate().isEmpty())
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 350, staleMaxSec = 700)).validate().isEmpty())
         assertTrue(bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 90, staleMaxSec = 90)).validate().isNotEmpty())
         assertTrue(bundled.copy(freshness = bundled.freshness.copy(liveFeedHistorySize = 0)).validate().isNotEmpty())
         assertTrue(bundled.copy(freshness = bundled.freshness.copy(clockDriftMaxMinutes = -1)).validate().isNotEmpty())
@@ -137,6 +142,9 @@ class ConfigTest {
         assertTrue(bundled.copy(freshness = bundled.freshness.copy(clockTimeZoneId = "")).validate().isNotEmpty())
         assertTrue(bundled.copy(freshness = bundled.freshness.copy(clockTimeZoneId = "Mars/Olympus")).validate().isNotEmpty())
         assertTrue(bundled.copy(freshness = bundled.freshness.copy(clockTimeZoneId = "UTC")).validate().isEmpty())
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(liveFeedHistorySize = 21)).validate().isNotEmpty())
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(liveFeedHistorySize = 1)).validate().isEmpty())
+        assertTrue(bundled.copy(freshness = bundled.freshness.copy(liveFeedHistorySize = 20)).validate().isEmpty())
         assertTrue(bundled.copy(alerts = bundled.alerts.copy(minMinutesAhead = 35, maxMinutesAhead = 30)).validate().isNotEmpty())
         assertTrue(bundled.copy(geo = bundled.geo.copy(walkingSpeedKmh = 0.0)).validate().isNotEmpty())
         assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(homeFavoriteMaxArrivals = 0)).validate().isNotEmpty())
@@ -311,5 +319,46 @@ class ConfigTest {
         assertEquals(ConfigSource.DEFAULTS, r.configSource.value)
         assertEquals(1, warnings.size)
         assertEquals(bundled, r.config.value)
+    }
+
+    @Test
+    fun assetConFrescuraInvalidaCaeADefaultsYAvisa() = runTest {
+        val r = repo()
+        val invalid = bundled.copy(freshness = bundled.freshness.copy(freshMaxSec = 90, staleMaxSec = 90))
+        r.initializeFromDisk { invalid }
+        assertEquals(ConfigSource.DEFAULTS, r.configSource.value)
+        assertEquals(1, warnings.size)
+        assertEquals(bundled.freshness, r.freshnessConfig.value)
+    }
+
+    @Test
+    fun cacheConFrescuraInvalidaSeIgnoraYAvisa() = runTest {
+        val root = Json.parseToJsonElement(TestData.bundledConfigJson).jsonObject
+        val freshness = root.getValue("freshness").jsonObject
+        val invalidCfg = JsonObject(root + ("freshness" to JsonObject(freshness + ("freshMaxSec" to JsonPrimitive(90)) + ("staleMaxSec" to JsonPrimitive(60)))))
+        cacheFile.writeText(JsonObject(mapOf("lastAttemptMs" to JsonPrimitive(now), "config" to invalidCfg)).toString())
+        val r = repo()
+        r.initializeFromDisk()
+        assertEquals(ConfigSource.BUNDLED, r.configSource.value)
+        assertEquals(bundled.freshness, r.freshnessConfig.value)
+        assertEquals(1, warnings.size)
+    }
+
+    @Test
+    fun configRemotaV2ConStaleMayorDe600SeAplicaYCacheaSinBloquear() = runTest {
+        val root = Json.parseToJsonElement(TestData.bundledConfigJson).jsonObject
+        val freshness = root.getValue("freshness").jsonObject
+        val extended = JsonObject(freshness + ("freshMaxSec" to JsonPrimitive(45)) + ("staleMaxSec" to JsonPrimitive(900)))
+        server.enqueue(MockResponse().setBody(JsonObject(root + ("freshness" to extended)).toString()))
+        val r = repo()
+        assertTrue(r.refreshIfDue())
+        assertEquals(900, r.freshnessConfig.value.staleMaxSec)
+        assertEquals(ConfigSource.REMOTE, r.configSource.value)
+        // Arranque posterior carga la caché válida sin aviso.
+        val next = repo()
+        next.initializeFromDisk()
+        assertEquals(ConfigSource.REMOTE_CACHE, next.configSource.value)
+        assertEquals(900, next.freshnessConfig.value.staleMaxSec)
+        assertEquals(0, warnings.size)
     }
 }
