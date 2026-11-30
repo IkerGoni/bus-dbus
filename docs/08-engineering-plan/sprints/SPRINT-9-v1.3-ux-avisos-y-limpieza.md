@@ -235,6 +235,85 @@ y el guard de identidad pública (0 correos no aprobados y 0 rutas locales).
 - P1-7 requiere una decisión de producto sobre la colocación de la ETA bajo el título de la tarjeta.
 - Paquete IME. Se reprodujo en emulador que, al cerrar el teclado con Atrás y cambiar de pestaña,
   el buscador de destino recibe el foco y vuelve a abrir el teclado sin intervención del usuario.
+  **Resuelto en Robolectric** con la integración del paquete IME; pendiente de confirmar en
+  emulador o dispositivo.
+
+## Integración del paquete IME
+
+La corrección del foco del buscador al cambiar de pestaña quedó integrada en
+`android/sprint-9-ux` con el merge `0ce3754e537b3136808103d43e42736d901718aa`. La auditoría
+ciega R1, hecha por una familia de modelos distinta de la del autor, dio `PASS` sobre el
+candidato `680b2c764644d7b58e713416b17424103aeaffcb`, sin hallazgos BLOCKER, MAJOR ni MEDIUM.
+
+En el merge, `check assembleDebug --no-parallel` pasó en la primera ejecución con 376/376 tests
+debug y 278/278 release, sin fallos, errores ni omisiones. Se generó el APK debug. Lint registró
+0 errores y 50 advertencias. Sobre el merge pasaron `pnpm run verify` (55/55) y el guard de
+identidad pública, que también pasó en el candidato (0 correos no aprobados y 0 rutas locales).
+
+**Pendientes tras IME (LOW, solo confirmables en dispositivo)**
+
+- En modo D-pad, posible parpadeo del teclado.
+- En modo D-pad, el foco vuelve a la pestaña y no al elemento de la lista.
+
+## Integración del paquete E0
+
+La función pura `displayDestination` y sus tests quedaron integrados en `android/sprint-9-ux`
+con el merge `a6d814d72f0cb4cfd1c801a4ca99e3e3a7f7fad7`. El merge solo añade
+`domain/DisplayNames.kt` y `DisplayNamesTest.kt`; en este punto la UI y las notificaciones
+todavía no llaman a la función.
+
+| Auditoría ciega | Candidato | Resultado |
+|---|---|---|
+| R1 (Codex) | `f877b10f145b7ff953602ff7c05e5963e5ed07bf` | `CHANGES_REQUESTED`. |
+| R2 (Claude Sonnet, familia distinta de la del autor, Gemini) | `f724f9bb6b83d6921ceac63d7d02bbd3500837e6` | `PASS`. Da por corregidos los cambios de R1. 0 BLOCKER, 0 MAJOR, 0 MEDIUM y 3 LOW. |
+
+En el merge, `check assembleDebug --no-parallel` pasó en la primera ejecución con 386/386 tests
+debug y 288/288 release, sin fallos, errores ni omisiones. Se generó el APK debug. Lint registró
+0 errores y 50 advertencias. Sobre el merge pasaron `pnpm run verify` (55/55) y el guard de
+identidad pública, que también pasó en el candidato (0 correos no aprobados y 0 rutas locales).
+
+**Contrato de `displayDestination`**
+
+Solo sirve para mostrar nombres en UI y notificaciones. No modifica el catálogo ni se usa para
+cotejar destinos: `destinationsMatch` y `findMatchingArrival` siguen operando sobre el texto
+crudo. Es Kotlin puro (apto para KMP) e idempotente.
+
+1. Recorta los extremos y colapsa en un solo espacio las secuencias interiores de espacios
+   ASCII y tabulaciones. Conserva el espacio inseparable (NBSP) y los saltos de línea interiores.
+2. Convierte a `A - B` el espaciado asimétrico de guiones (`-`) y rayas (`–`). Respeta `A-B` y
+   `A - B`, y no actúa en los extremos, junto a otro guion o raya ni junto a `\n` o `\r`.
+3. Inserta un espacio cuando una letra minúscula, con o sin marcas combinantes, precede a una
+   mayúscula (`SanRoque` → `San Roque`). Conserva los caracteres originales y no altera
+   abreviaturas como `J.M.` ni siglas como `UPV`, `EHU` o `IES`.
+4. En palabras con dos mayúsculas iniciales y el resto en minúsculas (tres letras o más), pasa
+   la segunda a minúscula (`BIdebieta` → `Bidebieta`). No altera palabras en mayúsculas.
+5. No aplica ningún otro cambio de mayúsculas (no hay *title case* general).
+
+**Nombres que cambian en el catálogo actual** (10 de 640 nombres únicos, según la tabla que
+imprime `DisplayNamesTest` sobre el merge; el test no fija esa cantidad). En las filas marcadas
+con «doble espacio», el nombre original lleva dos espacios seguidos.
+
+| Original | Mostrado | Origen |
+|---|---|---|
+| `Askatasuna  21` (doble espacio) | `Askatasuna 21` | parada |
+| `BIdebieta` | `Bidebieta` | destino de parada, itinerario y línea |
+| `BentaBerri-Berio-Añorga-Belartza` | `Benta Berri-Berio-Añorga-Belartza` | destino de parada, itinerario y línea |
+| `Errondo -J.M. Salaberria` | `Errondo - J.M. Salaberria` | parada |
+| `Estaciones- Renfe- Bus- Geltokiak` | `Estaciones - Renfe - Bus - Geltokiak` | parada |
+| `Gurutzealde- Heriz 153` | `Gurutzealde - Heriz 153` | parada |
+| `Jaialai  8` (doble espacio) | `Jaialai 8` | parada |
+| `Lugaritz -  Euskotren` (doble espacio) | `Lugaritz - Euskotren` | parada |
+| `Melodi- Lugaritz` | `Melodi - Lugaritz` | parada |
+| `Txingurri  29` (doble espacio) | `Txingurri 29` | parada |
+
+**Pendientes tras E0 (LOW)**
+
+- La guarda que excluye `\n` y `\r` junto a un guion no tiene test.
+- Un NBSP junto a un guion produce un doble espacio visual.
+- Si un refresco del catálogo trajera un nombre como `A\n- B` (con un salto de línea real), la
+  comprobación `assertNoAsymmetricDashes` del test fallaría.
+
+**Nota informativa (INFO):** la regla 4 también convierte siglas mixtas, como `CDs` → `Cds`.
 
 ## Convenciones del sprint
 
