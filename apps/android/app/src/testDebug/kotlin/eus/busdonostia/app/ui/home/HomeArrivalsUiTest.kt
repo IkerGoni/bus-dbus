@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -28,7 +30,10 @@ import eus.busdonostia.app.domain.DegradedReason
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.stops.StopRow
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
+import eus.busdonostia.app.ui.theme.CountdownCard
 import eus.busdonostia.app.ui.theme.DesignTokens
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,7 +42,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w360dp-h640dp-mdpi")
 class HomeArrivalsUiTest {
     @get:Rule
     val compose = createComposeRule()
@@ -177,11 +182,29 @@ class HomeArrivalsUiTest {
         compose.waitForIdle()
 
         val label = context.getString(R.string.hours_minutes_short, 1, 35)
-        val bounds = compose.onNodeWithText(label).getBoundsInRoot()
+        // NextAlertCard usa Card(onClick), que fusiona semántica de hijos; useUnmergedTree apunta al Text exacto.
+        val node = compose.onNodeWithText(label, useUnmergedTree = true)
+        val bounds = node.getBoundsInRoot()
         assertTrue("El texto de espera debe tener altura positiva", bounds.bottom > bounds.top)
         assertTrue(
             "La cuenta atrás no debe desbordar la tarjeta (${bounds.right} > ${360.dp - DesignTokens.spacingLg})",
             bounds.right <= 360.dp - DesignTokens.spacingLg + 1.dp,
         )
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertTrue("Debe existir TextLayoutResult para la cuenta atrás", layouts.isNotEmpty())
+        val layout = layouts.single()
+        assertEquals("El TextLayoutResult debe pertenecer al contador", label, layout.layoutInput.text.text)
+        assertEquals("Con >= 60 min NextAlertCard debe usar CountdownCard", CountdownCard.fontSize, layout.layoutInput.style.fontSize)
+        assertTrue("La cuenta atrás de NextAlertCard debe permitir softWrap", layout.layoutInput.softWrap)
+        assertEquals("La cuenta atrás de NextAlertCard debe permitir hasta 2 líneas", 2, layout.layoutInput.maxLines)
+        assertFalse(
+            "La cuenta atrás no debe recortarse visualmente (lineCount=${layout.lineCount}, " +
+                "overflowW=${layout.didOverflowWidth}, overflowH=${layout.didOverflowHeight}, " +
+                "size=${layout.size}, constraints=${layout.layoutInput.constraints})",
+            layout.hasVisualOverflow,
+        )
+        assertTrue("La cuenta atrás debe caber en 2 líneas como máximo (lineCount=${layout.lineCount})", layout.lineCount <= 2)
     }
 }

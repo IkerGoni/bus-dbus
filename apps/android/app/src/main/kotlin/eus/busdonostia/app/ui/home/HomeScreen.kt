@@ -454,7 +454,7 @@ internal fun NextAlertCard(
                         formattedText = arrivalMinutesText(minutes),
                         style = if (splitArrivalMinutes(minutes).hours > 0) CountdownCard else CountdownHero,
                         color = metricColor,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f),
                         maxLines = 2,
                         softWrap = true,
                     )

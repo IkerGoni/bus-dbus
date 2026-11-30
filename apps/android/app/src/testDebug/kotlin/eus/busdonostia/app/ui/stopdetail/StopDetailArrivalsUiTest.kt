@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -25,7 +27,10 @@ import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
+import eus.busdonostia.app.ui.theme.CountdownCard
 import eus.busdonostia.app.ui.theme.DesignTokens
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,7 +42,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w360dp-h640dp-mdpi")
 class StopDetailArrivalsUiTest {
     @get:Rule
     val compose = createComposeRule()
@@ -302,9 +307,9 @@ class StopDetailArrivalsUiTest {
         val bellBounds = compose.onNodeWithContentDescription(
             context.getString(R.string.a11y_alert_for_arrival, "28", "Ospitaleak"),
         ).getBoundsInRoot()
-        val minutesBounds = compose.onNodeWithText(
-            context.getString(R.string.hours_minutes_short, 1, 35),
-        ).getBoundsInRoot()
+        val expectedMinutesLabel = context.getString(R.string.hours_minutes_short, 1, 35)
+        val minutesNode = compose.onNodeWithText(expectedMinutesLabel, useUnmergedTree = true)
+        val minutesBounds = minutesNode.getBoundsInRoot()
 
         val starWidth = starBounds.right - starBounds.left
         val bellWidth = bellBounds.right - bellBounds.left
@@ -316,5 +321,16 @@ class StopDetailArrivalsUiTest {
             minutesBounds.right <= starBounds.left + 1.dp,
         )
         assertTrue("La cuenta atrás debe tener altura positiva", minutesBounds.bottom > minutesBounds.top)
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        minutesNode.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertTrue("Debe existir TextLayoutResult para la cuenta atrás", layouts.isNotEmpty())
+        val layout = layouts.single()
+        assertEquals("El TextLayoutResult debe pertenecer al contador", expectedMinutesLabel, layout.layoutInput.text.text)
+        assertEquals("Con >= 60 min el hero debe usar CountdownCard", CountdownCard.fontSize, layout.layoutInput.style.fontSize)
+        assertTrue("La cuenta atrás del hero debe permitir softWrap", layout.layoutInput.softWrap)
+        assertEquals("La cuenta atrás del hero debe permitir hasta 2 líneas", 2, layout.layoutInput.maxLines)
+        assertFalse("La cuenta atrás no debe recortarse visualmente (hasVisualOverflow)", layout.hasVisualOverflow)
+        assertTrue("La cuenta atrás debe caber en 2 líneas como máximo (lineCount=${layout.lineCount})", layout.lineCount <= 2)
     }
 }

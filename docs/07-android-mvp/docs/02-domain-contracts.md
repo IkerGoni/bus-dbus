@@ -164,7 +164,7 @@ export function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: 
 ```
 
 Misma fórmula que `haversineMeters` en `@dbus/core` (`packages/core/src/geo.ts`); el fixture de paridad la cubre (`packages/core/tests/geo-parity.test.ts` y `DomainParityTest`).
-La distancia mostrada (`140 m`) es en línea recta; el rango visible de paradas cercanas se acota con `GeoConfig` (`routeFactor`, `maxWalkMeters`, `maxWalkMinutes`) y se etiqueta como estimación.
+La distancia mostrada (`140 m`) es en línea recta; el tiempo a pie estimado (`140 m · 3 min` por defecto) aplica `GeoConfig.routeFactor` (`1,3`) sobre `walkingSpeedKmh` (`4,8 km/h`, redondeado al alza) y se omite (`walkMinutes = null`, mostrando solo la distancia) cuando supera `GeoConfig.maxWalkMeters` (`2000 m`) o `GeoConfig.maxWalkMinutes` (`30 min`), sin filtrar paradas del listado `nearbyStops`. Se etiqueta como estimación en la pantalla de paradas.
 
 ## 5. Correcciones frente al paquete original
 

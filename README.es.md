@@ -42,7 +42,7 @@ App nativa de Android (**Badator!**, Kotlin + Jetpack Compose) para Donostia / S
 |---|---|
 | **Producto desplegable, no prototipo** | **Badator! `v1.2.0`** (`versionCode 3`, modo Alarma y rediseño visual v4) en prueba cerrada (`alpha`) de Google Play, más APK release firmado **`v1.1.0`** (`2,39 MB`, `minSdk 26`, `targetSdk 36`, R8) en [GitHub Releases](https://github.com/IkerGoni/bus-dbus/releases/latest) — consumiendo datos reales de transporte municipal (cero mocks). |
 | **Velocidad con rigor de ingeniería** | Desde el commit raíz (`2eabe0f`) hasta el merge del motor de avisos Android del Sprint 4 (`0fbdd74`) en **12 h 42 min** de tiempo real verificable en Git mediante worktrees paralelos — seguido de auditorías adversariales, paridad ES/EU/EN, endurecimiento de release y consolidación deliberada de producto (archivo del bot y la PWA en ADR 010/011). |
-| **Puertas de calidad automatizadas** | **245 tests automatizados** (`54` TypeScript en `packages/**` + `191` Android debug / `179` release JVM y Robolectric), paridad TS/Kotlin sobre fixtures reales de la API, Android Lint estricto (`HardcodedText` y `MissingTranslation = error`), `DesignTokens` generados en compilación, CI en GitHub Actions y guard de identidad pública (`tools/repo/check-identity.mjs`). |
+| **Puertas de calidad automatizadas** | **304 tests automatizados** (`55` TypeScript en `packages/**` + `249` Android debug / `190` release JVM y Robolectric), paridad TS/Kotlin sobre fixtures reales de la API, Android Lint estricto (`HardcodedText` y `MissingTranslation = error`), `DesignTokens` generados en compilación, CI en GitHub Actions y guard de identidad pública (`tools/repo/check-identity.mjs`). |
 | **Arquitectura pragmática** | Foco deliberado en Android nativo ([ADR 009](docs/03-architecture/adrs/009-android-nativo-mvp.md), [ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md), [ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md)) con **cero backend propio**, cero rastreadores/anuncios, capa `domain/` en Kotlin puro lista para KMP (sin imports de Android ni `java.time.*`) y descubrimiento offline (`548` paradas, `39` líneas, `127` itinerarios). |
 
 ---
@@ -65,7 +65,7 @@ App nativa de Android (**Badator!**, Kotlin + Jetpack Compose) para Donostia / S
 |---|---|---|
 | **Rol** | Producto principal: llegadas en vivo, descubrimiento offline, favoritos, avisos puntuales adaptativos con modo Alarma, **ES / EU / EN** | Fuente única de verdad para fixtures reales de la API, catálogo de paradas (`548` paradas, `514` geolocalizadas, `39` líneas, `127` itinerarios), design tokens y paridad TS/Kotlin |
 | **Stack** | Kotlin, Jetpack Compose, Material 3, Room, OkHttp, `kotlinx.serialization`, R8 | Node 22+, pnpm, TypeScript, Vitest, Biome, generadores de catálogo Dbus + Overpass |
-| **Verificación** | `191` tests JVM/Robolectric debug / `179` release + Android Lint + AAB y APK release firmados | `54` tests unitarios/paridad + prueba de contrato viva (`vitest.live.config.ts`) + Biome + `tsc -b` + guard de identidad |
+| **Verificación** | `249` tests JVM/Robolectric debug / `190` release + Android Lint + AAB y APK release firmados | `55` tests unitarios/paridad + prueba de contrato viva (`vitest.live.config.ts`) + Biome + `tsc -b` + guard de identidad |
 | **Estado** | **`v1.2.0` en Google Play `alpha`**; APK `v1.1.0` en [GitHub Releases](https://github.com/IkerGoni/bus-dbus/releases/latest) | Activo; refresco semanal del catálogo (`tools/catalog/`) y sonda diaria contra la API real |
 
 Badator! consume tiempos en vivo directamente desde la API JSON de Dbus. El catálogo empaquetado (`548` paradas, `39` líneas, `127` itinerarios) acelera la búsqueda offline y el cálculo de cercanía — **nunca inventa ni extrapola horarios**. El anterior bot de Telegram (`archive/bot-2026-11-29`, [ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md)) y la PWA (`archive/pwa-2026-11-29`, [ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md)) están archivados para concentrar todo el foco en Android.
@@ -213,7 +213,7 @@ AGENTS.md              Guardrails de ingeniería y propiedad de lanes
 - **Node.js 22+** y **pnpm** (paquetes compartidos y herramientas del catálogo)
 - **JDK 17** y **Android SDK** (app Android; ver [`apps/android/README.md`](apps/android/README.md))
 
-### Verificar workspaces TypeScript (lint + typecheck + guard de identidad + 54 tests)
+### Verificar workspaces TypeScript (lint + typecheck + guard de identidad + 55 tests)
 
 ```bash
 pnpm install --frozen-lockfile
@@ -221,7 +221,7 @@ pnpm run verify:offline
 pnpm run build:ci
 ```
 
-### Verificar y compilar Android (Android Lint + 191 tests JVM debug / 179 release + APK)
+### Verificar y compilar Android (Android Lint + 249 tests JVM debug / 190 release + APK)
 
 ```bash
 cd apps/android
