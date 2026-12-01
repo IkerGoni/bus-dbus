@@ -4,9 +4,6 @@
     <string name="arrival_scheduled_relative">en %1$d h %2$d min · Horario</string>
     <string name="arrival_distance_walk">%1$s · ~%2$d min</string>
     <string name="arrival_frozen_clock">~%1$s</string>
-    <string name="alert_quick_save_clock">Guardar aviso · %1$s</string>
     <string name="alert_save_failed">No se ha podido guardar el aviso.</string>
-    <string name="alert_pick_stop">Elegir parada</string>
-    <string name="alert_quick_save_now">Guardar aviso · Ahora</string>
     <string name="arrival_next_clock">sig. %1$s</string>
 </resources>

@@ -28,7 +28,8 @@ import eus.busdonostia.app.domain.arrivalRows
 import eus.busdonostia.app.domain.computeAlertTriggerPreview
 import eus.busdonostia.app.domain.filterArrivals
 import eus.busdonostia.app.domain.isActiveGroup
-import eus.busdonostia.app.domain.nextAlert
+import eus.busdonostia.app.domain.nearbyStops
+import eus.busdonostia.app.domain.sortAlerts
 import eus.busdonostia.app.domain.normalizeLine
 import eus.busdonostia.app.domain.remainingMinutes
 import eus.busdonostia.app.domain.searchLines
@@ -45,6 +46,8 @@ import eus.busdonostia.app.engine.MonitoringStatus
 import eus.busdonostia.app.ui.stops.StopRow
 import eus.busdonostia.app.ui.stops.favoriteRows
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -152,10 +155,18 @@ internal fun homeUiState(
     }
     val items = alerts?.let { alertItems(it, feeds, nowMs, freshnessConfig, alertsConfig) }.orEmpty()
     // «Tu próximo aviso» solo mientras el motor vigila de verdad; si se interrumpió, lo explica Mis avisos.
-    val next = items.takeIf { alerts != null && monitoringActive }?.let(::nextAlert)
-    val nextPreview = next?.let {
-        computeAlertTriggerPreview(it.nextArrival, it.rule.minutesAhead, nowMs, alertsConfig)
-    } ?: AlertTriggerPreview.NoEta
+    val upcoming = if (monitoringActive) sortAlerts(items).asSequence()
+        .filter { isActiveGroup(it.status) }
+        .map { it to computeAlertTriggerPreview(it.nextArrival, it.rule.minutesAhead, nowMs, alertsConfig) }
+        .minByOrNull { (_, preview) ->
+            when (preview) {
+                is AlertTriggerPreview.ImmediateOnSave -> nowMs
+                is AlertTriggerPreview.Scheduled -> preview.triggerAtMs
+                AlertTriggerPreview.NoEta -> Long.MAX_VALUE
+            }
+        } else null
+    val next = upcoming?.first
+    val nextPreview = upcoming?.second ?: AlertTriggerPreview.NoEta
     val activeByStopAndLine = items
         .filter { isActiveGroup(it.status) }
         .associate { (it.rule.stopId to normalizeLine(it.rule.lineId)) to it.rule }
@@ -196,6 +207,7 @@ class HomeViewModel internal constructor(
     private val appScope: CoroutineScope,
     private val monitoring: StateFlow<MonitoringStatus> = MutableStateFlow(MonitoringStatus.Watching),
     private val walkingMinutes: suspend (String) -> Int? = { null },
+    private val locate: suspend () -> Pair<Double, Double>? = { null },
     private val clockDrift: StateFlow<ClockDriftDiagnostic?> = MutableStateFlow(null),
 ) : ViewModel() {
     constructor(container: AppContainer) : this(
@@ -216,6 +228,9 @@ class HomeViewModel internal constructor(
         appScope = container.appScope,
         monitoring = container.monitoringStore.status,
         walkingMinutes = { container.recentWalkingMinutesTo(it) },
+        locate = {
+            container.location.current()?.let { it.latitude to it.longitude }
+        },
         clockDrift = container.clockDrift,
     )
 
@@ -301,6 +316,12 @@ class HomeViewModel internal constructor(
      * Inicio lo cancela al plegar, buscar o salir. El próximo aviso lo mantiene fresco el motor.
      */
     suspend fun pollWhileVisible(expandedStopId: String) = pollWatched(flowOf(setOf(expandedStopId)))
+
+    suspend fun closestStop(): CatalogStop? = withContext(Dispatchers.IO) {
+        val loaded = catalog.value?.getOrNull() ?: return@withContext null
+        val (lat, lon) = locate() ?: return@withContext null
+        nearbyStops(loaded, lat, lon, limit = 1, geoConfig = config.value.geo).firstOrNull()?.stop
+    }
 
     suspend fun walkingMinutesTo(stopId: String): Int? = walkingMinutes(stopId)
 

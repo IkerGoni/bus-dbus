@@ -340,9 +340,8 @@ class AlertEditorSheetUiTest {
         // Destaca la hora del aviso y muestra el bus como dato secundario.
         val expectedHeadline = context.getString(R.string.alert_next_in_clock, 21, clockOf(triggerMs))
         compose.onNodeWithText(expectedHeadline).assertExists()
-        compose.onNodeWithText(
-            "Ospitaleak · ${context.getString(R.string.alert_next_bus_eta, context.getString(R.string.minutes_short, 26))}",
-        ).assertExists()
+        compose.onNodeWithText("Ospitaleak").assertExists()
+        compose.onNodeWithTag("alert-card-eta", useUnmergedTree = true).assertExists()
 
         // Tocar la tarjeta abre Edit(id).
         compose.onNodeWithText(expectedHeadline).performClick()
@@ -681,7 +680,7 @@ class AlertEditorSheetUiTest {
             val switches = compose.onAllNodesWithTag("alert-card-switch", useUnmergedTree = true).fetchSemanticsNodes()
             val etas = compose.onAllNodesWithTag("alert-card-eta", useUnmergedTree = true).fetchSemanticsNodes()
             assertEquals(destinations.size, switches.size)
-            assertEquals(if (!case.home && case.eta && !case.notMonitored) destinations.size else 0, etas.size)
+            assertEquals(if (case.eta && !case.notMonitored) destinations.size else 0, etas.size)
             val badges = compose.onAllNodesWithTag("catalog-badge", true).fetchSemanticsNodes()
             assertEquals(destinations.size, badges.size)
             val local = localizedContext(case)
@@ -703,6 +702,7 @@ class AlertEditorSheetUiTest {
                     }
                     val eta = etas.getOrNull(index)?.boundsInRoot
                     if (eta != null) {
+                        assertTrue("$case: ETA fuera de la columna del interruptor", eta.right == toggle.right && eta.bottom <= toggle.top)
                         assertTrue("$case: ETA sin espacio", eta.width > 0f && eta.height > 0f)
                         assertTrue("$case: título solapa la ETA", bounds.right <= eta.left || bounds.bottom <= eta.top)
                     }
@@ -733,10 +733,7 @@ class AlertEditorSheetUiTest {
                     assertEquals(case.fontScale, result.layoutInput.density.fontScale)
                     val spokenText = text.replace("\u200B", "")
                     val expected = when {
-                        tag == "alert-card-bus" -> {
-                            val bus = local.getString(R.string.alert_next_bus_eta, local.getString(R.string.minutes_short, 12))
-                            "$destination · $bus"
-                        }
+                        tag == "alert-card-bus" -> destination
                         case.home && case.eta -> local.getString(R.string.alert_next_in_clock, 7, clockOf(cardTime))
                         else -> destination
                     }

@@ -71,6 +71,7 @@ import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
+import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.ComputedAlertStatus
 import eus.busdonostia.app.domain.DegradedReason
 import eus.busdonostia.app.domain.FreshnessConfig
@@ -148,6 +149,14 @@ fun HomeScreen(
             vm.pollWhileVisible(stopId)
         }
     }
+    val suggestNearby = state.catalogReady == true && state.alertsLoaded && favorites.isEmpty() && state.query.isBlank()
+    var closest by remember(suggestNearby) { mutableStateOf<CatalogStop?>(null) }
+    LaunchedEffect(vm, lifecycleOwner, suggestNearby) {
+        if (suggestNearby) lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            closest = null
+            closest = vm.closestStop()
+        }
+    }
     val context = LocalContext.current
     var system by remember { mutableStateOf(readSystemStatus(context)) }
     LifecycleResumeEffect(Unit) {
@@ -175,6 +184,7 @@ fun HomeScreen(
         onOpenLine = onOpenLine,
         onOpenSettings = onOpenSettings,
         onQueryChange = vm::onQueryChange,
+        closest = closest,
         expandedKey = expandedKey,
         onToggleFavorite = { key ->
             expansionInitialized = true
@@ -224,6 +234,7 @@ internal fun HomeContent(
     onToggleNextAlert: (AlertRule, Boolean) -> Unit = { _, _ -> },
     showSettingsIndicator: Boolean = false,
     expandedWalkMinutes: Int? = null,
+    closest: CatalogStop? = null,
 ) {
     val bottomDockInset = LocalBottomDockInset.current
 
@@ -255,13 +266,17 @@ internal fun HomeContent(
                     SkeletonList(rows = 1, variant = SkeletonVariant.HERO)
                     SkeletonList(rows = 2, variant = SkeletonVariant.CARD)
                 }
-                state.isEmpty -> EmptyState(
+                state.isEmpty && closest == null -> EmptyState(
                     title = stringResource(R.string.home_empty_title),
                     body = stringResource(R.string.home_empty_body),
                     actions = listOf(
                         EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onNavigate(Destination.STOPS) },
-                        EmptyAction(stringResource(R.string.home_cta_lines), primary = false) { onNavigate(Destination.LINES) },
                     ),
+                    footer = {
+                        TextButton(onClick = { onNavigate(Destination.LINES) }) {
+                            Text(stringResource(R.string.home_cta_lines))
+                        }
+                    },
                     modifier = Modifier.padding(bottom = bottomDockInset),
                     illustration = { EmptyStopsIllustration() },
                 )
@@ -295,6 +310,17 @@ internal fun HomeContent(
                                     freshnessConfig = state.freshnessConfig,
                                     arrivalDisplayConfig = state.arrivalDisplayConfig,
                                 )
+                            }
+                        }
+                        if (closest != null && state.favorites.isEmpty()) {
+                            item(key = "nearby-label", contentType = "section_label") {
+                                SectionLabel(stringResource(R.string.stops_section_nearby), horizontalPadding = 0.dp)
+                            }
+                            item(key = "nearby-${closest.cod}", contentType = "nearby_stop") {
+                                ResultCardRow(onClick = { onOpenStop(closest.cod, null, null) }) {
+                                    Text(displayDestination(closest.desc).ifBlank { stringResource(R.string.stop_unnamed) },
+                                        style = MaterialTheme.typography.titleMedium)
+                                }
                             }
                         }
                         favorites(

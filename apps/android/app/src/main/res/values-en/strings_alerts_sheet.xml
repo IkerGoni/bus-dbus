@@ -10,7 +10,6 @@
     <string name="alert_sheet_once_caption">Alerts once</string>
     <string name="alert_next_in_clock">Alert in %1$d min · %2$s</string>
     <string name="alert_next_now">Alerting now</string>
-    <string name="alert_next_bus_eta">Bus: %1$s</string>
     <string name="alerts_battery_dismiss">Dismiss battery notice</string>
     <string name="settings_battery_late_trigger_hint">A recent alert arrived late due to battery optimization.</string>
     <string name="settings_clock_drift_banner">Phone clock differs by %1$d min from Dbus times. Displayed times use your phone clock.</string>

@@ -13,6 +13,7 @@ import eus.busdonostia.app.domain.Arrival
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
+import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.DegradedReason
 import eus.busdonostia.app.ui.alerts.AlertEditorRequest
 import eus.busdonostia.app.ui.components.LocalReducedMotion
@@ -64,6 +65,25 @@ class HomeArrivalsUiTest {
 
         assertTrue("La segunda fila debe quedar debajo de la primera", second.top >= first.bottom)
         assertTrue("La tercera fila debe quedar debajo de la segunda", third.top >= second.bottom)
+    }
+
+    @Test
+    fun sinFavoritasLaParadaCercanaAbreSuDetalleSinExponerElCodigo() {
+        var opened: String? = null
+        compose.setContent {
+            BusDonostiaTheme {
+                HomeContent(
+                    state = HomeUiState(catalogReady = true, alertsLoaded = true),
+                    closest = CatalogStop("1281", "SanRoque", emptyList(), emptyList()),
+                    onOpenStop = { stop, _, _ -> opened = stop }, onNavigate = {}, onOpenLine = {},
+                    onOpenSettings = {}, onQueryChange = {}, expandedKey = null,
+                    onToggleFavorite = {}, onRefresh = {}, onOpenAlertEditor = {},
+                )
+            }
+        }
+        compose.onNodeWithText("1281").assertDoesNotExist()
+        compose.onNodeWithText("San Roque").performClick()
+        assertEquals("1281", opened)
     }
 
     @Test

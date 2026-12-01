@@ -26,7 +26,6 @@
     <string name="filter_all">Guztiak</string>
     <string name="catalog_error_title">Ezin izan da geltokien katalogoa irakurri</string>
     <string name="catalog_error_body">Katalogoa aplikazioaren barruan dator. Instalatu edo eguneratu berriro.</string>
-    <string name="osm_attribution">Geltokien koordenatuak: %1$s</string>
     <string name="distance_m">%1$d m</string>
     <string name="distance_km">%1$.1f km</string>
     <string name="minutes_short">%1$d min</string>
@@ -94,7 +93,6 @@
     <string name="lines_favorites_empty_body">Ukitu linea baten izarra gordetzeko.</string>
     <string name="lines_show_all">Ikusi linea guztiak</string>
     <string name="line_title">%1$s linea</string>
-    <string name="line_towards">%1$s aldera</string>
     <plurals name="stops_count">
         <item quantity="one">Geltoki %1$d</item>
         <item quantity="other">%1$d geltoki</item>
@@ -119,7 +117,6 @@
     <string name="home_search_empty_body">Saiatu geltoki batekin, kale batekin, linea-zenbaki batekin edo helmuga batekin.</string>
     <string name="home_next_alert">Zure hurrengo abisua</string>
     <string name="home_favorites">Geltoki gogokoak</string>
-    <string name="home_next_no_arrivals">Ez dago iritsiera hurbilik · %1$s</string>
 
     <!-- A04 · Nire abisuak -->
     <string name="alerts_title">Nire abisuak</string>
@@ -130,8 +127,6 @@
     <string name="alerts_new">Abisu berria</string>
     <string name="alert_deleted">Abisua ezabatu da</string>
     <string name="alert_delete">Ezabatu abisua</string>
-    <string name="alert_subtitle">%1$s · %2$d\'-ko abisua</string>
-    <string name="alert_ahead_short">%1$d\'-ko abisua</string>
     <string name="alert_feed_error">Ezin izan da Dbus ikusi</string>
     <string name="alert_feed_no_service">Zerbitzurik ez une honetan</string>
     <string name="alert_any_destination">Edozein helmuga</string>
@@ -140,9 +135,7 @@
     <!-- A06 · Abisua konfiguratu -->
     <string name="alert_new_title">Abisu berria</string>
     <string name="alert_step_stop">Geltokia eta linea</string>
-    <string name="alert_change_stop">Aldatu</string>
     <string name="alert_stop_no_lines">Geltoki honek ez du linearik katalogoan.</string>
-    <string name="alert_destination_label">Helmuga</string>
     <string name="alert_step_minutes">Aurrerapen-minutuak</string>
     <string name="alert_minutes_readout">%1$d min lehenago</string>
     <string name="alert_minutes_chip">%1$d\'</string>
@@ -152,10 +145,9 @@
     <string name="alert_mode_alarm">Alarma</string>
     <string name="alert_mode_notification_hint">Jakinarazpen arrunt bat, mugikorraren soinuarekin.</string>
     <string name="alert_mode_alarm_hint">Alarma gisa jotzen du gehienez %1$d s edo itzali arte; soinua gailuaren eta kanalaren konfigurazioaren araberakoa da.</string>
-    <string name="alert_once_hint">Gordetzen duzunetik zaintzen du, behin abisatzen du eta ezabatu egiten da. %1$d egunera iraungitzen da, abisatu ez badu.</string>
     <string name="alert_preview">Jakinarazpenaren aurrebista</string>
     <string name="alert_preview_alarm_note">Alarma gisa joko du gehienez %1$d s edo itzali arte</string>
-    <string name="alert_save">Babestu abisua</string>
+    <string name="alert_save">Gorde abisua</string>
     <string name="alert_conflict_title">Abisu hau badaukazu</string>
     <string name="alert_conflict_body">%2$s geltokian badago %1$s linearen abisu bat. Balio hauekin eguneratu nahi duzu?</string>
     <string name="alert_conflict_update">Eguneratu</string>

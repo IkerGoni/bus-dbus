@@ -85,6 +85,23 @@ class HomeStopDetailFreshnessTest {
     )
 
     @Test
+    fun inicioEligeElAvisoQueSonaraAntesAunqueSuBusLlegueDespues() {
+        val firstBus = alert340.single().copy(minutesAhead = 1)
+        val firstAlert = firstBus.copy(id = "a2", lineId = "28", minutesAhead = 15)
+        val live = LiveFeeds()
+        live.record("340", StopFeed(
+            status = StopFeedStatus.OK,
+            arrivals = listOf(
+                Arrival("35", "35", "Ospitaleak", 10, null, ArrivalSource.LIVE, t0, null),
+                Arrival("28", "32", "Ospitaleak", 18, null, ArrivalSource.LIVE, t0, null),
+            ),
+            notice = null, fetchedAtMs = t0, stopName = firstBus.stopName,
+        ))
+        val state = homeUiState(catalogReady, emptyList(), listOf(firstBus, firstAlert), live.feeds.value, t0)
+        assertEquals(firstAlert.id, state.nextAlert?.rule?.id)
+    }
+
+    @Test
     fun inicioYDetalleCompartenFeedYExpiranSinFalloSinAlimentarAvisos() {
         val live = LiveFeeds()
         val ok = StopFeed(
