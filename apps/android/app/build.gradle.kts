@@ -591,7 +591,7 @@ android {
     }
 
     signingConfigs {
-        if (missingReleaseSigning.isEmpty()) {
+        if (!unsignedRelease && missingReleaseSigning.isEmpty()) {
             create("release") {
                 storeFile = file(releaseSigning.getValue("storeFile")!!)
                 storePassword = releaseSigning.getValue("storePassword")
@@ -609,7 +609,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = if (unsignedRelease) null else signingConfigs.findByName("release")
         }
     }
 
