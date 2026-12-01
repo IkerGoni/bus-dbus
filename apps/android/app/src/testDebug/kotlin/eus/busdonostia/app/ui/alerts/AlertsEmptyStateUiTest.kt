@@ -43,4 +43,29 @@ class AlertsEmptyStateUiTest {
 
         assertEquals(listOf(second.stopId), openedStops)
     }
+
+    @Test
+    fun homonimosSuciosSeMuestranNormalizadosYAbrenLaParadaCorrecta() {
+        val openedStops = mutableListOf<String>()
+        val first = StopRow("50", "Estaciones- Renfe- Bus- Geltokiak", listOf("45"), mainDestination = "BIdebieta", starred = true)
+        val second = first.copy(stopId = "51", mainDestination = "BentaBerri-Berio-Añorga-Belartza")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.setContent {
+            BusDonostiaTheme {
+                AlertsEmptyState(
+                    favoriteStops = listOf(first, second),
+                    onOpenFavoriteStop = { openedStops += it },
+                    onChooseStop = {},
+                )
+            }
+        }
+
+        val shownName = "Estaciones - Renfe - Bus - Geltokiak"
+        compose.onNodeWithText(context.getString(R.string.alerts_favorite_stop_direction, shownName, "Bidebieta")).assertExists()
+        compose.onNodeWithText(first.name, substring = true).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.alerts_favorite_stop_direction, shownName, "Benta Berri-Berio-Añorga-Belartza"))
+            .performClick()
+
+        assertEquals(listOf(second.stopId), openedStops)
+    }
 }

@@ -77,6 +77,7 @@ import eus.busdonostia.app.domain.AlertTriggerPreview
 import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.DraftError
 import eus.busdonostia.app.domain.destinationChoices
+import eus.busdonostia.app.domain.displayDestination
 import eus.busdonostia.app.domain.minutesToSliderPosition
 import eus.busdonostia.app.domain.sliderEtaInactiveStartFraction
 import eus.busdonostia.app.domain.sliderPositionToMinutes
@@ -444,7 +445,7 @@ private fun InlineStopSearch(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = stop.desc,
+                            text = displayDestination(stop.desc),
                             style = MaterialTheme.typography.bodyLarge,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -465,7 +466,7 @@ private fun ContextBlock(
     onSelectDestination: (String?) -> Unit,
 ) {
     val draft = state.draft
-    val stopDisplay = state.stopName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.stop_unnamed)
+    val stopDisplay = state.stopName?.let(::displayDestination)?.takeIf { it.isNotBlank() } ?: stringResource(R.string.stop_unnamed)
     val lineId = draft.lineId
 
     Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm)) {
@@ -492,8 +493,7 @@ private fun ContextBlock(
                 verticalArrangement = Arrangement.Center,
             ) {
                 val primaryText = if (lineId != null) {
-                    draft.destination
-                        ?: state.destinations.singleOrNull()
+                    (draft.destination ?: state.destinations.singleOrNull())?.let(::displayDestination)
                         ?: stringResource(R.string.alert_any_destination)
                 } else {
                     stopDisplay
@@ -585,7 +585,8 @@ private fun ContextBlock(
                     TransitSelectableChip(
                         selected = chosen.equals(dest, ignoreCase = true),
                         onClick = { onSelectDestination(dest) },
-                        label = { Text(dest, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        // Solo la etiqueta se normaliza; selección y callback usan `dest` crudo.
+                        label = { Text(displayDestination(dest), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     )
                 }
             }
@@ -874,7 +875,7 @@ internal fun AlertConflictDialog(
                 stringResource(
                     R.string.alert_conflict_body,
                     conflict.lineId,
-                    conflict.stopName.ifBlank { stringResource(R.string.stop_unnamed) },
+                    displayDestination(conflict.stopName).ifBlank { stringResource(R.string.stop_unnamed) },
                 ),
             )
         },

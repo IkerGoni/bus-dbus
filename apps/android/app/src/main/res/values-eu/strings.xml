@@ -86,7 +86,7 @@
         <item quantity="other">%1$d linea</item>
     </plurals>
     <string name="lines_search_hint">Zenbakia edo helmuga (adib. 28, Ospitaleak)</string>
-    <string name="lines_filter_favorites">Gogokoak ★</string>
+    <string name="lines_filter_favorites">Gogokoak</string>
     <string name="lines_filter_night">Gauekoak</string>
     <string name="lines_no_results_title">Ez dago «%1$s» bilaketarekin bat datorren linearik</string>
     <string name="lines_no_results_body">Aurkitu linea-zenbakiaren edo helmugaren arabera.</string>

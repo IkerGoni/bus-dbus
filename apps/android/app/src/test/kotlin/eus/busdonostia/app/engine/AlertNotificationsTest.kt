@@ -8,6 +8,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
+import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.AlertMode
 import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.AlertsConfig
@@ -60,6 +61,47 @@ class AlertNotificationsTest {
             colorArgb = null,
         ),
     )
+
+    @Test
+    fun `nombres sucios se ven normalizados en titulo, cuerpo y vigilancia sin tocar el aviso`() {
+        val base = sampleFiring(AlertMode.NOTIFICATION)
+        val rule = base.rule.copy(
+            id = "rule-dirty",
+            stopName = "Estaciones- Renfe- Bus- Geltokiak",
+            destination = "BentaBerri-Berio-Añorga-Belartza",
+        )
+        val shownStop = "Estaciones - Renfe - Bus - Geltokiak"
+        val live = context.getString(R.string.source_live)
+        val shadow = shadowOf(notificationManager)
+
+        // Título con el destino de la llegada (API) y cuerpo con la parada.
+        notifyArrival(context, Firing(rule, base.arrival.copy(destination = "BIdebieta")), 50_000L, AlertsConfig())
+        val fromApi = shadow.getNotification(rule.id, 3)
+        val title = fromApi.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        assertTrue(title, title.contains("Bidebieta"))
+        assertFalse(title, title.contains("BIdebieta"))
+        assertEquals(
+            context.getString(R.string.notif_body, shownStop, live),
+            fromApi.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+        )
+
+        // Sin destino en la llegada: el del aviso, también normalizado solo al pintarlo.
+        val fallbackRule = rule.copy(id = "rule-dirty-2")
+        notifyArrival(context, Firing(fallbackRule, base.arrival.copy(destination = " ")), 50_000L, AlertsConfig())
+        val fallbackTitle = shadow.getNotification(fallbackRule.id, 3).extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+        assertTrue(fallbackTitle, fallbackTitle.contains("Benta Berri-Berio-Añorga-Belartza"))
+
+        // Vigilancia de un solo aviso.
+        val monitoring = monitoringNotification(context, listOf(rule), 30)
+        assertEquals(
+            context.getString(R.string.notif_monitoring_one, "28", shownStop),
+            monitoring.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+        )
+
+        // El aviso no cambia: el cotejo sigue con el texto crudo.
+        assertEquals("Estaciones- Renfe- Bus- Geltokiak", rule.stopName)
+        assertEquals("BentaBerri-Berio-Añorga-Belartza", rule.destination)
+    }
 
     @Test
     fun `notificacion normal - canal dbus_arrivals_high, sin FLAG_INSISTENT, timeout 0`() {
