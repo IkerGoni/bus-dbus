@@ -10,6 +10,7 @@ import eus.busdonostia.app.data.live.feedView
 import eus.busdonostia.app.data.live.freshnessWakeFlow
 import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.AlertsConfig
+import eus.busdonostia.app.domain.Arrival
 import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalsView
@@ -19,8 +20,10 @@ import eus.busdonostia.app.domain.FavoriteType
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.StopFeed
 import eus.busdonostia.app.domain.Ticker
+import eus.busdonostia.app.domain.UNKNOWN_DESTINATION
 import eus.busdonostia.app.domain.alertItem
 import eus.busdonostia.app.domain.arrivalRows
+import eus.busdonostia.app.domain.destinationsMatch
 import eus.busdonostia.app.domain.favoriteId
 import eus.busdonostia.app.domain.isActiveGroup
 import eus.busdonostia.app.domain.normalizeLine
@@ -29,6 +32,7 @@ import eus.busdonostia.app.domain.stopByCode
 import eus.busdonostia.app.domain.stopLineIds
 import eus.busdonostia.app.domain.toPublicLineId
 import eus.busdonostia.app.domain.usableArrivals
+import eus.busdonostia.app.ui.components.ArrivalDisplayFormatter
 import eus.busdonostia.app.ui.components.recentWalkingMinutesTo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -80,13 +84,107 @@ data class StopDetailUiState(
     val walkMinutes: Int? = null,
     /** Avisos activos de esta parada indexados por código público de línea (campana activa → Edit). */
     val activeAlertsByLine: Map<String, AlertRule> = emptyMap(),
-    /** Atribución ODbL de las coordenadas (se usan en `Cómo llegar`). */
-    val coordinatesAttribution: String? = null,
     val freshnessConfig: FreshnessConfig = FreshnessConfig(),
     val arrivalDisplayConfig: ArrivalDisplayConfig = ArrivalDisplayConfig(),
     val clockDriftMaxMinutes: Int = FreshnessConfig().clockDriftMaxMinutes,
     val clockTimeZoneId: String = FreshnessConfig().clockTimeZoneId,
 )
+
+/** Solo muestra la barra de filtros cuando la parada tiene al menos dos líneas distintas (P1-5). */
+internal fun shouldShowLineFilters(lineIds: List<String>): Boolean = lineIds.size > 1
+
+/** `True` para las llegadas en `actionableMin` minutos o menos: único caso con énfasis de color (P1-5). */
+internal fun isEmphasizedArrival(
+    minutes: Int,
+    config: ArrivalDisplayConfig = ArrivalDisplayConfig(),
+): Boolean = minutes <= config.actionableMin
+
+/** Busca el aviso activo de una línea en el mapa del estado tolerando normalización. */
+internal fun activeAlertForLine(
+    activeAlertsByLine: Map<String, AlertRule>,
+    lineId: String,
+): AlertRule? = activeAlertsByLine[normalizeLine(lineId)] ?: activeAlertsByLine[lineId]
+
+/** Destino efectivo del filtro de un aviso; `null` si aplica a cualquier destino. */
+internal fun alertFilterDestination(alert: AlertRule): String? =
+    alert.destination?.trim()?.takeIf { it.isNotEmpty() && !destinationsMatch(it, UNKNOWN_DESTINATION) }
+
+/** `True` si el destino de [arrival] es compatible con el filtro de [alert] (o si el aviso no filtra destino). */
+internal fun alertMatchesRowDestination(alert: AlertRule, arrival: Arrival): Boolean {
+    val filterDestination = alertFilterDestination(alert) ?: return true
+    return destinationsMatch(arrival.destination, filterDestination)
+}
+
+/**
+ * Claves de la primera llegada compatible con el aviso activo de cada línea (donde va la píldora
+ * de antelación, P1-5). Si el aviso filtra destino y ninguna fila coincide, no coloca píldora.
+ */
+internal fun activeAlertPillRowKeys(
+    rows: List<ArrivalRow>,
+    activeAlertsByLine: Map<String, AlertRule>,
+): Set<String> {
+    val seenLines = HashSet<String>()
+    val pillKeys = HashSet<String>()
+    for (row in rows) {
+        val lineKey = normalizeLine(row.arrival.lineId)
+        if (lineKey in seenLines) continue
+        val alert = activeAlertForLine(activeAlertsByLine, row.arrival.lineId) ?: continue
+        if (alertMatchesRowDestination(alert, row.arrival)) {
+            seenLines.add(lineKey)
+            pillKeys.add(row.key)
+        }
+    }
+    return pillKeys
+}
+
+/** Fila preparada para pintar con su siguiente llegada («sig.») y objetivo de aviso. */
+internal data class ArrivalRowDisplay(
+    val row: ArrivalRow,
+    val next: ArrivalRow?,
+    val target: ArrivalRow?,
+)
+
+/**
+ * Mismo sentido en detalle: alinea `firstRowKeysByDirection` y la búsqueda de «sig.» con el
+ * contrato de identidad (`StopFeedParser` no normaliza `Arrival.lineId`, mientras el dominio usa
+ * `normalizeLine`). No altera el helper compartido de `ArrivalDisplayFormatter`.
+ */
+internal fun sameDetailDirection(first: Arrival, other: Arrival): Boolean =
+    normalizeLine(first.lineId) == normalizeLine(other.lineId) &&
+        ((first.destination.isBlank() && other.destination.isBlank()) ||
+            destinationsMatch(first.destination, other.destination))
+
+/** Claves de la primera llegada visible de cada sentido (donde se evalúa si da tiempo a pie). */
+internal fun firstRowKeysByDirection(rows: List<ArrivalRow>): Set<String> {
+    val firstRows = ArrayList<ArrivalRow>()
+    for (row in rows) {
+        if (firstRows.none { sameDetailDirection(it.arrival, row.arrival) }) {
+            firstRows.add(row)
+        }
+    }
+    return firstRows.mapTo(HashSet()) { it.key }
+}
+
+/** Calcula «sig.» y objetivo de aviso para cada fila del detalle reutilizando `alertTarget`. */
+internal fun buildArrivalRowDisplays(
+    rows: List<ArrivalRow>,
+    frozenAtMs: Long? = null,
+    displayCfg: ArrivalDisplayConfig = ArrivalDisplayConfig(),
+): List<ArrivalRowDisplay> = rows.mapIndexed { index, row ->
+    val following = rows.asSequence().drop(index + 1)
+        .filter { sameDetailDirection(row.arrival, it.arrival) }
+    val next = following.firstOrNull()
+    val eligibleNext = following.firstOrNull {
+        ArrivalDisplayFormatter.alertTarget(it, null, displayCfg) == it
+    }
+    val target = (ArrivalDisplayFormatter.alertTarget(row, null, displayCfg) ?: eligibleNext)
+        .takeIf { frozenAtMs == null }
+    ArrivalRowDisplay(
+        row = row,
+        next = if (target == row) next else target ?: next,
+        target = target,
+    )
+}
 
 /**
  * Estado derivado de A05 a partir del feed vivo compartido (`LiveRepository.feeds`), el catálogo,
@@ -119,7 +217,7 @@ internal fun stopDetailUiState(
         .asSequence()
         .filter { it.stopId == stopId }
         .filter { rule -> isActiveGroup(alertItem(rule, usable, nowMs, alertsConfig).status) }
-        .associateBy { normalizeLine(it.lineId) }
+        .associateBy { normalizeLine(catalog?.toPublicLineId(it.lineId, stopId) ?: it.lineId) }
     // Las líneas favoritas de esta parada van primero en los chips y tras la primera llegada.
     val lineIds = catalog?.let { stopLineIds(it, stopId, usable) }.orEmpty().sortedByDescending { it in starredLines }
     // Deep link externo (A5-12): el resalte solo vale si es una línea real de esta parada.
@@ -146,7 +244,6 @@ internal fun stopDetailUiState(
         lastUpdatedMs = valid?.fetchedAtMs,
         walkMinutes = walkMinutes,
         activeAlertsByLine = activeAlertsByLine,
-        coordinatesAttribution = catalog?.coordinates?.attribution,
         freshnessConfig = freshnessConfig,
         arrivalDisplayConfig = arrivalDisplayConfig,
         clockDriftMaxMinutes = freshnessConfig.clockDriftMaxMinutes,
