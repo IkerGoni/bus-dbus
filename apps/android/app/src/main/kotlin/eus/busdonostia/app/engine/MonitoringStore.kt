@@ -36,10 +36,13 @@ class MonitoringStore(
         scope.launch(Dispatchers.IO) {
             val prefs = preferences()
             val saved = prefs.getString(KEY, null)
-            current.value = when (saved) {
+            val restored = when (saved) {
                 RUNNING -> MonitoringStatus.Interrupted(MonitoringStopReason.SERVICE_LOST)
                 else -> MonitoringStopReason.entries.firstOrNull { it.name == saved }
                     ?.let(MonitoringStatus::Interrupted) ?: MonitoringStatus.Idle
+            }
+            synchronized(this@MonitoringStore) {
+                if (current.value == MonitoringStatus.Loading) current.value = restored
             }
             for (write in writes) {
                 val editor = prefs.edit()
