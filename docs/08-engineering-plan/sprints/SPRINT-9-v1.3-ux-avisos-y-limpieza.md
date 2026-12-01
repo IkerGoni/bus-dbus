@@ -315,6 +315,18 @@ con «doble espacio», el nombre original lleva dos espacios seguidos.
 
 **Nota informativa (INFO):** la regla 4 también convierte siglas mixtas, como `CDs` → `Cds`.
 
+### Integración G0 — Ajustes y onboarding
+
+La auditoría ciega AUDIT-R1b (Hermes/omniroute `codex/gpt-6.2-astra`) dio **PASS** al candidato
+`0fede133fe8ba6d8dca35237a6f59ecf73ea8f55`. Se integró en `android/sprint-9-ux` mediante
+el merge `e7226e92a33aea44bb08c075d64ba13a36f81276`.
+
+En la primera ejecución de `check assembleDebug` falló en release el caso `onTimeout` de
+`AlertEngineResilienceTest` (1 de 288), intermitente conocido sin evidencia de regresión en G0.
+Se repitió la verificación completa bajo el mismo lock y sin cambios de código, con `--rerun-tasks`:
+lint y APK debug en verde; los XML registraron 414/414 tests debug y 288/288 release, sin fallos,
+errores ni omisiones. `AppContainerPollStopsLifecycleTest` no registró fallos.
+
 ## Convenciones del sprint
 
 - Textos nuevos en ficheros por funcionalidad (`values*/strings_<area>.xml`) con paridad ES/EU/EN,
@@ -328,6 +340,19 @@ con «doble espacio», el nombre original lleva dos espacios seguidos.
 3. **Avisos:** P1-1, aviso activo de P1-5, P1-7, P2-1.
 4. **Pantallas:** P1-6 y el resto de P1-5.
 5. **Pulido:** P2-2, P2-3, P2-4.
+
+## Integración del paquete G0
+
+Ajustes y onboarding quedaron integrados en `android/sprint-9-ux` con el merge
+`e7226e92a33aea44bb08c075d64ba13a36f81276`. La auditoría ciega R1b (Hermes/omniroute,
+`codex/gpt-6.2-astra`) dio **PASS** al candidato `0fede133fe8ba6d8dca35237a6f59ecf73ea8f55`,
+sin hallazgos bloqueantes, mayores ni medios.
+
+La primera ejecución de `check assembleDebug` reprodujo en release el fallo intermitente conocido
+`AlertEngineResilienceTest` (`onTimeout`): 1 fallo de 288 tests. En el único reintento, bajo el
+mismo lock y sobre el mismo merge, `--rerun-tasks` ejecutó las 99 tareas y pasaron lint,
+`check` y `assembleDebug`. Los XML registraron 414/414 tests debug y 288/288 release, sin fallos,
+errores ni omisiones. No se observó el fallo de `AppContainerPollStopsLifecycleTest`.
 
 ## Verificación (cada fase)
 
