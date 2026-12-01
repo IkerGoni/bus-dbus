@@ -224,7 +224,10 @@ class DesignAwardMatrixTest(
         checkUi(::assertTouchTargets)
 
         compose.runOnIdle { screen.value = Screen.STOPS }
-        checkUi { assertTextFits(context.getString(R.string.stops_by_distance)) }
+        checkUi { assertTextFits(context.getString(R.string.stops_tab_nearby)) }
+        checkUi { assertTextFits(context.getString(R.string.stops_tab_favorites)) }
+        checkUi { assertTextFits(context.getString(R.string.stops_tab_recents)) }
+        checkUi { assertTextFits(context.getString(R.string.stops_walk_estimate_note)) }
         checkUi(::assertTouchTargets)
 
         compose.runOnIdle { screen.value = Screen.DETAIL }

@@ -10,34 +10,27 @@ import android.provider.Settings
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.NearMe
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -62,17 +57,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eus.busdonostia.app.R
+import eus.busdonostia.app.domain.GeoConfig
+import eus.busdonostia.app.domain.displayDestination
+import eus.busdonostia.app.ui.ScreenChrome
+import eus.busdonostia.app.ui.StickySectionChrome
 import eus.busdonostia.app.ui.appViewModel
+import eus.busdonostia.app.ui.components.ArrivalDisplayFormatter
 import eus.busdonostia.app.ui.components.BorderedCard
 import eus.busdonostia.app.ui.components.EmptyStopsIllustration
 import eus.busdonostia.app.ui.components.ErrorSignalIllustration
 import eus.busdonostia.app.ui.components.FavoriteStar
 import eus.busdonostia.app.ui.components.InfoBanner
 import eus.busdonostia.app.ui.components.LineBadge
-import eus.busdonostia.app.ui.ScreenChrome
-import eus.busdonostia.app.ui.StickySectionChrome
 import eus.busdonostia.app.ui.components.LocalBottomDockInset
-import eus.busdonostia.app.ui.components.TransitSelectableChip
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SearchEmptyIllustration
 import eus.busdonostia.app.ui.components.SearchPill
@@ -80,6 +77,7 @@ import eus.busdonostia.app.ui.components.SectionLabel
 import eus.busdonostia.app.ui.components.SharedKeys
 import eus.busdonostia.app.ui.components.SharedOrigins
 import eus.busdonostia.app.ui.components.SkeletonList
+import eus.busdonostia.app.ui.components.TransitSegmentedControl
 import eus.busdonostia.app.ui.components.motionAnimateItem
 import eus.busdonostia.app.ui.components.optionalSharedElement
 import eus.busdonostia.app.ui.components.walkingDistanceText
@@ -144,7 +142,7 @@ fun StopsScreen(onOpenStop: (stopId: String, lineId: String?, from: String?) -> 
         onTabChange = vm::onTabChange,
         onRefreshLocation = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            if (state.location == LocationState.NoPermission) askLocation() else vm.refreshLocation()
+            vm.refreshLocation()
         },
         onOpenStop = onOpenStop,
         onToggleStar = vm::toggleStar,
@@ -168,8 +166,10 @@ internal fun StopsContentView(
     Column(modifier.fillMaxSize()) {
         ScreenChrome {
             ScreenHeader(title = stringResource(R.string.stops_title)) {
-                IconButton(onClick = onRefreshLocation) {
-                    Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.stops_refresh_location))
+                if (state.location != LocationState.NoPermission) {
+                    IconButton(onClick = onRefreshLocation) {
+                        Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.stops_refresh_location))
+                    }
                 }
             }
             SearchPill(
@@ -179,7 +179,7 @@ internal fun StopsContentView(
                 modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
             )
             if (state.query.isBlank()) {
-                TabChips(state.tab, onTabChange)
+                StopsTabSegmented(state.tab, onTabChange)
             } else {
                 Spacer(Modifier.padding(top = DesignTokens.spacingSm))
             }
@@ -196,46 +196,27 @@ internal fun StopsContentView(
     }
 }
 
+internal const val STOPS_SEGMENTED_TAG = "stops-tab-segmented"
+
 @Composable
-private fun TabChips(selected: StopsTab, onSelect: (StopsTab) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingSm),
-        horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
-    ) {
-        StopsTab.entries.forEach { tab ->
-            TransitSelectableChip(
-                selected = tab == selected,
-                onClick = { onSelect(tab) },
-                label = {
-                    Text(
-                        stringResource(
-                            when (tab) {
-                                StopsTab.NEARBY -> R.string.stops_tab_nearby
-                                StopsTab.FAVORITES -> R.string.stops_tab_favorites
-                                StopsTab.RECENTS -> R.string.stops_tab_recents
-                            },
-                        ),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        when (tab) {
-                            StopsTab.NEARBY -> Icons.Filled.NearMe
-                            StopsTab.FAVORITES -> Icons.Filled.Star
-                            StopsTab.RECENTS -> Icons.Outlined.History
-                        },
-                        contentDescription = null,
-                        modifier = Modifier.size(DesignTokens.iconSmall),
-                    )
+private fun StopsTabSegmented(selected: StopsTab, onSelect: (StopsTab) -> Unit) {
+    val tabs = StopsTab.entries
+    TransitSegmentedControl(
+        labels = tabs.map { tab ->
+            stringResource(
+                when (tab) {
+                    StopsTab.NEARBY -> R.string.stops_tab_nearby
+                    StopsTab.FAVORITES -> R.string.stops_tab_favorites
+                    StopsTab.RECENTS -> R.string.stops_tab_recents
                 },
             )
-        }
-    }
+        },
+        selectedIndex = tabs.indexOf(selected),
+        onSelected = { index -> onSelect(tabs[index]) },
+        modifier = Modifier
+            .padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingSm)
+            .testTag(STOPS_SEGMENTED_TAG),
+    )
 }
 
 @Composable
@@ -267,11 +248,31 @@ private fun StopsListContent(
     when (state.tab) {
         StopsTab.NEARBY -> when (val location = state.location) {
             LocationState.Locating -> SkeletonList()
-            is LocationState.Located -> StopList(bottomDockInset = bottomDockInset) { listState ->
-                section(listState, R.string.stops_section_nearby, R.string.stops_by_distance)
-                rows(state.rows, state, state.tab.name, onOpenStop, onStar)
-                item(key = "nearby-footnote", contentType = "footnote") {
-                    NearbyFootnote(state.coordinatesAttribution, state.walkMetersPerMin)
+            is LocationState.Located -> {
+                val nearestMeters = state.rows.mapNotNull { it.meters }.minOrNull()
+                val outOfNetworkMeters = outOfNetworkDistanceMeters(nearestMeters, state.geoConfig)
+                StopList(bottomDockInset = bottomDockInset) {
+                    if (outOfNetworkMeters != null) {
+                        item(key = "nearby-out-of-network", contentType = "info_banner") {
+                            val distanceKm = stringResource(
+                                R.string.distance_km,
+                                outOfNetworkMeters / ArrivalDisplayFormatter.METERS_PER_KILOMETER.toDouble(),
+                            )
+                            InfoBanner(
+                                visible = true,
+                                text = stringResource(R.string.stops_out_of_network, distanceKm),
+                                warning = false,
+                                modifier = Modifier.padding(
+                                    horizontal = DesignTokens.spacingLg,
+                                    vertical = DesignTokens.spacingSm,
+                                ),
+                            )
+                        }
+                    }
+                    rows(state.rows, state, state.tab.name, onOpenStop, onStar)
+                    item(key = "nearby-footnote", contentType = "footnote") {
+                        NearbyFootnote()
+                    }
                 }
             }
             LocationState.NoPermission, LocationState.Unavailable -> StopList(bottomDockInset = bottomDockInset) { listState ->
@@ -404,24 +405,13 @@ private fun LocationPrompt(onAllow: () -> Unit) {
 }
 
 @Composable
-private fun NearbyFootnote(attribution: String?, walkMetersPerMin: Int) {
-    Column(
-        Modifier.padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingMd),
-        verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
-    ) {
-        Text(
-            stringResource(R.string.stops_walk_estimate_note, walkMetersPerMin),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (attribution != null) {
-            Text(
-                stringResource(R.string.osm_attribution, attribution),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+private fun NearbyFootnote() {
+    Text(
+        text = stringResource(R.string.stops_walk_estimate_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingMd),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -429,68 +419,72 @@ private fun NearbyFootnote(attribution: String?, walkMetersPerMin: Int) {
 private fun StopCard(
     row: StopRow,
     origin: String,
-    geoConfig: eus.busdonostia.app.domain.GeoConfig,
+    geoConfig: GeoConfig,
     onClick: () -> Unit,
     onStar: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Solo al pintar: búsqueda, estado, claves y callbacks siguen con el texto crudo del catálogo.
+    val name = remember(row.name) { displayDestination(row.name) }
+    val corridor = remember(row.mainDestination) { row.mainDestination?.let(::displayDestination) }
     BorderedCard(
         modifier = modifier.padding(horizontal = DesignTokens.spacingLg, vertical = DesignTokens.spacingXxs),
         onClick = onClick,
     ) {
         Column(
-            modifier = Modifier.padding(
-                start = DesignTokens.spacingLg,
-                top = DesignTokens.spacingXs,
-                bottom = DesignTokens.spacingMd,
-            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = DesignTokens.spacingLg,
+                    top = DesignTokens.spacingXs,
+                    bottom = DesignTokens.spacingMd,
+                ),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+            ) {
                 Text(
-                    text = row.name,
+                    text = name,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
+                    softWrap = true,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .weight(1f, fill = false)
+                        .weight(1f)
+                        .padding(
+                            top = DesignTokens.spacingMd,
+                            end = DesignTokens.spacingXs,
+                            bottom = DesignTokens.spacingXs,
+                        )
                         .optionalSharedElement(SharedKeys.stopTitle(row.stopId, origin)),
                 )
-                Spacer(Modifier.weight(1f))
                 FavoriteStar(
                     checked = row.starred,
                     onToggle = onStar,
                     description = if (row.favoriteLineId != null) {
-                        stringResource(R.string.a11y_favorite_stop_line, row.favoriteLineId, row.name)
+                        stringResource(R.string.a11y_favorite_stop_line, row.favoriteLineId, name)
                     } else {
-                        stringResource(R.string.a11y_favorite_stop, row.name)
+                        stringResource(R.string.a11y_favorite_stop, name)
                     },
                 )
             }
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = DesignTokens.spacingMd),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(end = DesignTokens.spacingMd),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXxs),
-                        verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXxs),
-                    ) {
-                        row.lineIds.forEach { line ->
-                            LineBadge(
-                                lineId = line,
-                                modifier = Modifier.optionalSharedElement(SharedKeys.line(row.stopId, line, origin)),
-                            )
-                        }
-                    }
-                    row.mainDestination?.let { dest ->
-                        Text(
-                            text = dest,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = DesignTokens.spacingXs),
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXxs),
+                    verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXxs),
+                ) {
+                    row.lineIds.forEach { line ->
+                        LineBadge(
+                            lineId = line,
+                            modifier = Modifier.optionalSharedElement(SharedKeys.line(row.stopId, line, origin)),
                         )
                     }
                 }
@@ -507,15 +501,25 @@ private fun StopCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.padding(horizontal = DesignTokens.spacingSm, vertical = DesignTokens.spacingXs),
+                            modifier = Modifier.padding(
+                                horizontal = DesignTokens.spacingSm,
+                                vertical = DesignTokens.spacingXs,
+                            ),
                         )
                     }
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = DesignTokens.spacingXs),
+            }
+            corridor?.let { dest ->
+                Text(
+                    text = dest,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(
+                        top = DesignTokens.spacingXs,
+                        end = DesignTokens.spacingMd,
+                    ),
                 )
             }
         }

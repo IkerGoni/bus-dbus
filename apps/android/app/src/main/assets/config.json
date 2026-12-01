@@ -72,9 +72,8 @@
     "walkingSpeedKmh": 4.8,
     "routeFactor": 1.3,
     "maxWalkMeters": 2000,
-    "walkMinutesDisplayMaxMeters": 1200,
     "outOfNetworkMeters": 5000,
-    "maxWalkMinutes": 30,
+    "maxWalkMinutes": 40,
     "lastKnownMaxAgeSec": 120,
     "locationTimeoutSec": 10
   },

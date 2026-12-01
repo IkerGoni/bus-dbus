@@ -6,6 +6,7 @@ import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.GeoConfig
 import eus.busdonostia.app.domain.PollingConfig
 import eus.busdonostia.app.domain.UiLimitsConfig
+import eus.busdonostia.app.domain.walkMinutes
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -167,14 +168,18 @@ data class ApiConfig(
             add("arrivalDisplay.actionableMin fuera de rango")
         }
 
+        val validWalkInputs = geo.walkingSpeedKmh in 1.0..15.0 &&
+            geo.routeFactor.isFinite() && geo.routeFactor in 1.0..3.0 &&
+            geo.maxWalkMeters in 200..10_000
         if (geo.walkingSpeedKmh !in 1.0..15.0) add("geo.walkingSpeedKmh fuera de rango")
         if (!geo.routeFactor.isFinite() || geo.routeFactor !in 1.0..3.0) add("geo.routeFactor fuera de rango")
         if (geo.maxWalkMeters !in 200..10_000) add("geo.maxWalkMeters fuera de rango")
-        if (geo.walkMinutesDisplayMaxMeters !in 200..10_000) add("geo.walkMinutesDisplayMaxMeters fuera de rango")
-        if (geo.outOfNetworkMeters !in 1_000..50_000 || geo.outOfNetworkMeters < geo.maxWalkMeters) {
-            add("geo.outOfNetworkMeters fuera de rango")
+        if (geo.outOfNetworkMeters !in 1_000..50_000) add("geo.outOfNetworkMeters fuera de rango")
+        if (geo.maxWalkMinutes !in 5..120 ||
+            (validWalkInputs && geo.maxWalkMinutes < walkMinutes(geo.maxWalkMeters.toLong(), geo))
+        ) {
+            add("geo.maxWalkMinutes fuera de rango")
         }
-        if (geo.maxWalkMinutes !in 5..120) add("geo.maxWalkMinutes fuera de rango")
         if (geo.lastKnownMaxAgeSec !in 10..600) add("geo.lastKnownMaxAgeSec fuera de rango")
         if (geo.locationTimeoutSec !in 1..60) add("geo.locationTimeoutSec fuera de rango")
         if (uiLimits.homeFavoriteMaxArrivals !in 1..20) add("uiLimits.homeFavoriteMaxArrivals fuera de rango")
