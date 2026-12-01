@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.os.LocaleList
 import android.view.View
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -42,8 +44,10 @@ import androidx.test.core.app.ApplicationProvider
 import eus.busdonostia.app.R
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
+import eus.busdonostia.app.ui.theme.DesignTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -53,7 +57,10 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.ParameterizedRobolectricTestRunner.Parameters
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
+import kotlin.math.abs
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-mdpi", application = Application::class)
@@ -111,8 +118,14 @@ class OnboardingScreenUiTest(
         }
         compose.waitForIdle()
 
-        // 1. Nombre intacto + aviso no oficial visible debajo, más todos los textos sin cortes en ES/EU/EN × 1.0/1.3.
+        // 1. Marca canónica Badator! + aviso no oficial visible debajo (sin renombrar app_name), más todos los textos sin cortes en ES/EU/EN × 1.0/1.3.
+        val onboardingTitle = context.getString(R.string.onboarding_title)
+        assertEquals("Badator!", onboardingTitle)
         assertEquals("Bus Donostia", context.getString(R.string.app_name))
+        assertTrue(
+            "La bienvenida debe mostrar Badator! y no Bus Donostia",
+            compose.onAllNodesWithText(context.getString(R.string.app_name), useUnmergedTree = true).fetchSemanticsNodes().isEmpty(),
+        )
         val disclaimer = context.getString(R.string.settings_disclaimer)
         val expectedUnofficial = when (language) {
             "eu" -> "ez-ofiziala"
@@ -133,8 +146,37 @@ class OnboardingScreenUiTest(
             assertEquals("Continue without notifications", context.getString(R.string.onboarding_skip))
         }
 
+        // 1b. Icono de marca oficial de la ficha (PNG 512×512 en drawable-nodpi), decorativo sin duplicar título en accesibilidad y renderizado real.
+        val iconNode = compose.onNodeWithTag("onboarding-brand-icon", useUnmergedTree = true)
+        if (compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+                .fetchSemanticsNodes().isNotEmpty()
+        ) {
+            iconNode.performScrollTo()
+        }
+        iconNode.assertIsDisplayed()
+        val iconSemantics = iconNode.fetchSemanticsNode()
+        assertFalse(
+            "El icono de marca es decorativo y no debe duplicar el título en accesibilidad",
+            SemanticsProperties.ContentDescription in iconSemantics.config,
+        )
+        val iconBounds = iconNode.getBoundsInRoot()
+        assertEquals(
+            "El ancho del icono debe coincidir con DesignTokens.illustrationSize",
+            DesignTokens.illustrationSize.value,
+            iconBounds.right.value - iconBounds.left.value,
+            1f,
+        )
+        assertEquals(
+            "El alto del icono debe coincidir con DesignTokens.illustrationSize",
+            DesignTokens.illustrationSize.value,
+            iconBounds.bottom.value - iconBounds.top.value,
+            1f,
+        )
+        assertBrandIconMatchesPlayStoreAsset(context, renderedView)
+        maybeSaveDiagnosticScreenshot(renderedView)
+
         listOf(
-            context.getString(R.string.app_name),
+            onboardingTitle,
             disclaimer,
             context.getString(R.string.onboarding_bullet_live),
             context.getString(R.string.onboarding_bullet_alerts),
@@ -186,8 +228,95 @@ class OnboardingScreenUiTest(
         assertEquals(1, skipClicks)
     }
 
-    private fun captureNodePixels(tag: String, view: View): IntArray {
-        val node = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
+    private fun assertBrandIconMatchesPlayStoreAsset(context: Context, view: View) {
+        val decoded = BitmapFactory.decodeResource(context.resources, R.drawable.ic_brand_playstore)
+        assertNotNull("ic_brand_playstore debe decodificarse como Bitmap", decoded)
+        assertEquals("El PNG maestro en drawable-nodpi debe conservar ancho 512 px", 512, decoded.width)
+        assertEquals("El PNG maestro en drawable-nodpi debe conservar alto 512 px", 512, decoded.height)
+
+        val rendered = captureNodeBitmap("onboarding-brand-icon", view)
+        val scaledRef = Bitmap.createScaledBitmap(decoded, rendered.width, rendered.height, true)
+        try {
+            val w = rendered.width
+            val h = rendered.height
+            assertTrue("El icono renderizado debe tener dimensiones válidas (${w}x$h)", w >= 64 && h >= 64)
+            assertEquals("El icono renderizado debe mantener proporción 1:1", w, h)
+
+            val cornerRadiusPx = (DesignTokens.cornerRadiusHero.value / DesignTokens.illustrationSize.value) * w
+            val borderInsetPx = 3
+            var comparedPixels = 0
+            var totalAbsDiff = 0L
+            var orangeBellPixels = 0
+            var greenBusPixels = 0
+            var navyBgPixels = 0
+
+            for (y in borderInsetPx until h - borderInsetPx) {
+                for (x in borderInsetPx until w - borderInsetPx) {
+                    // Excluir las 4 esquinas recortadas por RoundedCornerShape(cornerRadiusHero)
+                    val inCornerX = x < cornerRadiusPx || x >= w - cornerRadiusPx
+                    val inCornerY = y < cornerRadiusPx || y >= h - cornerRadiusPx
+                    if (inCornerX && inCornerY) {
+                        val cx = if (x < w / 2) cornerRadiusPx else w - cornerRadiusPx
+                        val cy = if (y < h / 2) cornerRadiusPx else h - cornerRadiusPx
+                        val dx = x - cx
+                        val dy = y - cy
+                        if (dx * dx + dy * dy > (cornerRadiusPx - borderInsetPx) * (cornerRadiusPx - borderInsetPx)) {
+                            continue
+                        }
+                    }
+
+                    val actual = rendered.getPixel(x, y)
+                    val expected = scaledRef.getPixel(x, y)
+                    val ar = (actual shr 16) and 0xFF
+                    val ag = (actual shr 8) and 0xFF
+                    val ab = actual and 0xFF
+                    val er = (expected shr 16) and 0xFF
+                    val eg = (expected shr 8) and 0xFF
+                    val eb = expected and 0xFF
+
+                    totalAbsDiff += abs(ar - er) + abs(ag - eg) + abs(ab - eb)
+                    comparedPixels++
+
+                    if (x >= w / 2 && y < h / 2 && ar > 180 && ar > ab + 60) orangeBellPixels++
+                    if (x < w / 2 && y >= h / 2 && ag > 130 && ag > ab + 40) greenBusPixels++
+                    if (ab > ar + 20 && ab < 150) navyBgPixels++
+                }
+            }
+
+            assertTrue("Debe compararse una muestra amplia de píxeles del icono ($comparedPixels)", comparedPixels > 3000)
+            val meanChannelDiff = totalAbsDiff.toDouble() / (comparedPixels * 3.0)
+            assertTrue(
+                "El icono renderizado debe corresponder al PNG real ic_brand_playstore (meanChannelDiff=$meanChannelDiff)",
+                meanChannelDiff < 18.0,
+            )
+            assertTrue("El icono renderizado debe contener la campana naranja superior derecha ($orangeBellPixels px)", orangeBellPixels > 25)
+            assertTrue("El icono renderizado debe contener el verde Dbus inferior izquierdo ($greenBusPixels px)", greenBusPixels > 25)
+            assertTrue("El icono renderizado debe contener el fondo marino del master ($navyBgPixels px)", navyBgPixels > 100)
+        } finally {
+            rendered.recycle()
+            scaledRef.recycle()
+            decoded.recycle()
+        }
+    }
+
+    private fun maybeSaveDiagnosticScreenshot(view: View) {
+        val outDir = System.getProperty("onboarding.screenshots.dir")?.takeIf { it.isNotBlank() } ?: return
+        val dir = File(outDir).apply { mkdirs() }
+        val bitmap = captureNodeBitmap("onboarding-viewport", view)
+        try {
+            val mode = if (dark) "dark" else "light"
+            val scale = fontScale.toString().replace('.', '_')
+            val outFile = File(dir, "onboarding_${language}_${mode}_${scale}.png")
+            FileOutputStream(outFile).use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun captureNodeBitmap(tag: String, view: View): Bitmap {
+        val node = compose.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
         val bounds = node.boundsInRoot
         return compose.runOnIdle {
             val width = node.size.width
@@ -196,10 +325,15 @@ class OnboardingScreenUiTest(
             val canvas = Canvas(bitmap)
             canvas.translate(-bounds.left, -bounds.top)
             view.draw(canvas)
-            IntArray(width * height).also {
-                bitmap.getPixels(it, 0, width, 0, 0, width, height)
-                bitmap.recycle()
-            }
+            bitmap
+        }
+    }
+
+    private fun captureNodePixels(tag: String, view: View): IntArray {
+        val bitmap = captureNodeBitmap(tag, view)
+        return IntArray(bitmap.width * bitmap.height).also {
+            bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            bitmap.recycle()
         }
     }
 

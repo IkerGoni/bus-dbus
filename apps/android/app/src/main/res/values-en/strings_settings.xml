@@ -36,6 +36,7 @@
     <string name="settings_privacy_policy">Privacy Policy</string>
 
     <!-- A08 · Onboarding -->
+    <string name="onboarding_title">Badator!</string>
     <string name="onboarding_bullet_live">Live Dbus arrivals and nearby stops</string>
     <string name="onboarding_bullet_alerts">Choose how many minutes before arrival to get an alert</string>
     <string name="onboarding_bullet_free">Available in Spanish, Basque, and English, with no ads</string>

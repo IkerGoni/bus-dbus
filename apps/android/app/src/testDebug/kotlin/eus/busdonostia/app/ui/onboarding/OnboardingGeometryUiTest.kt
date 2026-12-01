@@ -24,6 +24,7 @@ import eus.busdonostia.app.R
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.DesignTokens
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -70,10 +71,25 @@ class OnboardingGeometryUiTest {
         compose.waitForIdle()
 
         val rootBounds = compose.onNodeWithTag("onboarding-root").getBoundsInRoot()
-        val titleBounds = compose.onNodeWithText(context.getString(R.string.app_name)).getBoundsInRoot()
+        val brandIconBounds = compose.onNodeWithTag("onboarding-brand-icon", useUnmergedTree = true).getBoundsInRoot()
+        val titleBounds = compose.onNodeWithText(context.getString(R.string.onboarding_title)).getBoundsInRoot()
         val allowBounds = compose.onNodeWithText(context.getString(R.string.onboarding_allow)).getBoundsInRoot()
         val skipBounds = compose.onNodeWithText(context.getString(R.string.onboarding_skip)).getBoundsInRoot()
 
+        assertTrue("El icono de marca debe empezar bajo el cutout superior (36 dp)", brandIconBounds.top >= 36.dp)
+        assertTrue("El icono de marca debe quedar sobre el título", brandIconBounds.bottom <= titleBounds.top)
+        assertEquals(
+            "El icono de marca mantiene ancho DesignTokens.illustrationSize",
+            DesignTokens.illustrationSize.value,
+            brandIconBounds.right.value - brandIconBounds.left.value,
+            1f,
+        )
+        assertEquals(
+            "El icono de marca mantiene alto DesignTokens.illustrationSize",
+            DesignTokens.illustrationSize.value,
+            brandIconBounds.bottom.value - brandIconBounds.top.value,
+            1f,
+        )
         assertTrue("El contenido debe empezar bajo el cutout superior (36 dp)", titleBounds.top >= 36.dp)
         assertTrue("El CTA principal debe respetar cutout izquierdo (12 dp)", allowBounds.left >= 12.dp)
         assertTrue("El CTA principal debe respetar cutout derecho (12 dp)", allowBounds.right <= rootBounds.right - 12.dp)

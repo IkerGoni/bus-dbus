@@ -36,6 +36,7 @@
     <string name="settings_privacy_policy">Política de privacidad</string>
 
     <!-- A08 · Onboarding -->
+    <string name="onboarding_title">Badator!</string>
     <string name="onboarding_bullet_live">Llegadas reales de Dbus y paradas cercanas</string>
     <string name="onboarding_bullet_alerts">Avisos los minutos que elijas antes de que llegue tu bus</string>
     <string name="onboarding_bullet_free">Sin anuncios, en castellano, euskera e inglés</string>

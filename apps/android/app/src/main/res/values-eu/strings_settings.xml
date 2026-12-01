@@ -36,6 +36,7 @@
     <string name="settings_privacy_policy">Pribatutasun-politika</string>
 
     <!-- A08 · Onboarding -->
+    <string name="onboarding_title">Badator!</string>
     <string name="onboarding_bullet_live">Dbusen benetako iristeak eta inguruko geltokiak</string>
     <string name="onboarding_bullet_alerts">Autobusa iritsi baino lehen nahi duzun minutu-kopuruarekin abisatuko dizugu</string>
     <string name="onboarding_bullet_free">Iragarkirik gabe, gaztelaniaz, euskaraz eta ingelesez</string>
