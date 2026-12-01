@@ -378,6 +378,18 @@ pasó en la primera ejecución: lint en verde, `check` y `assembleDebug` en verd
 457/457 tests debug y 309/309 release, sin fallos, errores ni omisiones. No se observó el fallo de
 `AlertEngineResilienceTest` («onTimeout») ni de `AppContainerPollStopsLifecycleTest`.
 
+## Integración del paquete F — Detalle de parada
+
+La auditoría ciega R3 (`claudeAgent/claude-opus-5-5`) dio **PASS** al candidato
+`c6f18f1e283b7bc11aa416396bf5ddab821f3487`: 470/470 tests debug tras un único reintento
+por `AlertEngineResilienceTest.onTimeout`, y 314/314 release. Se integró en
+`android/sprint-9-ux` con el merge `b81e10873a81570f45ce70a9c056f509d88fa64d`.
+
+Sobre el merge, `check assembleDebug --no-parallel` pasó a la primera bajo el lock de máquina,
+incluidos lint y el APK debug. Ambas tareas de test se ejecutaron sin caché: los XML registraron
+470/470 debug y 314/314 release, sin fallos, errores ni omisiones. No se reprodujeron `onTimeout`
+ni el fallo de `AppContainerPollStopsLifecycleTest`; no hizo falta repetir la verificación.
+
 ## Verificación (cada fase)
 
 - `./gradlew check assembleDebug` en verde y `pnpm run verify` si se tocan `packages/**`.
