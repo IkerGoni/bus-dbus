@@ -233,16 +233,19 @@ fun usableNamedDestination(raw: String?): String? {
 
 /**
  * Destinos nominales observados en vivo para [lineId] en [stopId] (GPS u horario), sin usar
- * cadenas del catálogo, blancos ni el marcador heredado `Servicio programado`. El catálogo solo
- * traduce la identidad pública de la línea; la deduplicación usa el mismo emparejador normalizado
- * (`destinationsMatch`) que el motor.
+ * cadenas del catálogo, blancos ni el marcador heredado `Servicio programado`.
+ *
+ * [lineId] (entrada del usuario o editor) se resuelve a su código público mediante el catálogo
+ * aceptando alias internos en contexto de parada; cada [Arrival.lineId] ya transporta su código
+ * público canónico y se compara con [normalizeLine] igual que [findMatchingArrival], evitando
+ * reinterpretar una línea pública distinta (p. ej. 32 Puio) como alias interno de otra (28).
  */
 fun lineDestinationsAtStop(catalog: Catalog, stopId: String, lineId: String, arrivals: List<Arrival>): List<String> {
     val line = normalizeLine(catalog.toPublicLineId(lineId, stopId))
     if (line.isEmpty()) return emptyList()
     return buildList {
         for (arrival in arrivals) {
-            if (normalizeLine(catalog.toPublicLineId(arrival.lineId, stopId)) != line) continue
+            if (normalizeLine(arrival.lineId) != line) continue
             val headsign = usableNamedDestination(arrival.destination) ?: continue
             if (none { destinationsMatch(it, headsign) }) add(headsign)
         }

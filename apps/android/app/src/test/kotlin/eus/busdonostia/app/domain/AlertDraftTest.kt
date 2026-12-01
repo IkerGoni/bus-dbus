@@ -273,9 +273,46 @@ class AlertDraftTest {
             lineDestinationsAtStop(catalog, stop13, "13", altzaLive),
         )
 
-        // Alias interno `32` en parada `1` traduce a línea pública `28`.
-        val live28 = Arrival("32", "32", "Ospitaleak", 5, null, ArrivalSource.LIVE, 0, null)
+        // Alias interno `32` como entrada de usuario en parada `1` traduce a línea pública `28`;
+        // la llegada ya lleva el código público canónico `28` (con id interno `32`).
+        val live28 = Arrival("28", "32", "Ospitaleak", 5, null, ArrivalSource.LIVE, 0, null)
         assertEquals(listOf("Ospitaleak"), lineDestinationsAtStop(catalog, "1", "28", listOf(live28)))
         assertEquals(listOf("Ospitaleak"), lineDestinationsAtStop(catalog, "1", "32", listOf(live28)))
+    }
+
+    @Test
+    fun destinosNoReinterpretanCodigoPublicoDeLlegadaComoAliasInterno() {
+        val catalog = TestData.catalog
+        // Parada 1 (Boulevard 9): pasa la línea 28 (id interno 32), pero no la línea pública 32 (id interno 38).
+        val live32Puio = Arrival("32", "38", "Puio", 6, null, ArrivalSource.LIVE, 0, null)
+        val live28Ospitaleak = Arrival("28", "32", "Ospitaleak", 5, null, ArrivalSource.LIVE, 0, null)
+
+        // Colisión 32 pública vs alias interno 32 de línea 28: nunca ofrece "Puio" para la 28,
+        // coherente con findMatchingArrival del motor.
+        assertEquals(emptyList<String>(), lineDestinationsAtStop(catalog, "1", "28", listOf(live32Puio)))
+        assertEquals(null, findMatchingArrival(listOf(live32Puio), "28", "Puio", minutesAhead = 10, nowMs = 0))
+
+        // Mezcladas ambas llegadas en Boulevard 9: solo ofrece "Ospitaleak" tanto pidiendo "28" como el alias "32".
+        assertEquals(
+            listOf("Ospitaleak"),
+            lineDestinationsAtStop(catalog, "1", "28", listOf(live32Puio, live28Ospitaleak)),
+        )
+        assertEquals(
+            listOf("Ospitaleak"),
+            lineDestinationsAtStop(catalog, "1", "32", listOf(live32Puio, live28Ospitaleak)),
+        )
+        assertEquals(
+            live28Ospitaleak,
+            findMatchingArrival(listOf(live32Puio, live28Ospitaleak), "28", "Ospitaleak", minutesAhead = 10, nowMs = 0),
+        )
+
+        // Línea pública legítima 32 en su propia parada (p. ej. 636): acepta código público "32" y alias interno "38".
+        val stop32 = catalog.stops.first { "32" in it.lines }.cod
+        assertEquals(listOf("Puio"), lineDestinationsAtStop(catalog, stop32, "32", listOf(live32Puio)))
+        assertEquals(listOf("Puio"), lineDestinationsAtStop(catalog, stop32, "38", listOf(live32Puio)))
+        assertEquals(
+            live32Puio,
+            findMatchingArrival(listOf(live32Puio), "32", "Puio", minutesAhead = 10, nowMs = 0),
+        )
     }
 }
