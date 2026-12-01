@@ -5,6 +5,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import eus.busdonostia.app.AppContainer
 import eus.busdonostia.app.TestData
@@ -21,6 +22,7 @@ import eus.busdonostia.app.ui.home.HomeViewModel
 import eus.busdonostia.app.ui.stopdetail.StopDetailViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
@@ -185,6 +187,7 @@ class AppContainerPollStopsLifecycleTest {
             ),
             nowMs = { clockMs.get() },
         )
+        val viewModelJobs = mutableListOf<Job>()
         try {
             // Favorita en parada 340 para que HomeViewModel.pollWhileVisible() pase por AppContainer.pollStops(watched).
             container.database.favorites().insert(Favorite(FavoriteType.STOP, "340", null, t0).toEntity())
@@ -193,7 +196,9 @@ class AppContainerPollStopsLifecycleTest {
             }
 
             val homeVm = HomeViewModel(container)
+                .also { viewModelJobs += it.viewModelScope.coroutineContext.job }
             val detailVm = StopDetailViewModel(container, "340", null)
+                .also { viewModelJobs += it.viewModelScope.coroutineContext.job }
             val owner = TestLifecycleOwner()
             owner.registry.currentState = Lifecycle.State.CREATED
 
@@ -272,6 +277,8 @@ class AppContainerPollStopsLifecycleTest {
             detailStateJob.cancel()
         } finally {
             releaseSecondRequest.countDown()
+            // Estos scopes no son hijos de runBlocking: deben terminar antes de resetMain.
+            viewModelJobs.forEach { it.cancelAndJoin() }
             container.appScope.coroutineContext.job.cancelAndJoin()
             container.database.close()
         }

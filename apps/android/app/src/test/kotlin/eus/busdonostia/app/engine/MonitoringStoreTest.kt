@@ -16,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -59,6 +60,51 @@ class MonitoringStoreTest {
             )
             assertFalse(restored.beginStart(explicit = false))
             assertTrue(restored.beginStart(explicit = true))
+        }
+    }
+
+    /**
+     * Carrera H0: `interrupted()` antes de que termine la lectura inicial de disco. La lectura no
+     * puede pisar el estado en memoria (antes dejaba `Idle` con `TIME_LIMIT` en disco).
+     */
+    @Test
+    fun `una interrupcion anterior a la carga inicial no la pisa lo leido de disco`() = runBlocking {
+        val timeout = MonitoringStatus.Interrupted(MonitoringStopReason.TIME_LIMIT)
+
+        // Disco vacío: la lectura daría Idle.
+        interruptBeforeInitialLoad("early-empty", timeout.reason)
+        withStore("early-empty") { assertEquals("Memoria y disco deben coincidir", timeout, it.status.value) }
+
+        // Disco con vigilancia en curso: la lectura daría SERVICE_LOST.
+        withStore("early-running") { store ->
+            assertTrue(store.beginStart(explicit = false))
+            store.foregroundReady()
+        }
+        interruptBeforeInitialLoad("early-running", timeout.reason)
+        withStore("early-running") { assertEquals("Memoria y disco deben coincidir", timeout, it.status.value) }
+    }
+
+    /** Retiene la lectura inicial con un latch, interrumpe, la suelta y espera a que la escritura llegue a disco. */
+    private suspend fun interruptBeforeInitialLoad(name: String, reason: MonitoringStopReason) {
+        val loadGate = CountDownLatch(1)
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            val store = MonitoringStore(
+                preferences = {
+                    loadGate.await()
+                    context.getSharedPreferences(name, Context.MODE_PRIVATE)
+                },
+                scope = scope,
+            )
+            assertEquals(MonitoringStatus.Loading, store.status.value)
+            val saved = store.interrupted(reason)
+            assertEquals(MonitoringStatus.Interrupted(reason), store.status.value)
+            loadGate.countDown()
+            withTimeout(5_000L) { saved.await() }
+            assertEquals(MonitoringStatus.Interrupted(reason), store.status.value)
+        } finally {
+            loadGate.countDown()
+            scope.cancel()
         }
     }
 
