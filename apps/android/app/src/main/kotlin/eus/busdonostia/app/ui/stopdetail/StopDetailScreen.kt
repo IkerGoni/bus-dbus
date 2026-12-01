@@ -83,6 +83,7 @@ import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.DegradedReason
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.displayDestination
+import eus.busdonostia.app.domain.usableNamedDestination
 import eus.busdonostia.app.ui.ScreenChrome
 import eus.busdonostia.app.ui.alerts.AlertArrivalTarget
 import eus.busdonostia.app.ui.alerts.AlertEditorRequest
@@ -351,7 +352,7 @@ private fun LazyListScope.stopDetailItems(
     val stopId = state.stopId
     val displayCfg = state.arrivalDisplayConfig
     val openArrivalBell: (ArrivalRow) -> Unit = { target ->
-        val activeAlert = activeAlertForLine(state.activeAlertsByLine, target.arrival.lineId)
+        val activeAlert = activeAlertForArrival(state.activeAlertsByLine, target.arrival)
         if (activeAlert != null) {
             onOpenAlertEditor(AlertEditorRequest.Edit(activeAlert.id))
         } else {
@@ -359,8 +360,8 @@ private fun LazyListScope.stopDetailItems(
                 AlertEditorRequest.New(
                     stopId = stopId,
                     lineId = target.arrival.lineId,
-                    // Conserva el destino crudo de la API para el emparejamiento del aviso.
-                    destination = target.arrival.destination.ifBlank { null },
+                    // Conserva el destino crudo utilizable de la API para el emparejamiento del aviso.
+                    destination = usableNamedDestination(target.arrival.destination),
                     target = AlertArrivalTarget(
                         arrival = target.arrival,
                         minutes = target.minutes,
@@ -414,7 +415,7 @@ private fun LazyListScope.stopDetailItems(
                 contentType = { _, _ -> "arrival_row" },
             ) { index, item ->
                 val row = item.row
-                val rowActiveAlert = activeAlertForLine(state.activeAlertsByLine, row.arrival.lineId)
+                val rowActiveAlert = activeAlertForArrival(state.activeAlertsByLine, row.arrival)
                 Column(modifier = motionAnimateItem()) {
                     ArrivalLine(
                         row = row,
@@ -654,6 +655,7 @@ private fun ArrivalLine(
                     imageVector = if (hasActiveAlert) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationAdd,
                     contentDescription = bellDescription,
                     tint = if (hasActiveAlert) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(if (hasActiveAlert) "arrival-bell-active" else "arrival-bell-create"),
                 )
             }
         }
@@ -691,7 +693,9 @@ private fun ActiveAlertBellWithPill(
                 imageVector = Icons.Filled.NotificationsActive,
                 contentDescription = contentDescription,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(DesignTokens.iconMedium),
+                modifier = Modifier
+                    .size(DesignTokens.iconMedium)
+                    .testTag("arrival-bell-active"),
             )
             Surface(
                 shape = RoundedCornerShape(DesignTokens.cornerRadiusPill),

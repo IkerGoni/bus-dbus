@@ -223,23 +223,49 @@ fun AlertRule.withActive(value: Boolean, nowMs: Long): AlertRule =
     if (value) copy(active = true, createdAtMs = nowMs) else copy(active = false)
 
 /**
- * Destinos reales de [lineId] en [stopId]: los de los itinerarios del catálogo que pasan
- * por la parada más los vistos en vivo para esa línea; sin duplicados.
+ * Destino nominal utilizable para filtrar avisos; `null` si está vacío o es el marcador
+ * heredado sin filtro (`Servicio programado`).
  */
-fun lineDestinationsAtStop(catalog: Catalog, stopId: String, lineId: String, arrivals: List<Arrival>): List<String> {
-    val line = normalizeLine(catalog.toPublicLineId(lineId, stopId))
-    val fromCatalog = catalog.itineraries
-        .filter { normalizeLine(it.lineCod) == line && stopId in it.stops }
-        .map { it.destination }
-    val fromLive = arrivals
-        .filter { normalizeLine(catalog.toPublicLineId(it.lineId, stopId)) == line && it.destination.isNotBlank() }
-        .map { it.destination.trim() }
-    return (fromCatalog + fromLive).distinctBy { it.lowercase() }
+fun usableNamedDestination(raw: String?): String? {
+    val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return trimmed.takeUnless { destinationsMatch(it, UNKNOWN_DESTINATION) }
 }
 
 /**
- * Chips de destino de A06: los de la línea en la parada más el elegido (p. ej. precargado
- * desde una llegada que ya no sale), sin repetir aunque cambien las mayúsculas.
+ * Destinos nominales observados en vivo para [lineId] en [stopId] (GPS u horario), sin usar
+ * cadenas del catálogo, blancos ni el marcador heredado `Servicio programado`. El catálogo solo
+ * traduce la identidad pública de la línea; la deduplicación usa el mismo emparejador normalizado
+ * (`destinationsMatch`) que el motor.
  */
-fun destinationChoices(destinations: List<String>, chosen: String?): List<String> =
-    (destinations + listOfNotNull(chosen)).distinctBy { it.lowercase() }
+fun lineDestinationsAtStop(catalog: Catalog, stopId: String, lineId: String, arrivals: List<Arrival>): List<String> {
+    val line = normalizeLine(catalog.toPublicLineId(lineId, stopId))
+    if (line.isEmpty()) return emptyList()
+    return buildList {
+        for (arrival in arrivals) {
+            if (normalizeLine(catalog.toPublicLineId(arrival.lineId, stopId)) != line) continue
+            val headsign = usableNamedDestination(arrival.destination) ?: continue
+            if (none { destinationsMatch(it, headsign) }) add(headsign)
+        }
+    }
+}
+
+/**
+ * Chips de destino nominales de A06: los observados en vivo más el elegido si es un destino
+ * nominal válido (p. ej. guardado en edición o precargado desde una fila real). Deduplica con
+ * `destinationsMatch` y, en caso de coincidencia equivalente, conserva la grafía elegida/guardada.
+ */
+fun destinationChoices(destinations: List<String>, chosen: String?): List<String> {
+    val deduped = ArrayList<String>()
+    for (candidate in destinations) {
+        val usable = usableNamedDestination(candidate) ?: continue
+        if (deduped.none { destinationsMatch(it, usable) }) deduped.add(usable)
+    }
+    val chosenRaw = chosen?.takeIf { usableNamedDestination(it) != null } ?: return deduped
+    val existingIndex = deduped.indexOfFirst { destinationsMatch(it, chosenRaw) }
+    if (existingIndex >= 0) {
+        deduped[existingIndex] = chosenRaw
+    } else {
+        deduped.add(chosenRaw)
+    }
+    return deduped
+}

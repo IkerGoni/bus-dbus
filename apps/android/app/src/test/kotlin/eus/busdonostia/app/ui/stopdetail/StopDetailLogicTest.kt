@@ -79,6 +79,16 @@ class StopDetailLogicTest {
         )
         assertEquals(emptySet<String>(), activeAlertPillRowKeys(rowsNoMatch, mapOf("5" to alert5Benta)))
 
+        // activeAlertForArrival solo empareja destino exacto normalizado o Any/marcador heredado.
+        val activeMap = mapOf("5" to alert5Benta, "B4" to alertB4Any)
+        assertEquals("a-5", activeAlertForArrival(activeMap, arrival("5", "Benta Berri", 7))?.id)
+        assertEquals("a-5", activeAlertForArrival(activeMap, arrival("5", "benta  berri", 7))?.id)
+        assertNull(activeAlertForArrival(activeMap, arrival("5", "Boulevard", 3)))
+        assertEquals("a-b4", activeAlertForArrival(activeMap, arrival("b4", "Amara", 9))?.id)
+        assertEquals("a-b4", activeAlertForArrival(mapOf("B4" to alertUnknown), arrival("B4", "Amara", 9))?.id)
+        assertEquals("a-b4", activeAlertForArrival(mapOf("B4" to alertBlank), arrival("B4", "Amara", 9))?.id)
+        assertNull(activeAlertForArrival(activeMap, arrival("28", "Ospitaleak", 5)))
+
         // La estimación a pie sigue evaluando la primera llegada de cada sentido.
         assertEquals(setOf("r1", "r2", "r4"), firstRowKeysByDirection(rowsOppositeFirst))
     }

@@ -20,6 +20,7 @@ import eus.busdonostia.app.domain.PollingConfig
 import eus.busdonostia.app.domain.StopFeed
 import eus.busdonostia.app.domain.StopFeedStatus
 import eus.busdonostia.app.domain.Ticker
+import eus.busdonostia.app.domain.nearbyStops
 import eus.busdonostia.app.domain.nextAlertSource
 import eus.busdonostia.app.ui.home.HomeViewModel
 import eus.busdonostia.app.ui.home.homeUiState
@@ -83,6 +84,56 @@ class HomeStopDetailFreshnessTest {
             createdAtMs = t0 - 1_000L,
         ),
     )
+
+    @Test
+    fun inicioSugiereLaParadaMasCercanaDelCatalogoRealDesdeLaConfig() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val cfg = MutableStateFlow(ApiConfig.parse(TestData.bundledConfigJson)!!)
+        val vm = HomeViewModel(
+            catalog = MutableStateFlow(catalogReady),
+            favorites = MutableStateFlow(emptyList()),
+            alerts = MutableStateFlow(emptyList()),
+            feeds = MutableStateFlow(emptyMap()),
+            ticker = Ticker(backgroundScope, nowMs = { t0 }),
+            config = cfg,
+            pollWatched = {},
+            fetchStops = {},
+            pauseAlert = {},
+            undoPauseAlert = {},
+            toggleFavorite = { _, _, _, _ -> },
+            appScope = backgroundScope,
+            // Gros (Donostia): dentro de la red; el catálogo real trae coordenadas para las paradas cercanas.
+            locate = { 43.3183 to -1.9818 },
+        )
+        // El límite lo fija la config, no un literal: 1 y luego 2 deben ser aceptados por validate().
+        val expectedOne = nearbyStops(catalog, 43.3183, -1.9818, cfg.value.uiLimits.homeNearbyStopsLimit, cfg.value.geo)
+        assertEquals(1, cfg.value.uiLimits.homeNearbyStopsLimit)
+        assertEquals(1, expectedOne.size)
+
+        assertEquals(expectedOne.single().stop.cod, vm.closestStop()?.cod)
+
+        cfg.value = cfg.value.copy(uiLimits = cfg.value.uiLimits.copy(homeNearbyStopsLimit = 2))
+        assertTrue(cfg.value.validate().isEmpty())
+        // closestStop() sugiere una sola tarjeta; con límite 2 la primera sigue siendo la más cercana.
+        assertEquals(expectedOne.single().stop.cod, vm.closestStop()?.cod)
+    }
+
+    @Test
+    fun inicioEligeElAvisoQueSonaraAntesAunqueSuBusLlegueDespues() {
+        val firstBus = alert340.single().copy(minutesAhead = 1)
+        val firstAlert = firstBus.copy(id = "a2", lineId = "28", minutesAhead = 15)
+        val live = LiveFeeds()
+        live.record("340", StopFeed(
+            status = StopFeedStatus.OK,
+            arrivals = listOf(
+                Arrival("35", "35", "Ospitaleak", 10, null, ArrivalSource.LIVE, t0, null),
+                Arrival("28", "32", "Ospitaleak", 18, null, ArrivalSource.LIVE, t0, null),
+            ),
+            notice = null, fetchedAtMs = t0, stopName = firstBus.stopName,
+        ))
+        val state = homeUiState(catalogReady, emptyList(), listOf(firstBus, firstAlert), live.feeds.value, t0)
+        assertEquals(firstAlert.id, state.nextAlert?.rule?.id)
+    }
 
     @Test
     fun inicioYDetalleCompartenFeedYExpiranSinFalloSinAlimentarAvisos() {

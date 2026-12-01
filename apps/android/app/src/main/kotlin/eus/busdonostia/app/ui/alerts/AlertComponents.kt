@@ -23,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -49,7 +48,6 @@ import eus.busdonostia.app.domain.feedHint
 import eus.busdonostia.app.ui.components.ArrivalEtaCell
 import eus.busdonostia.app.ui.components.BorderedCard
 import eus.busdonostia.app.ui.components.LineBadge
-import eus.busdonostia.app.ui.components.arrivalMinutesText
 import eus.busdonostia.app.ui.components.clockOf
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
@@ -96,7 +94,7 @@ fun SettingsActionIcon(
  * - Sin franja lateral de color.
  * - Izquierda: badge + destino/parada + antelación (o en Inicio, hora del próximo aviso destacada
  *   y bus como dato secundario).
- * - Interruptor a la derecha. La ETA comparte fila con el destino cuando cabe.
+ * - Interruptor a la derecha. La ETA se sitúa encima del interruptor; un titular largo puede ocupar una fila propia.
  * - Tocar la tarjeta abre la hoja en `Edit`; tocar el nombre de la parada abre su detalle cuando
  *   se pasa [onOpenStop].
  */
@@ -127,7 +125,6 @@ fun AlertSummaryCard(
     val hint = feedHintText(rule, stopView)
     val arrival = item.nextArrival
     val etaRow = if (
-        !highlightNextAlert &&
         rule.active &&
         !notMonitored &&
         hint == null &&
@@ -147,15 +144,7 @@ fun AlertSummaryCard(
         triggerPreview is AlertTriggerPreview.ImmediateOnSave -> stringResource(R.string.alert_next_now)
         else -> destination
     }
-    val remaining = when (triggerPreview) {
-        is AlertTriggerPreview.Scheduled -> triggerPreview.remainingMin
-        is AlertTriggerPreview.ImmediateOnSave -> triggerPreview.remainingMin
-        AlertTriggerPreview.NoEta -> null
-    }
-    val bus = if (highlightNextAlert && remaining != null) {
-        val eta = stringResource(R.string.alert_next_bus_eta, arrivalMinutesText(remaining))
-        "$destination · $eta"
-    } else null
+    val bus = destination.takeIf { highlightNextAlert && triggerPreview != AlertTriggerPreview.NoEta }
     val titleStyle = if (highlightNextAlert) MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
         else MaterialTheme.typography.titleMedium
     val busStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
@@ -317,23 +306,19 @@ private fun AlertCardLayout(
         val centerX = badgeBox.width + horizontalGap
         fun centerWidth(endWidth: Int) = (width - centerX - horizontalGap - endWidth).coerceAtLeast(0)
 
-        val normalWidth = centerWidth(controlsBox.width)
-        val fullTitle = wordWidth > normalWidth
-        val endWidthWithEta = maxOf(controlsBox.width, etaBox?.width ?: 0)
-        val etaAtEnd = etaBox != null && titleSlot.maxIntrinsicWidth(Constraints.Infinity) <= centerWidth(endWidthWithEta)
-        val middleWidth = if (etaAtEnd) centerWidth(endWidthWithEta) else normalWidth
+        val middleWidth = centerWidth(maxOf(controlsBox.width, etaBox?.width ?: 0))
+        val fullTitle = wordWidth > middleWidth
         val titleBox = titleSlot.measure(loose.copy(maxWidth = if (fullTitle) width else middleWidth))
         val detailsBox = detailsSlot.measure(loose.copy(maxWidth = middleWidth))
 
         val headerHeight = if (fullTitle) titleBox.height + verticalGap else 0
         val titleInRow = if (fullTitle) 0 else titleBox.height + verticalGap
-        val etaAboveSwitch = if (etaAtEnd) checkNotNull(etaBox).height + verticalGap else 0
+        val etaAboveSwitch = etaBox?.let { it.height + verticalGap } ?: 0
         val centerHeight = titleInRow + detailsBox.height
         val endHeight = etaAboveSwitch + controlsBox.height
         val rowHeight = maxOf(badgeBox.height, centerHeight, endHeight)
         val rowBottom = headerHeight + rowHeight
-        val etaBelow = etaBox != null && !etaAtEnd
-        val height = rowBottom + if (etaBelow) verticalGap + checkNotNull(etaBox).height else 0
+        val height = rowBottom
 
         layout(width, height) {
             val centerY = headerHeight + (rowHeight - centerHeight) / 2
@@ -342,7 +327,7 @@ private fun AlertCardLayout(
             if (fullTitle) titleBox.placeRelative(0, 0) else titleBox.placeRelative(centerX, centerY)
             detailsBox.placeRelative(centerX, centerY + titleInRow)
             controlsBox.placeRelative(width - controlsBox.width, endY + etaAboveSwitch)
-            etaBox?.placeRelative(width - etaBox.width, if (etaAtEnd) endY else rowBottom + verticalGap)
+            etaBox?.placeRelative(width - etaBox.width, endY)
         }
     }
 }

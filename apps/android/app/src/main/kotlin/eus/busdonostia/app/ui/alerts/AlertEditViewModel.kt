@@ -25,6 +25,7 @@ import eus.busdonostia.app.domain.SavePlan
 import eus.busdonostia.app.domain.alertSliderSteps
 import eus.busdonostia.app.domain.computeAlertTriggerPreview
 import eus.busdonostia.app.domain.computeFreshness
+import eus.busdonostia.app.domain.destinationChoices
 import eus.busdonostia.app.domain.destinationsMatch
 import eus.busdonostia.app.domain.estimatedArrivalAtMs
 import eus.busdonostia.app.domain.lineDestinationsAtStop
@@ -36,7 +37,9 @@ import eus.busdonostia.app.domain.searchStops
 import eus.busdonostia.app.domain.stopByCode
 import eus.busdonostia.app.domain.stopLineIds
 import eus.busdonostia.app.domain.toDraft
+import eus.busdonostia.app.domain.toPublicLineId
 import eus.busdonostia.app.domain.usableArrivals
+import eus.busdonostia.app.domain.usableNamedDestination
 import eus.busdonostia.app.domain.validateDraft
 import eus.busdonostia.app.domain.withMode
 import eus.busdonostia.app.ui.components.ArrivalDisplayFormatter
@@ -126,9 +129,12 @@ data class AlertEditUiState(
     val expirationDays: Int = AlertsConfig().expirationDays,
     /** Límite de tiempo sonando como alarma (`alerts.alarmTimeoutSec`). */
     val alarmTimeoutSec: Int = AlertsConfig().alarmTimeoutSec,
+    /** true si el destino del borrador está autorizado (coherente con la guarda de `validDraft`). */
+    val destinationAllowed: Boolean = true,
 ) {
     val canSave: Boolean
         get() = !loading && !notFound && !saving && !saved && deletedRule == null &&
+            destinationAllowed &&
             draft.minutesAhead in minutesRange &&
             hasAlertSelection(draft, stopName, stopLines)
 }
@@ -153,11 +159,21 @@ private fun hasAlertSelection(
 
 data class ConflictInfo(val lineId: String, val stopName: String)
 
+private data class ScopedDestination(
+    val stopId: String,
+    val lineId: String,
+    val destination: String,
+)
+
 private data class FormState(
     val editingId: String? = null,
     val editLoaded: Boolean = true,
     val notFound: Boolean = false,
     val draft: AlertDraft = AlertDraft(),
+    /** Destino verificado en esta sesión para `(stopId, lineId)` (protege carreras de sondeo). */
+    val verifiedDestination: ScopedDestination? = null,
+    /** Destino guardado originalmente al abrir en modo Edición (se conserva intacto salvo cambio explícito). */
+    val preservedEditDestination: String? = null,
     val earliestArrivalAtMs: Long? = null,
     val showLineSelector: Boolean = false,
     val canChangeStop: Boolean = false,
@@ -170,6 +186,133 @@ private data class FormState(
     val pickingStop: Boolean = false,
     val stopQuery: String = "",
 )
+
+private fun resolvePublicLine(catalog: Catalog?, stopId: String, lineId: String): String =
+    catalog?.let { normalizeLine(it.toPublicLineId(lineId, stopId)) } ?: normalizeLine(lineId)
+
+/**
+ * Comprueba si `request.target` es una llegada real, fresca y de la misma línea pública para `(stopId, lineId)`.
+ */
+internal fun isVerifiedNewTarget(
+    request: AlertEditorRequest.New,
+    catalog: Catalog?,
+    entry: StopFeeds?,
+    nowMs: Long,
+    freshnessConfig: FreshnessConfig,
+): Boolean {
+    val stopId = request.stopId?.takeIf { it.isNotBlank() } ?: return false
+    val rawLine = request.lineId?.takeIf { it.isNotBlank() } ?: return false
+    val target = request.target ?: return false
+    if (feedView(entry, nowMs, freshnessConfig) == ArrivalsView.Error) return false
+    val arrival = target.arrival
+    val publicLine = resolvePublicLine(catalog, stopId, rawLine)
+    val targetLine = resolvePublicLine(catalog, stopId, arrival.lineId)
+    if (targetLine != publicLine) return false
+    if (computeFreshness(arrival.fetchedAtMs, nowMs, freshnessConfig) == FreshnessLevel.EXPIRED) return false
+    val requestedDest = usableNamedDestination(request.destination)
+    if (requestedDest != null) {
+        val targetDest = usableNamedDestination(arrival.destination) ?: return false
+        if (!destinationsMatch(targetDest, requestedDest)) return false
+    }
+    return true
+}
+
+/**
+ * Resuelve el destino precargado en `AlertEditorRequest.New` solo si está respaldado por una fila
+ * real y utilizable (target fresco del punto de entrada o llegada utilizable ya presente en el feed).
+ * Rechaza cadenas del catálogo, blancos, marcador heredado (`Servicio programado`), feeds caducados
+ * o destinos que no pertenecen a la línea/parada seleccionada.
+ */
+internal fun resolveVerifiedNewPreseed(
+    request: AlertEditorRequest.New,
+    catalog: Catalog?,
+    entry: StopFeeds?,
+    nowMs: Long,
+    freshnessConfig: FreshnessConfig,
+): String? {
+    val stopId = request.stopId?.takeIf { it.isNotBlank() } ?: return null
+    val rawLine = request.lineId?.takeIf { it.isNotBlank() } ?: return null
+    val preseed = usableNamedDestination(request.destination) ?: return null
+    val publicLine = resolvePublicLine(catalog, stopId, rawLine)
+    val view = feedView(entry, nowMs, freshnessConfig)
+    if (view == ArrivalsView.Error) return null
+
+    val target = request.target
+    if (target != null) {
+        return if (isVerifiedNewTarget(request, catalog, entry, nowMs, freshnessConfig)) {
+            usableNamedDestination(target.arrival.destination)
+        } else {
+            null
+        }
+    }
+
+    val usable = usableArrivals(view)
+    if (usable.isEmpty()) return null
+    val observed = if (catalog != null) {
+        lineDestinationsAtStop(catalog, stopId, publicLine, usable)
+    } else {
+        usable
+            .filter { normalizeLine(it.lineId) == publicLine }
+            .mapNotNull { usableNamedDestination(it.destination) }
+    }
+    return observed.firstOrNull { destinationsMatch(it, preseed) }
+}
+
+/**
+ * Valida una selección de destino del editor y devuelve `(permitido, valorEfectivo)`.
+ * En edición conserva la grafía guardada cuando equivale por `destinationsMatch` y no reescribe
+ * una regla heredada sin filtro si el usuario pulsa el chip ya seleccionado de «Cualquier destino».
+ */
+internal fun resolveAllowedDestination(
+    requested: String?,
+    currentDraftDestination: String?,
+    observedLiveDestinations: List<String>,
+    verifiedSelection: String?,
+    preservedEditDestination: String?,
+    isEditing: Boolean,
+): Pair<Boolean, String?> {
+    if (requested == null) {
+        if (
+            isEditing &&
+            usableNamedDestination(currentDraftDestination) == null &&
+            currentDraftDestination == preservedEditDestination
+        ) {
+            return true to currentDraftDestination
+        }
+        return true to null
+    }
+    val candidate = usableNamedDestination(requested) ?: return false to currentDraftDestination
+    if (
+        isEditing &&
+        preservedEditDestination != null &&
+        usableNamedDestination(preservedEditDestination) != null &&
+        destinationsMatch(preservedEditDestination, candidate)
+    ) {
+        return true to preservedEditDestination
+    }
+    val liveMatch = observedLiveDestinations.firstOrNull { destinationsMatch(it, candidate) }
+    if (liveMatch != null) return true to liveMatch
+    if (verifiedSelection != null && destinationsMatch(verifiedSelection, candidate)) {
+        return true to verifiedSelection
+    }
+    return false to currentDraftDestination
+}
+
+/** Comprueba antes de guardar que el destino del borrador siga estando autorizado. */
+internal fun isDraftDestinationAllowedForSave(
+    draftDestination: String?,
+    observedLiveDestinations: List<String>,
+    verifiedSelection: String?,
+    preservedEditDestination: String?,
+    isEditing: Boolean,
+): Boolean {
+    if (draftDestination == null) return true
+    if (isEditing && draftDestination == preservedEditDestination) return true
+    val named = usableNamedDestination(draftDestination) ?: return false
+    if (observedLiveDestinations.any { destinationsMatch(it, named) }) return true
+    if (verifiedSelection != null && destinationsMatch(verifiedSelection, named)) return true
+    return false
+}
 
 /**
  * Resuelve la llegada real aplicable al borrador actual sin fabricar nunca una ETA
@@ -200,7 +343,8 @@ internal fun resolveAlertTargetArrival(
     if (view == ArrivalsView.Loading && requestTarget != null && requestStopId == stopId) {
         val targetArrival = requestTarget.arrival
         val sameLine = normalizeLine(targetArrival.lineId) == normalizeLine(lineId)
-        val sameDest = draft.destination == null || destinationsMatch(targetArrival.destination, draft.destination)
+        val filterDest = usableNamedDestination(draft.destination)
+        val sameDest = filterDest == null || destinationsMatch(targetArrival.destination, filterDest)
         val freshEnough = computeFreshness(targetArrival.fetchedAtMs, nowMs, freshnessConfig) != FreshnessLevel.EXPIRED
         if (sameLine && sameDest && freshEnough) {
             return targetArrival to false
@@ -222,12 +366,20 @@ class AlertEditViewModel(
 
     private fun initialFormState(): FormState {
         val range = initialAlertsConfig.minMinutesAhead..initialAlertsConfig.maxMinutesAhead
+        val freshnessCfg = container.configRepository.freshnessConfig.value
+        val nowMs = container.ticker.currentTimeMs()
+        val catalog = container.catalog.value?.getOrNull()
         return when (request) {
             is AlertEditorRequest.New -> {
                 val stop = request.stopId?.takeIf { it.isNotBlank() }
-                val rawLine = request.lineId?.takeIf { it.isNotBlank() }?.let(::normalizeLine)
-                val dest = request.destination?.takeIf { it.isNotBlank() }
+                val rawLine = request.lineId?.takeIf { it.isNotBlank() }?.let { line ->
+                    if (stop != null) resolvePublicLine(catalog, stop, line) else normalizeLine(line)
+                }
+                val entry = stop?.let { container.live.feeds.value[it] }
+                val verifiedPreseed = resolveVerifiedNewPreseed(request, catalog, entry, nowMs, freshnessCfg)
+                val validTarget = isVerifiedNewTarget(request, catalog, entry, nowMs, freshnessCfg)
                 val initialMinutes = request.target
+                    ?.takeIf { validTarget }
                     ?.let { ArrivalDisplayFormatter.initialAlertAdvance(it.minutes, initialAlertsConfig) }
                     ?: initialAlertsConfig.defaultActionableMinutesAhead.coerceIn(range)
                 FormState(
@@ -236,10 +388,15 @@ class AlertEditViewModel(
                     draft = AlertDraft(
                         stopId = stop,
                         lineId = rawLine,
-                        destination = dest,
+                        destination = verifiedPreseed,
                         minutesAhead = initialMinutes,
                     ),
-                    earliestArrivalAtMs = request.target?.earliestArrivalAtMs,
+                    verifiedDestination = if (stop != null && rawLine != null && verifiedPreseed != null) {
+                        ScopedDestination(stop, rawLine, verifiedPreseed)
+                    } else {
+                        null
+                    },
+                    earliestArrivalAtMs = request.target?.earliestArrivalAtMs?.takeIf { validTarget },
                     showLineSelector = rawLine == null,
                     canChangeStop = stop == null,
                     pickingStop = stop == null,
@@ -252,6 +409,7 @@ class AlertEditViewModel(
                         editingId = existing.id,
                         editLoaded = true,
                         draft = existing.toDraft(),
+                        preservedEditDestination = existing.destination,
                         earliestArrivalAtMs = existing.earliestArrivalAtMs,
                         showLineSelector = false,
                         canChangeStop = false,
@@ -293,17 +451,41 @@ class AlertEditViewModel(
         val view = stop?.let { feedView(entry, nowMs, cfg.freshness) }
         val usable = view?.let(::usableArrivals).orEmpty()
         val stopLines = stop?.let { stopLineIds(catalog, it, usable) }.orEmpty()
-        val effectiveDraft = if (stop != null && f.draft.lineId == null && stopLines.size == 1) {
+        val rawEffectiveDraft = if (stop != null && f.draft.lineId == null && stopLines.size == 1) {
             f.draft.copy(lineId = stopLines.single())
         } else {
             f.draft
         }
+        val effectiveDraft = if (stop != null && rawEffectiveDraft.lineId != null) {
+            rawEffectiveDraft.copy(lineId = resolvePublicLine(catalog, stop, rawEffectiveDraft.lineId))
+        } else {
+            rawEffectiveDraft
+        }
         val resolved = withStopName(effectiveDraft, catalog, entry?.lastValid?.stopName)
-        val destinations = if (stop != null && resolved.lineId != null) {
+        val observedDestinations = if (stop != null && resolved.lineId != null) {
             lineDestinationsAtStop(catalog, stop, checkNotNull(resolved.lineId), usable)
         } else {
             emptyList()
         }
+        val destinations = if (f.editingId != null && usableNamedDestination(f.preservedEditDestination) != null) {
+            destinationChoices(observedDestinations, f.preservedEditDestination)
+        } else {
+            observedDestinations
+        }
+        val verified = if (stop != null && resolved.lineId != null) {
+            f.verifiedDestination?.takeIf {
+                it.stopId == stop && resolvePublicLine(catalog, stop, it.lineId) == resolved.lineId
+            }?.destination
+        } else {
+            null
+        }
+        val destinationAllowed = isDraftDestinationAllowedForSave(
+            draftDestination = resolved.destination,
+            observedLiveDestinations = observedDestinations,
+            verifiedSelection = verified,
+            preservedEditDestination = f.preservedEditDestination,
+            isEditing = f.editingId != null,
+        )
         val (matchedArrival, feedError) = resolveAlertTargetArrival(
             draft = resolved,
             entry = entry,
@@ -351,6 +533,7 @@ class AlertEditViewModel(
             sliderSteps = alertSliderSteps(cfg.alerts.minMinutesAhead..cfg.alerts.maxMinutesAhead, cfg.alerts),
             expirationDays = cfg.alerts.expirationDays,
             alarmTimeoutSec = cfg.alerts.alarmTimeoutSec,
+            destinationAllowed = destinationAllowed,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), AlertEditUiState(isEditing = request is AlertEditorRequest.Edit))
 
@@ -373,6 +556,7 @@ class AlertEditViewModel(
                                     editLoaded = true,
                                     notFound = false,
                                     draft = existing.toDraft(),
+                                    preservedEditDestination = existing.destination,
                                     earliestArrivalAtMs = existing.earliestArrivalAtMs,
                                 )
                             }
@@ -393,11 +577,11 @@ class AlertEditViewModel(
         return draft.copy(stopName = name)
     }
 
-    private fun currentEffectiveDraft(): AlertDraft {
-        val f = form.value
+    private fun currentEffectiveDraft(f: FormState = form.value): AlertDraft {
         val stop = f.draft.stopId ?: return f.draft
-        if (f.draft.lineId != null) return f.draft
         val catalog = container.catalog.value?.getOrNull() ?: return f.draft
+        val line = f.draft.lineId
+        if (line != null) return f.draft.copy(lineId = resolvePublicLine(catalog, stop, line))
         val nowMs = container.ticker.currentTimeMs()
         val usable = usableArrivals(feedView(container.live.feeds.value[stop], nowMs, container.configRepository.freshnessConfig.value))
         val lines = stopLineIds(catalog, stop, usable)
@@ -405,7 +589,8 @@ class AlertEditViewModel(
     }
 
     private fun validDraft(): AlertDraft? {
-        val draft = currentEffectiveDraft()
+        val f = form.value
+        val draft = currentEffectiveDraft(f)
         val stopId = draft.stopId ?: return null
         val catalog = container.catalog.value?.getOrNull() ?: return null
         val nowMs = container.ticker.currentTimeMs()
@@ -414,8 +599,21 @@ class AlertEditViewModel(
         val resolved = withStopName(draft, catalog, entry?.lastValid?.stopName)
         val stopLines = stopLineIds(catalog, stopId, usable)
         val cfg = container.configRepository.alertsConfig.value
+        val publicLine = resolved.lineId?.let { resolvePublicLine(catalog, stopId, it) } ?: return null
+        val observed = lineDestinationsAtStop(catalog, stopId, publicLine, usable)
+        val verified = f.verifiedDestination?.takeIf {
+            it.stopId == stopId && resolvePublicLine(catalog, stopId, it.lineId) == publicLine
+        }?.destination
+        val destinationAllowed = isDraftDestinationAllowedForSave(
+            draftDestination = resolved.destination,
+            observedLiveDestinations = observed,
+            verifiedSelection = verified,
+            preservedEditDestination = f.preservedEditDestination,
+            isEditing = f.editingId != null,
+        )
         return resolved.takeIf {
-            hasAlertSelection(it, it.stopName, stopLines) &&
+            destinationAllowed &&
+                hasAlertSelection(it, it.stopName, stopLines) &&
                 validateDraft(it, cfg).isEmpty()
         }
     }
@@ -446,6 +644,7 @@ class AlertEditViewModel(
             } ?: lines.singleOrNull()
             f.copy(
                 draft = f.draft.copy(stopId = stop.cod, stopName = stop.desc, lineId = keepLine, destination = null),
+                verifiedDestination = null,
                 earliestArrivalAtMs = null,
                 showLineSelector = lines.size != 1,
                 pickingStop = false,
@@ -456,18 +655,64 @@ class AlertEditViewModel(
     }
 
     fun selectLine(lineId: String) = form.update { f ->
-        val normalized = normalizeLine(lineId)
-        val changed = f.draft.lineId != normalized
+        val catalog = container.catalog.value?.getOrNull()
+        val stop = f.draft.stopId
+        val normalized = if (stop != null) resolvePublicLine(catalog, stop, lineId) else normalizeLine(lineId)
+        val currentNormalized = f.draft.lineId?.let {
+            if (stop != null) resolvePublicLine(catalog, stop, it) else normalizeLine(it)
+        }
+        val changed = currentNormalized != normalized
         f.copy(
             draft = f.draft.copy(lineId = normalized, destination = if (changed) null else f.draft.destination),
+            verifiedDestination = if (changed) null else f.verifiedDestination,
             earliestArrivalAtMs = if (changed) null else f.earliestArrivalAtMs,
         )
     }
 
     fun selectDestination(destination: String?) = form.update { f ->
-        val changed = f.draft.destination != destination
+        val catalog = container.catalog.value?.getOrNull()
+        val nowMs = container.ticker.currentTimeMs()
+        val freshnessCfg = container.configRepository.freshnessConfig.value
+        val effectiveDraft = currentEffectiveDraft(f)
+        val stop = effectiveDraft.stopId
+        val line = effectiveDraft.lineId
+        val entry = stop?.let { container.live.feeds.value[it] }
+        val usable = stop?.let { usableArrivals(feedView(entry, nowMs, freshnessCfg)) }.orEmpty()
+        val observed = if (catalog != null && stop != null && line != null) {
+            lineDestinationsAtStop(catalog, stop, line, usable)
+        } else {
+            emptyList()
+        }
+        val verified = if (stop != null && line != null) {
+            f.verifiedDestination?.takeIf {
+                it.stopId == stop && resolvePublicLine(catalog, stop, it.lineId) == resolvePublicLine(catalog, stop, line)
+            }?.destination
+        } else {
+            null
+        }
+        val (allowed, resolvedDest) = resolveAllowedDestination(
+            requested = destination,
+            currentDraftDestination = f.draft.destination,
+            observedLiveDestinations = observed,
+            verifiedSelection = verified,
+            preservedEditDestination = f.preservedEditDestination,
+            isEditing = f.editingId != null,
+        )
+        if (!allowed) return@update f
+        val changed = f.draft.destination != resolvedDest
+        val nextVerified = if (
+            stop != null &&
+            line != null &&
+            resolvedDest != null &&
+            usableNamedDestination(resolvedDest) != null
+        ) {
+            ScopedDestination(stop, resolvePublicLine(catalog, stop, line), resolvedDest)
+        } else {
+            null
+        }
         f.copy(
-            draft = f.draft.copy(destination = destination),
+            draft = f.draft.copy(destination = resolvedDest),
+            verifiedDestination = nextVerified,
             earliestArrivalAtMs = if (changed) null else f.earliestArrivalAtMs,
         )
     }

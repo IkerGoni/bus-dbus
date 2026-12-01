@@ -116,6 +116,16 @@ internal fun alertMatchesRowDestination(alert: AlertRule, arrival: Arrival): Boo
 }
 
 /**
+ * Aviso activo de [activeAlertsByLine] que realmente coincide con la línea y el destino de
+ * [arrival] (coincidencia exacta normalizada o aviso sin filtro / marcador heredado).
+ */
+internal fun activeAlertForArrival(
+    activeAlertsByLine: Map<String, AlertRule>,
+    arrival: Arrival,
+): AlertRule? = activeAlertForLine(activeAlertsByLine, arrival.lineId)
+    ?.takeIf { alertMatchesRowDestination(it, arrival) }
+
+/**
  * Claves de la primera llegada compatible con el aviso activo de cada línea (donde va la píldora
  * de antelación, P1-5). Si el aviso filtra destino y ninguna fila coincide, no coloca píldora.
  */
@@ -128,8 +138,7 @@ internal fun activeAlertPillRowKeys(
     for (row in rows) {
         val lineKey = normalizeLine(row.arrival.lineId)
         if (lineKey in seenLines) continue
-        val alert = activeAlertForLine(activeAlertsByLine, row.arrival.lineId) ?: continue
-        if (alertMatchesRowDestination(alert, row.arrival)) {
+        if (activeAlertForArrival(activeAlertsByLine, row.arrival) != null) {
             seenLines.add(lineKey)
             pillKeys.add(row.key)
         }

@@ -28,6 +28,7 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | Resumen final de esa remediación | [`auditoria/2026-11-sprint5-remediacion-final.md`](auditoria/2026-11-sprint5-remediacion-final.md) |
 | Cierre de remediación de auditoría Android v1.3 (`M1`–`n2`) | [`auditoria/2026-11-v13-remediacion.md`](auditoria/2026-11-v13-remediacion.md) |
 | Reauditoría de publicación (GitHub y Play, hallazgos y pasos pendientes) | [`auditoria/2026-11-reauditoria-publicacion.md`](auditoria/2026-11-reauditoria-publicacion.md) |
+| Resultado de la auditoría visual y UX externa de `v1.3` (hallazgos y backlog indexado) | [`auditoria/2026-12-auditoria-visual-ux.md`](auditoria/2026-12-auditoria-visual-ux.md) |
 | Prompt para la auditoría externa del plan de publicación | [`07-android-mvp/prompts/AUDIT-PUBLICACION-PLAN.md`](07-android-mvp/prompts/AUDIT-PUBLICACION-PLAN.md) |
 | Prompt de ejecución controlada de publicación (paquete Play + GitHub + Pages) | [`07-android-mvp/prompts/EJECUCION-PUBLICACION.md`](07-android-mvp/prompts/EJECUCION-PUBLICACION.md) |
 | Estado consolidado de publicación y traspaso entre sesiones/agentes | [`auditoria/2026-11-estado-publicacion.md`](auditoria/2026-11-estado-publicacion.md) |

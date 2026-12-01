@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,6 +72,7 @@ import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
+import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.ComputedAlertStatus
 import eus.busdonostia.app.domain.DegradedReason
 import eus.busdonostia.app.domain.FreshnessConfig
@@ -108,6 +110,8 @@ import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.stops.StopRow
+import eus.busdonostia.app.ui.stopdetail.alertFilterDestination
+import eus.busdonostia.app.ui.stopdetail.alertMatchesRowDestination
 import eus.busdonostia.app.data.system.readSystemStatus
 import eus.busdonostia.app.ui.system.shouldShowSettingsIndicator
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
@@ -148,6 +152,8 @@ fun HomeScreen(
             vm.pollWhileVisible(stopId)
         }
     }
+    val suggestNearby = state.catalogReady == true && state.alertsLoaded && favorites.isEmpty() && state.query.isBlank()
+    val closest = rememberClosestStop(enabled = suggestNearby, resolve = vm::closestStop)
     val context = LocalContext.current
     var system by remember { mutableStateOf(readSystemStatus(context)) }
     LifecycleResumeEffect(Unit) {
@@ -175,6 +181,7 @@ fun HomeScreen(
         onOpenLine = onOpenLine,
         onOpenSettings = onOpenSettings,
         onQueryChange = vm::onQueryChange,
+        closest = closest,
         expandedKey = expandedKey,
         onToggleFavorite = { key ->
             expansionInitialized = true
@@ -224,6 +231,7 @@ internal fun HomeContent(
     onToggleNextAlert: (AlertRule, Boolean) -> Unit = { _, _ -> },
     showSettingsIndicator: Boolean = false,
     expandedWalkMinutes: Int? = null,
+    closest: CatalogStop? = null,
 ) {
     val bottomDockInset = LocalBottomDockInset.current
 
@@ -255,13 +263,17 @@ internal fun HomeContent(
                     SkeletonList(rows = 1, variant = SkeletonVariant.HERO)
                     SkeletonList(rows = 2, variant = SkeletonVariant.CARD)
                 }
-                state.isEmpty -> EmptyState(
+                state.isEmpty && closest == null -> EmptyState(
                     title = stringResource(R.string.home_empty_title),
                     body = stringResource(R.string.home_empty_body),
                     actions = listOf(
                         EmptyAction(stringResource(R.string.home_cta_nearby), primary = true) { onNavigate(Destination.STOPS) },
-                        EmptyAction(stringResource(R.string.home_cta_lines), primary = false) { onNavigate(Destination.LINES) },
                     ),
+                    footer = {
+                        TextButton(onClick = { onNavigate(Destination.LINES) }) {
+                            Text(stringResource(R.string.home_cta_lines))
+                        }
+                    },
                     modifier = Modifier.padding(bottom = bottomDockInset),
                     illustration = { EmptyStopsIllustration() },
                 )
@@ -297,6 +309,17 @@ internal fun HomeContent(
                                 )
                             }
                         }
+                        if (closest != null && state.favorites.isEmpty()) {
+                            item(key = "nearby-label", contentType = "section_label") {
+                                SectionLabel(stringResource(R.string.stops_section_nearby), horizontalPadding = 0.dp)
+                            }
+                            item(key = "nearby-${closest.cod}", contentType = "nearby_stop") {
+                                ResultCardRow(onClick = { onOpenStop(closest.cod, null, null) }) {
+                                    Text(displayDestination(closest.desc).ifBlank { stringResource(R.string.stop_unnamed) },
+                                        style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+                        }
                         favorites(
                             favorites = state.favorites,
                             activeAlertsByStopAndLine = state.activeAlertsByStopAndLine,
@@ -314,6 +337,28 @@ internal fun HomeContent(
             }
         }
     }
+}
+
+/**
+ * Parada cercana sugerida en Inicio (con ubicación y sin favoritas), re-resuelta en cada RESUMED.
+ *
+ * Al reanudar se **conserva** la última parada mientras se re-resuelve: vaciarla mostraría el
+ * estado vacío (hasta `geo.locationTimeoutSec` por proveedor) en cada RESUMED.
+ * Desaparece en cuanto deja de aplicar ([enabled] = false), que es lo que reinicia el estado.
+ */
+@Composable
+internal fun rememberClosestStop(
+    enabled: Boolean,
+    resolve: suspend () -> CatalogStop?,
+    lifecycleOwner: LifecycleOwner = LocalLifecycleOwner.current,
+): CatalogStop? {
+    var closest by remember(enabled) { mutableStateOf<CatalogStop?>(null) }
+    LaunchedEffect(enabled, lifecycleOwner) {
+        if (enabled) lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            closest = resolve()
+        }
+    }
+    return closest
 }
 
 @Composable
@@ -619,7 +664,11 @@ internal fun FavoriteArrivals(
                                 frozenAtMs = card.frozenAtMs,
                                 sharedOrigin = card.key.takeIf { sharedLines.add(direction.first) },
                                 stopId = card.row.stopId,
-                                activeAlert = activeAlertsByStopAndLine[card.row.stopId to normalizeLine(direction.first)],
+                                activeAlert = activeAlertForDepartureGroup(
+                                    activeAlertsByStopAndLine = activeAlertsByStopAndLine,
+                                    stopId = card.row.stopId,
+                                    arrival = rows.first().arrival,
+                                ),
                                 freshnessConfig = freshnessConfig,
                                 arrivalDisplayConfig = arrivalDisplayConfig,
                                 onOpenAlertEditor = onOpenAlertEditor,
@@ -631,6 +680,29 @@ internal fun FavoriteArrivals(
             }
         }
     }
+}
+
+/**
+ * Aviso activo que aplica al grupo de salidas de una favorita: exige parada, código público de
+ * línea y coincidencia de destino (incluyendo «Cualquier destino» y el comodín legado).
+ */
+internal fun activeAlertForDepartureGroup(
+    activeAlertsByStopAndLine: Map<Pair<String, String>, AlertRule>,
+    stopId: String,
+    arrival: Arrival,
+): AlertRule? {
+    val lineKey = normalizeLine(arrival.lineId)
+    if (lineKey.isEmpty()) return null
+    val candidate = activeAlertsByStopAndLine[stopId to lineKey]
+        ?: activeAlertsByStopAndLine[stopId to arrival.lineId]
+        ?: activeAlertsByStopAndLine.entries.firstOrNull { (key, _) ->
+            key.first == stopId && normalizeLine(key.second) == lineKey
+        }?.value
+        ?: return null
+    if (!candidate.active) return null
+    if (candidate.stopId != stopId) return null
+    if (normalizeLine(candidate.lineId) != lineKey) return null
+    return candidate.takeIf { alertMatchesRowDestination(it, arrival) }
 }
 
 @Composable
@@ -685,6 +757,18 @@ private fun FavoriteDepartureGroup(
                 modifier = Modifier.weight(1f),
             )
             val bellEnabled = activeAlert != null || target != null
+            val activeAlertDestination = activeAlert
+                ?.let(::alertFilterDestination)
+                ?.let(::displayDestination)
+                ?.takeIf { it.isNotBlank() }
+            val bellDescription = when {
+                activeAlert != null && activeAlertDestination != null ->
+                    stringResource(R.string.a11y_edit_alert_for_arrival, arrival.lineId, activeAlertDestination)
+                activeAlert != null ->
+                    stringResource(R.string.a11y_edit_alert_for_line, arrival.lineId)
+                else ->
+                    stringResource(R.string.a11y_alert_for_arrival, arrival.lineId, destination)
+            }
             IconButton(
                 enabled = bellEnabled,
                 onClick = {
@@ -713,11 +797,7 @@ private fun FavoriteDepartureGroup(
             ) {
                 Icon(
                     imageVector = if (activeAlert != null) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationsNone,
-                    contentDescription = stringResource(
-                        if (activeAlert != null) R.string.a11y_edit_alert_for_arrival else R.string.a11y_alert_for_arrival,
-                        arrival.lineId,
-                        destination,
-                    ),
+                    contentDescription = bellDescription,
                     tint = if (activeAlert != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

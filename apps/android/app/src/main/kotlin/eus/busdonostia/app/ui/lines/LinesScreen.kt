@@ -57,6 +57,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -238,13 +240,16 @@ private fun LineCard(
             horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
         ) {
             LineBadge(row.lineId, size = DesignTokens.lineBadgeLarge)
+            val cleanName = displayDestination(row.destinations.firstOrNull().orEmpty())
             Text(
-                text = displayDestination(row.destinations.firstOrNull().orEmpty()),
+                text = breakableLineRouteText(cleanName),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { text = AnnotatedString(cleanName) },
             )
             FavoriteStar(row.starred, onStar, stringResource(R.string.a11y_favorite_line, row.lineId))
         }
@@ -293,9 +298,11 @@ internal fun LineDetailContentView(
 
     Column(modifier.fillMaxSize()) {
         ScreenChrome {
+            val cleanTitle = displayDestination(line?.destinations?.firstOrNull().orEmpty())
             ScreenHeader(
-                title = displayDestination(line?.destinations?.firstOrNull().orEmpty()),
+                title = breakableLineRouteText(cleanTitle),
                 titleMaxLines = 2,
+                titleModifier = Modifier.semantics { text = AnnotatedString(cleanTitle) },
                 navigation = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
@@ -447,8 +454,9 @@ private fun ItinerarySelectorCard(
                 .padding(start = DesignTokens.spacingMd, end = DesignTokens.spacingXs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val cleanRoute = itineraryRouteText(option)
             Text(
-                text = itineraryRouteText(option),
+                text = breakableLineRouteText(cleanRoute),
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -457,7 +465,10 @@ private fun ItinerarySelectorCard(
                 modifier = Modifier
                     .weight(1f)
                     .padding(vertical = DesignTokens.spacingSm)
-                    .semantics { contentDescription = description },
+                    .semantics {
+                        text = AnnotatedString(cleanRoute)
+                        contentDescription = description
+                    },
             )
             if (onReverse != null) {
                 IconButton(onClick = onReverse, modifier = Modifier.testTag(LINE_ITINERARY_REVERSE_TAG)) {
@@ -497,8 +508,9 @@ internal fun ItineraryPickerContent(
     ) {
         groups.forEach { group ->
             if (group.options.size > 1) {
+                val cleanGroup = displayDestination(group.destination)
                 Text(
-                    text = displayDestination(group.destination),
+                    text = breakableLineRouteText(cleanGroup),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -508,7 +520,10 @@ internal fun ItineraryPickerContent(
                             top = DesignTokens.spacingMd,
                             bottom = DesignTokens.spacingXs,
                         )
-                        .semantics { heading() },
+                        .semantics {
+                            heading()
+                            text = AnnotatedString(cleanGroup)
+                        },
                 )
             }
             group.options.forEach { option ->
@@ -548,11 +563,13 @@ private fun ItineraryRadioRow(
     ) {
         RadioButton(selected = selected, onClick = null)
         Text(
-            text = label,
+            text = breakableLineRouteText(label),
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .semantics { text = AnnotatedString(label) },
         )
     }
 }

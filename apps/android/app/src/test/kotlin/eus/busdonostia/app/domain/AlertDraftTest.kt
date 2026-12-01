@@ -113,9 +113,22 @@ class AlertDraftTest {
     @Test
     fun destinosSinDuplicadosYConElElegido() {
         assertEquals(listOf("Amara", "Ospitaleak"), destinationChoices(listOf("Amara", "Ospitaleak"), null))
-        assertEquals(listOf("Amara", "Ospitaleak"), destinationChoices(listOf("Amara", "Ospitaleak"), "AMARA"))
-        // El precargado desde una llegada que hoy no sale en vivo sigue siendo elegible.
+        // Deduplica con el emparejador normalizado y conserva la grafía guardada/elegida.
+        assertEquals(listOf("AMARA", "Ospitaleak"), destinationChoices(listOf("Amara", "Ospitaleak"), "AMARA"))
+        assertEquals(
+            listOf("Amara-Altza", "Ospitaleak"),
+            destinationChoices(listOf("Amara - Altza", "Ospitaleak"), "Amara-Altza"),
+        )
+        // El guardado en edición offline o precargado desde una llegada real sigue siendo elegible.
         assertEquals(listOf("Amara", "Igara"), destinationChoices(listOf("Amara", "amara"), "Igara"))
+        assertEquals(listOf("Ospitaleak"), destinationChoices(emptyList(), "Ospitaleak"))
+        // Blancos y marcador heredado (`Servicio programado`) nunca aparecen como chips nominales.
+        assertEquals(
+            listOf("Amara"),
+            destinationChoices(listOf("Amara", "   ", UNKNOWN_DESTINATION, "servicio  programado"), UNKNOWN_DESTINATION),
+        )
+        assertEquals(emptyList<String>(), destinationChoices(emptyList(), UNKNOWN_DESTINATION))
+        assertEquals(emptyList<String>(), destinationChoices(emptyList(), "   "))
     }
 
     @Test
@@ -221,16 +234,48 @@ class AlertDraftTest {
     }
 
     @Test
-    fun destinosRealesDeLaLineaEnLaParada() {
+    fun destinosSoloUsanCabecerasVivasObservadasNuncaCadenasDelCatalogo() {
         val catalog = TestData.catalog
-        val itinerary = catalog.itineraries.first { it.stops.isNotEmpty() }
-        val stop = itinerary.stops.first()
-        val live = Arrival(itinerary.lineCod, itinerary.lineId, "Destino visto en vivo", 3, null, ArrivalSource.LIVE, 0, null)
-        val other = live.copy(lineId = "otra", destination = "No es de esta línea")
-        val destinations = lineDestinationsAtStop(catalog, stop, itinerary.lineCod, listOf(live, other))
-        assertTrue(itinerary.destination in destinations)
-        assertTrue("Destino visto en vivo" in destinations)
-        assertTrue("No es de esta línea" !in destinations)
-        assertEquals(destinations.size, destinations.map { it.lowercase() }.distinct().size)
+
+        // Ubarburu 54 (445) y Ubarburu 44 (444), línea 26: el catálogo tiene itinerarios, pero sin vivo -> vacío.
+        assertEquals(emptyList<String>(), lineDestinationsAtStop(catalog, "445", "26", emptyList()))
+        assertEquals(emptyList<String>(), lineDestinationsAtStop(catalog, "444", "26", emptyList()))
+        val ubarburuLive = listOf(
+            Arrival("26", "26", "Martutene", 4, null, ArrivalSource.LIVE, 0, null),
+            Arrival("26", "26", "Boulevard", 12, null, ArrivalSource.SCHEDULED, 0, null),
+            Arrival("26", "26", UNKNOWN_DESTINATION, 20, null, ArrivalSource.SCHEDULED, 0, null),
+            Arrival("26", "26", "   ", 25, null, ArrivalSource.SCHEDULED, 0, null),
+            Arrival("5", "5", "Benta Berri", 3, null, ArrivalSource.LIVE, 0, null),
+        )
+        assertEquals(
+            listOf("Martutene", "Boulevard"),
+            lineDestinationsAtStop(catalog, "445", "26", ubarburuLive),
+        )
+
+        // Rodil 91 (516), línea 37: sin vivo no ofrece las cadenas largas del catálogo.
+        assertEquals(emptyList<String>(), lineDestinationsAtStop(catalog, "516", "37", emptyList()))
+        val rodilLive = listOf(
+            Arrival("37", "37", "Zorroaga", 8, null, ArrivalSource.SCHEDULED, 0, null),
+        )
+        assertEquals(listOf("Zorroaga"), lineDestinationsAtStop(catalog, "516", "37", rodilLive))
+
+        // Variantes exactas de Altza se mantienen distintas; equivalentes por separador/espacio se deduplican.
+        val stop13 = catalog.itineraries.first { it.lineCod == "13" && it.stops.isNotEmpty() }.stops.first()
+        val altzaLive = listOf(
+            Arrival("13", "13", "Altza", 3, null, ArrivalSource.LIVE, 0, null),
+            Arrival("13", "13", "Buenavista - Altza", 7, null, ArrivalSource.LIVE, 0, null),
+            Arrival("13", "13", "Buenavista-Altza", 11, null, ArrivalSource.SCHEDULED, 0, null),
+            Arrival("13", "13", "Bidebieta - Altza", 15, null, ArrivalSource.LIVE, 0, null),
+            Arrival("13", "13", "Bidebieta - Buenavista - Altza", 22, null, ArrivalSource.SCHEDULED, 0, null),
+        )
+        assertEquals(
+            listOf("Altza", "Buenavista - Altza", "Bidebieta - Altza", "Bidebieta - Buenavista - Altza"),
+            lineDestinationsAtStop(catalog, stop13, "13", altzaLive),
+        )
+
+        // Alias interno `32` en parada `1` traduce a línea pública `28`.
+        val live28 = Arrival("32", "32", "Ospitaleak", 5, null, ArrivalSource.LIVE, 0, null)
+        assertEquals(listOf("Ospitaleak"), lineDestinationsAtStop(catalog, "1", "28", listOf(live28)))
+        assertEquals(listOf("Ospitaleak"), lineDestinationsAtStop(catalog, "1", "32", listOf(live28)))
     }
 }

@@ -107,8 +107,32 @@ class SettingsScreenUiTest {
         compose.onNodeWithText(context.getString(R.string.settings_battery_late_trigger_hint), useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("settings-battery-dot", useUnmergedTree = true).assertExists()
 
-        val driftBanner = compose.onNodeWithText(context.getString(R.string.settings_clock_drift_banner, 35), useUnmergedTree = true)
+        val driftBanner = compose.onNodeWithText(
+            context.getString(R.string.settings_clock_drift_banner, context.getString(R.string.minutes_short, 35)),
+            useUnmergedTree = true,
+        )
         driftBanner.performScrollTo().assertIsDisplayed()
+
+        // Desfase genuino mayor de una hora: se presenta compacto en horas/minutos localizados.
+        compose.runOnIdle {
+            uiState.value = uiState.value.copy(
+                clockDrift = ClockDriftDiagnostic(driftMinutes = 95, thresholdMinutes = 5, observedAtMs = 1_732_998_300_000L),
+            )
+        }
+        compose.onNodeWithText(
+            context.getString(R.string.settings_clock_drift_banner, context.getString(R.string.hours_minutes_short, 1, 35)),
+            useUnmergedTree = true,
+        ).performScrollTo().assertIsDisplayed()
+
+        compose.runOnIdle {
+            uiState.value = uiState.value.copy(
+                clockDrift = ClockDriftDiagnostic(driftMinutes = 360, thresholdMinutes = 5, observedAtMs = 1_732_998_300_000L),
+            )
+        }
+        compose.onNodeWithText(
+            context.getString(R.string.settings_clock_drift_banner, context.getString(R.string.hours_short, 6)),
+            useUnmergedTree = true,
+        ).performScrollTo().assertIsDisplayed()
     }
 
     @Test

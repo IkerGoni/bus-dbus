@@ -81,4 +81,19 @@ class LinesLogicTest {
         assertEquals("#7", stopPlaceKey("7", null))
         assertEquals("#7", stopPlaceKey("7", " "))
     }
+
+    @Test
+    fun separadoresPegadosAdmitenSaltoSoloEnPresentacionSinTocarDisplayDestination() {
+        val raw38 = "Larratxo-Altza-Eskalantegi-Molinao"
+        val breakable = breakableLineRouteText(raw38)
+        assertEquals("Larratxo-\u200BAltza-\u200BEskalantegi-\u200BMolinao", breakable)
+        // Idempotente y no duplica puntos de salto en separadores ya espaciados.
+        assertEquals(breakable, breakableLineRouteText(breakable))
+        assertEquals("Benta Berri - Añorga", breakableLineRouteText("Benta Berri - Añorga"))
+        assertEquals("Pinudi/ Pinares - Mirakruz 14", breakableLineRouteText("Pinudi/ Pinares - Mirakruz 14"))
+        assertEquals("Pinudi/\u200BPinares", breakableLineRouteText("Pinudi/Pinares"))
+        // La identidad y la búsqueda del catálogo siguen intactas.
+        assertEquals(raw38, eus.busdonostia.app.domain.displayDestination(raw38))
+        assertEquals(listOf("38"), lineRows(catalog, "Eskalantegi", LinesFilter.ALL, emptySet()).map { it.lineId })
+    }
 }

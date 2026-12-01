@@ -51,6 +51,7 @@ import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.DegradedReason
+import eus.busdonostia.app.domain.UNKNOWN_DESTINATION
 import eus.busdonostia.app.ui.alerts.AlertEditorRequest
 import eus.busdonostia.app.ui.components.ArrivalEtaCell
 import eus.busdonostia.app.ui.components.LineBadge
@@ -625,11 +626,11 @@ class StopDetailArrivalsUiTest {
     }
 
     @Test
-    fun `aviso activo con destino coloca pildora en la fila compatible y anuncia el destino real en sentido contrario`() {
+    fun `aviso activo con destino rellena solo filas compatibles y otro sentido queda en contorno para crear`() {
         val fetched = 1_700_000_000_000L
         val rawTarget = "BentaBerri-Berio-Añorga-Belartza"
         val normalizedTarget = "Benta Berri-Berio-Añorga-Belartza"
-        val opposite = Arrival("5", "5", "Boulevard", 3, null, ArrivalSource.LIVE, fetched, null)
+        val opposite = Arrival("5", "5", "Boulevard", 8, null, ArrivalSource.LIVE, fetched, null)
         val matchFirst = Arrival("5", "5", rawTarget, 9, null, ArrivalSource.LIVE, fetched, null)
         val matchSecond = Arrival("5", "5", rawTarget, 18, null, ArrivalSource.SCHEDULED, fetched, null)
         val activeRule5 = AlertRule("rule-5-benta", "1281", "Boulevard 15", "5", rawTarget, 12, true, fetched)
@@ -640,7 +641,7 @@ class StopDetailArrivalsUiTest {
             lineIds = listOf("5", "28"),
             view = ArrivalsView.Live(listOf(opposite, matchFirst, matchSecond), null, fetched),
             rows = listOf(
-                ArrivalRow("r5-opp", opposite, 3),
+                ArrivalRow("r5-opp", opposite, 8),
                 ArrivalRow("r5-m1", matchFirst, 9),
                 ArrivalRow("r5-m2", matchSecond, 18),
             ),
@@ -666,7 +667,7 @@ class StopDetailArrivalsUiTest {
             }
         }
 
-        // Exactamente una píldora («12 min»), alineada verticalmente con la primera coincidencia y NO con Boulevard.
+        // Exactamente una píldora («12 min»), alineada con la primera coincidencia y NO con Boulevard.
         val pills = compose.onAllNodesWithTag("active-alert-pill", useUnmergedTree = true).fetchSemanticsNodes()
         assertEquals(1, pills.size)
         val pillBounds = pills.single().boundsInRoot
@@ -681,42 +682,61 @@ class StopDetailArrivalsUiTest {
             pillBounds.top >= matchBounds.top - 48f && pillBounds.bottom <= matchBounds.bottom + 48f,
         )
 
-        // TalkBack nunca anuncia «hacia Boulevard» para este aviso; describe el destino real normalizado y abre Edit(id).
+        // Iconos: 2 campanas rellenas para las filas compatibles y 1 en contorno para el otro destino.
+        assertEquals(2, compose.onAllNodesWithTag("arrival-bell-active", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithTag("arrival-bell-create", useUnmergedTree = true).fetchSemanticsNodes().size)
+
+        // Sentido contrario (`Boulevard`): anuncia Crear y abre New específico de esa fila (nunca Edit del otro destino).
         compose.onNodeWithContentDescription(
             context.getString(R.string.a11y_edit_alert_for_arrival, "5", "Boulevard"),
         ).assertDoesNotExist()
+        compose.onNodeWithContentDescription(
+            context.getString(R.string.a11y_alert_for_arrival, "5", "Boulevard"),
+        ).performClick()
+        val created = requests.last() as AlertEditorRequest.New
+        assertEquals("1281", created.stopId)
+        assertEquals("5", created.lineId)
+        assertEquals("Boulevard", created.destination)
+        assertEquals(8, created.target?.minutes)
+
+        // Filas compatibles: anuncian Editar y abren Edit(rule-5-benta).
         val editButtons = compose.onAllNodesWithContentDescription(
             context.getString(R.string.a11y_edit_alert_for_arrival, "5", normalizedTarget),
         )
-        assertEquals(3, editButtons.fetchSemanticsNodes().size)
-        editButtons[0].performClick()
-        assertEquals(AlertEditorRequest.Edit("rule-5-benta"), requests.last())
+        assertEquals(2, editButtons.fetchSemanticsNodes().size)
         compose.onNodeWithText(context.getString(R.string.minutes_short, 12)).performClick()
         assertEquals(AlertEditorRequest.Edit("rule-5-benta"), requests.last())
-        editButtons[2].performClick()
+        editButtons[1].performClick()
         assertEquals(AlertEditorRequest.Edit("rule-5-benta"), requests.last())
     }
 
     @Test
-    fun `aviso sin fila compatible omite pildora pero edita su destino real y aviso sin destino usa etiqueta sin destino`() {
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun `aviso sin fila compatible queda en contorno y Any o legado rellena todas las filas de su linea`() {
         val fetched = 1_700_000_000_000L
-        val a5 = Arrival("5", "5", "Boulevard", 4, null, ArrivalSource.LIVE, fetched, null)
+        val a5 = Arrival("5", "5", "Boulevard", 8, null, ArrivalSource.LIVE, fetched, null)
         val a28First = Arrival("28", "32", "Ospitaleak", 6, null, ArrivalSource.LIVE, fetched, null)
         val a28Second = Arrival("28", "32", "Boulevard", 15, null, ArrivalSource.SCHEDULED, fetched, null)
+        val a26Legacy = Arrival("26", "26", "Martutene", 11, null, ArrivalSource.LIVE, fetched, null)
+        val a13Paused = Arrival("13", "13", "Altza", 9, null, ArrivalSource.LIVE, fetched, null)
         val rule5NoMatch = AlertRule("rule-5-nomatch", "1281", "Boulevard 15", "5", "Benta Berri", 10, true, fetched)
         val rule28NoDest = AlertRule("rule-28-any", "1281", "Boulevard 15", "28", null, 7, true, fetched)
+        val rule26Legacy = AlertRule("rule-26-legacy", "1281", "Boulevard 15", "26", UNKNOWN_DESTINATION, 12, true, fetched)
         val requests = mutableListOf<AlertEditorRequest>()
         val state = StopDetailUiState(
             stopId = "1281",
             name = "Boulevard 15",
-            lineIds = listOf("5", "28"),
-            view = ArrivalsView.Live(listOf(a5, a28First, a28Second), null, fetched),
+            lineIds = listOf("5", "28", "26", "13"),
+            view = ArrivalsView.Live(listOf(a5, a28First, a28Second, a26Legacy, a13Paused), null, fetched),
             rows = listOf(
-                ArrivalRow("r5", a5, 4),
+                ArrivalRow("r5", a5, 8),
                 ArrivalRow("r28-1", a28First, 6),
                 ArrivalRow("r28-2", a28Second, 15),
+                ArrivalRow("r26", a26Legacy, 11),
+                ArrivalRow("r13", a13Paused, 9),
             ),
-            activeAlertsByLine = mapOf("5" to rule5NoMatch, "28" to rule28NoDest),
+            // Línea 13 pausada/caducada no entra en activeAlertsByLine.
+            activeAlertsByLine = mapOf("5" to rule5NoMatch, "28" to rule28NoDest, "26" to rule26Legacy),
         )
 
         compose.setContent {
@@ -738,28 +758,48 @@ class StopDetailArrivalsUiTest {
             }
         }
 
-        // Línea 5 (destino Benta Berri sin fila compatible): sin píldora «10 min», pero campana edita con destino real.
+        // Línea 5 (destino Benta Berri sin fila compatible): sin píldora «10 min», contorno, anuncia Crear y abre New para Boulevard.
         compose.onNodeWithText(context.getString(R.string.minutes_short, 10)).assertDoesNotExist()
         compose.onNodeWithContentDescription(
             context.getString(R.string.a11y_edit_alert_for_arrival, "5", "Boulevard"),
         ).assertDoesNotExist()
         compose.onNodeWithContentDescription(
             context.getString(R.string.a11y_edit_alert_for_arrival, "5", "Benta Berri"),
-        ).performClick()
-        assertEquals(AlertEditorRequest.Edit("rule-5-nomatch"), requests.last())
-
-        // Línea 28 (sin filtro de destino): exactamente una píldora («7 min») en su primera fila y etiqueta sin destino.
-        assertEquals(1, compose.onAllNodesWithTag("active-alert-pill", useUnmergedTree = true).fetchSemanticsNodes().size)
-        compose.onNodeWithText(context.getString(R.string.minutes_short, 7)).assertIsDisplayed()
-        compose.onNodeWithContentDescription(
-            context.getString(R.string.a11y_edit_alert_for_arrival, "28", "Ospitaleak"),
         ).assertDoesNotExist()
+        compose.onNodeWithContentDescription(
+            context.getString(R.string.a11y_alert_for_arrival, "5", "Boulevard"),
+        ).performClick()
+        val req5 = requests.last() as AlertEditorRequest.New
+        assertEquals("5", req5.lineId)
+        assertEquals("Boulevard", req5.destination)
+
+        // Línea 13 (pausada/caducada): contorno, anuncia Crear y abre New para Altza.
+        compose.onNodeWithContentDescription(
+            context.getString(R.string.a11y_alert_for_arrival, "13", "Altza"),
+        ).performClick()
+        val req13 = requests.last() as AlertEditorRequest.New
+        assertEquals("13", req13.lineId)
+        assertEquals("Altza", req13.destination)
+
+        // Iconos: 3 activas (2 de L28 Any + 1 de L26 legado) y 2 contorno (L5 no coincidente + L13 sin activo).
+        assertEquals(3, compose.onAllNodesWithTag("arrival-bell-active", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(2, compose.onAllNodesWithTag("arrival-bell-create", useUnmergedTree = true).fetchSemanticsNodes().size)
+
+        // Línea 28 (Any) y Línea 26 (marcador heredado): píldora en primera fila, etiqueta sin destino y Edit(id).
+        assertEquals(2, compose.onAllNodesWithTag("active-alert-pill", useUnmergedTree = true).fetchSemanticsNodes().size)
+        compose.onNodeWithText(context.getString(R.string.minutes_short, 7)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.minutes_short, 12)).assertIsDisplayed()
         val line28EditButtons = compose.onAllNodesWithContentDescription(
             context.getString(R.string.a11y_edit_alert_for_line, "28"),
         )
         assertEquals(2, line28EditButtons.fetchSemanticsNodes().size)
         line28EditButtons[0].performClick()
         assertEquals(AlertEditorRequest.Edit("rule-28-any"), requests.last())
+
+        compose.onNodeWithContentDescription(
+            context.getString(R.string.a11y_edit_alert_for_line, "26"),
+        ).performClick()
+        assertEquals(AlertEditorRequest.Edit("rule-26-legacy"), requests.last())
     }
 
     @Test

@@ -11,8 +11,8 @@
     <string name="alerts_battery_restricted">Bateriaren optimizazioak abisuak atzera ditzake.</string>
     <string name="alerts_battery_guide">Ikusi gida</string>
     <string name="battery_guide_title">Bateria eta atzeko planoko abisuak</string>
-    <string name="battery_guide_step_select">1. Ireki bateriaren ezarpenak eta bilatu Badator! aplikazioen zerrendan.</string>
-    <string name="battery_guide_step_unrestricted">2. Aukeratu «Murrizketarik gabe» edo desgaitu Badator! aplikazioaren optimizazioa.</string>
+    <string name="battery_guide_step_select">1. Ireki bateriaren ezarpenak eta bilatu %1$s aplikazioen zerrendan.</string>
+    <string name="battery_guide_step_unrestricted">2. Aukeratu «Murrizketarik gabe» edo desgaitu %1$s aplikazioaren optimizazioa.</string>
     <string name="battery_guide_step_xiaomi">2. MIUI edo HyperOS sisteman, ireki «Bateria aurreztea» eta aukeratu «Murrizketarik gabe».</string>
     <string name="battery_guide_step_samsung">2. One UI sisteman, ireki «Bateria» eta aukeratu «Murrizketarik gabe».</string>
     <string name="battery_guide_open">Ireki bateriaren ezarpenak</string>

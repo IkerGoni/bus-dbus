@@ -26,7 +26,6 @@
     <string name="filter_all">Todas</string>
     <string name="catalog_error_title">No se pudo leer el catálogo de paradas</string>
     <string name="catalog_error_body">El catálogo viene dentro de la app. Reinstálala o actualízala.</string>
-    <string name="osm_attribution">Coordenadas de paradas: %1$s</string>
     <string name="distance_m">%1$d m</string>
     <string name="distance_km">%1$.1f km</string>
     <string name="minutes_short">%1$d min</string>
@@ -85,7 +84,7 @@
         <item quantity="one">%1$d línea</item>
         <item quantity="other">%1$d líneas</item>
     </plurals>
-    <string name="lines_search_hint">Número o destino (ej. 28, Ospitaleak)</string>
+    <string name="lines_search_hint">Línea o destino</string>
     <string name="lines_filter_favorites">Favoritas</string>
     <string name="lines_filter_night">Nocturnas</string>
     <string name="lines_no_results_title">Ninguna línea coincide con «%1$s»</string>
@@ -94,7 +93,6 @@
     <string name="lines_favorites_empty_body">Toca la estrella de una línea para guardarla.</string>
     <string name="lines_show_all">Ver todas las líneas</string>
     <string name="line_title">Línea %1$s</string>
-    <string name="line_towards">Hacia %1$s</string>
     <plurals name="stops_count">
         <item quantity="one">%1$d parada</item>
         <item quantity="other">%1$d paradas</item>
@@ -118,7 +116,6 @@
     <string name="home_search_empty_body">Prueba con una parada, una calle, un número de línea o un destino.</string>
     <string name="home_next_alert">Tu próximo aviso</string>
     <string name="home_favorites">Paradas favoritas</string>
-    <string name="home_next_no_arrivals">Sin llegadas próximas · %1$s</string>
 
     <!-- A04 · Mis avisos -->
     <string name="alerts_title">Mis avisos</string>
@@ -129,8 +126,6 @@
     <string name="alerts_new">Nuevo aviso</string>
     <string name="alert_deleted">Aviso eliminado</string>
     <string name="alert_delete">Eliminar aviso</string>
-    <string name="alert_subtitle">%1$s · Aviso %2$d\'</string>
-    <string name="alert_ahead_short">Aviso %1$d\'</string>
     <string name="alert_feed_error">No se pudo consultar Dbus</string>
     <string name="alert_feed_no_service">Sin servicio en este momento</string>
     <string name="alert_any_destination">Cualquier destino</string>
@@ -139,9 +134,7 @@
     <!-- A06 · Configurar aviso -->
     <string name="alert_new_title">Nuevo aviso</string>
     <string name="alert_step_stop">Parada y línea</string>
-    <string name="alert_change_stop">Cambiar</string>
     <string name="alert_stop_no_lines">Esta parada no tiene líneas en el catálogo.</string>
-    <string name="alert_destination_label">Destino</string>
     <string name="alert_step_minutes">Antelación</string>
     <string name="alert_minutes_readout">%1$d min antes</string>
     <string name="alert_minutes_chip">%1$d\'</string>
@@ -151,7 +144,6 @@
     <string name="alert_mode_alarm">Alarma</string>
     <string name="alert_mode_notification_hint">Una notificación normal, con el sonido del móvil.</string>
     <string name="alert_mode_alarm_hint">Suena como alarma hasta %1$d s o hasta que la apagues; el sonido depende del dispositivo y la configuración del canal.</string>
-    <string name="alert_once_hint">Vigila desde que lo guardas, avisa una vez y se borra. Caduca a los %1$d días si no llega a avisar.</string>
     <string name="alert_preview">Vista previa de la notificación</string>
     <string name="alert_preview_alarm_note">Sonará como alarma hasta %1$d s o hasta que la apagues</string>
     <string name="alert_save">Guardar aviso</string>

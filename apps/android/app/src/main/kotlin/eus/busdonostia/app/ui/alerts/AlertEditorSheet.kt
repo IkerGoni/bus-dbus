@@ -51,10 +51,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -77,10 +79,12 @@ import eus.busdonostia.app.domain.AlertTriggerPreview
 import eus.busdonostia.app.domain.CatalogStop
 import eus.busdonostia.app.domain.DraftError
 import eus.busdonostia.app.domain.destinationChoices
+import eus.busdonostia.app.domain.destinationsMatch
 import eus.busdonostia.app.domain.displayDestination
 import eus.busdonostia.app.domain.minutesToSliderPosition
 import eus.busdonostia.app.domain.sliderEtaInactiveStartFraction
 import eus.busdonostia.app.domain.sliderPositionToMinutes
+import eus.busdonostia.app.domain.usableNamedDestination
 import eus.busdonostia.app.engine.CHANNEL_ALARM
 import eus.busdonostia.app.engine.CHANNEL_ARRIVALS
 import eus.busdonostia.app.ui.appViewModel
@@ -492,8 +496,9 @@ private fun ContextBlock(
                     ),
                 verticalArrangement = Arrangement.Center,
             ) {
+                val effectiveChosen = draft.destination?.takeIf { usableNamedDestination(it) != null }
                 val primaryText = if (lineId != null) {
-                    (draft.destination ?: state.destinations.singleOrNull())?.let(::displayDestination)
+                    effectiveChosen?.let(::displayDestination)
                         ?: stringResource(R.string.alert_any_destination)
                 } else {
                     stopDisplay
@@ -561,17 +566,15 @@ private fun ContextBlock(
             }
         }
 
-        val destinations = state.destinations
-        val chosen = draft.destination
-        val showDestinations = lineId != null &&
-            (destinations.size > 1 || (chosen != null && destinations.isNotEmpty() && destinations.none { it.equals(chosen, ignoreCase = true) }))
-        if (showDestinations) {
+        val effectiveChosen = draft.destination?.takeIf { usableNamedDestination(it) != null }
+        val choices = destinationChoices(state.destinations, effectiveChosen)
+        if (lineId != null) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm),
                 verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
             ) {
                 TransitSelectableChip(
-                    selected = chosen == null,
+                    selected = effectiveChosen == null,
                     onClick = { onSelectDestination(null) },
                     label = {
                         Text(
@@ -581,9 +584,9 @@ private fun ContextBlock(
                         )
                     },
                 )
-                destinationChoices(destinations, chosen).forEach { dest ->
+                choices.forEach { dest ->
                     TransitSelectableChip(
-                        selected = chosen.equals(dest, ignoreCase = true),
+                        selected = effectiveChosen != null && destinationsMatch(dest, effectiveChosen),
                         onClick = { onSelectDestination(dest) },
                         // Solo la etiqueta se normaliza; selección y callback usan `dest` crudo.
                         label = { Text(displayDestination(dest), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -811,15 +814,15 @@ private fun ModeBlock(
     onChange: (AlertMode) -> Unit,
     onOpenChannelSettings: () -> Unit,
 ) {
+    val notificationHint = stringResource(R.string.alert_mode_notification_hint)
+    val alarmHint = stringResource(R.string.alert_sheet_alarm_hint, alarmTimeoutSec)
     Column(verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm)) {
         AlertModeControl(mode = mode, onChange = onChange)
-        if (mode == AlertMode.ALARM) {
-            Text(
-                text = stringResource(R.string.alert_sheet_alarm_hint, alarmTimeoutSec),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        StableModeHelperSlot(
+            mode = mode,
+            notificationHint = notificationHint,
+            alarmHint = alarmHint,
+        )
         InfoBanner(
             visible = modeChannelNotice != BlockedChannelNotice.NONE,
             text = stringResource(
@@ -837,6 +840,58 @@ private fun ModeBlock(
             ) {
                 Text(stringResource(R.string.alerts_notifications_enable))
             }
+        }
+    }
+}
+
+/**
+ * Hueco estable para el texto de ayuda de Notificación/Alarma: mide ambas variantes al ancho y
+ * escala actuales para reservar la altura máxima y evitar saltos al alternar de modo, dibujando y
+ * exponiendo en semántica únicamente la ayuda activa.
+ */
+@Composable
+private fun StableModeHelperSlot(
+    mode: AlertMode,
+    notificationHint: String,
+    alarmHint: String,
+    modifier: Modifier = Modifier,
+) {
+    val activeText = if (mode == AlertMode.ALARM) alarmHint else notificationHint
+    val style = MaterialTheme.typography.bodySmall
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Layout(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("alert-mode-helper-slot"),
+        content = {
+            Text(
+                text = activeText,
+                style = style,
+                color = color,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = notificationHint,
+                style = style,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clearAndSetSemantics {},
+            )
+            Text(
+                text = alarmHint,
+                style = style,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clearAndSetSemantics {},
+            )
+        },
+    ) { measurables, constraints ->
+        val activePlaceable = measurables[0].measure(constraints)
+        val notificationHeight = measurables[1].measure(constraints).height
+        val alarmHeight = measurables[2].measure(constraints).height
+        val slotHeight = maxOf(activePlaceable.height, notificationHeight, alarmHeight)
+        layout(constraints.maxWidth, slotHeight) {
+            activePlaceable.placeRelative(0, 0)
         }
     }
 }

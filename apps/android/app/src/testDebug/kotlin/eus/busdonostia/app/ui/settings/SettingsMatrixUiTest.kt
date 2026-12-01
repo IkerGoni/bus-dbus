@@ -204,7 +204,7 @@ class SettingsMatrixUiTest(
             expectedCatalogDate!!,
             context.getString(R.string.settings_live_last),
             expectedLiveDate,
-            context.getString(R.string.settings_clock_drift_banner, 14),
+            context.getString(R.string.settings_clock_drift_banner, context.getString(R.string.minutes_short, 14)),
             osmCredit,
             context.getString(R.string.settings_licenses),
             context.getString(R.string.settings_privacy_policy),

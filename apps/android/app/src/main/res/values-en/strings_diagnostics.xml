@@ -11,8 +11,8 @@
     <string name="alerts_battery_restricted">Battery optimization can delay your alerts.</string>
     <string name="alerts_battery_guide">View guide</string>
     <string name="battery_guide_title">Battery settings and background alerts</string>
-    <string name="battery_guide_step_select">1. Open battery settings and find Badator! in the list of apps.</string>
-    <string name="battery_guide_step_unrestricted">2. Choose “Unrestricted” or turn off battery optimization for Badator!.</string>
+    <string name="battery_guide_step_select">1. Open battery settings and find %1$s in the list of apps.</string>
+    <string name="battery_guide_step_unrestricted">2. Choose “Unrestricted” or turn off battery optimization for %1$s.</string>
     <string name="battery_guide_step_xiaomi">2. On MIUI or HyperOS, open “Battery saver” and choose “No restrictions”.</string>
     <string name="battery_guide_step_samsung">2. On One UI, open “Battery” and choose “Unrestricted”.</string>
     <string name="battery_guide_open">Open battery settings</string>

@@ -75,6 +75,7 @@ import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SectionLabel
 import eus.busdonostia.app.ui.components.SkeletonList
 import eus.busdonostia.app.ui.components.TransitSegmentedControl
+import eus.busdonostia.app.ui.components.arrivalMinutesText
 import eus.busdonostia.app.ui.components.formatCatalogDate
 import eus.busdonostia.app.ui.components.formatMediumDateTime24h
 import eus.busdonostia.app.ui.system.BatteryGuideSheet
@@ -413,7 +414,10 @@ internal fun ClockDriftNotice(clockDrift: ClockDriftDiagnostic?) {
     if (clockDrift == null) return
     InfoBanner(
         visible = true,
-        text = stringResource(R.string.settings_clock_drift_banner, clockDrift.driftMinutes),
+        text = stringResource(
+            R.string.settings_clock_drift_banner,
+            arrivalMinutesText(clockDrift.driftMinutes),
+        ),
         warning = true,
     )
 }

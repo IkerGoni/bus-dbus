@@ -10,10 +10,9 @@
     <string name="alert_sheet_once_caption">Behin abisatzen du</string>
     <string name="alert_next_in_clock">%1$d min barru abisatuko dizut · %2$s</string>
     <string name="alert_next_now">Orain abisatuko dizut</string>
-    <string name="alert_next_bus_eta">Autobusa: %1$s</string>
     <string name="alerts_battery_dismiss">Baztertu bateria-abisua</string>
     <string name="settings_battery_late_trigger_hint">Azken abisu bat berandu iritsi da bateria-optimizazioagatik.</string>
-    <string name="settings_clock_drift_banner">Mugikorraren orduak %1$d min-ko aldea du Dbusen orduarekin. Erakutsitako orduek mugikorraren erlojua darabilte.</string>
+    <string name="settings_clock_drift_banner">Mugikorraren orduaren eta Dbusen orduaren arteko aldea %1$s da. Erakutsitako orduek mugikorraren erlojua darabilte.</string>
     <string name="settings_attention_badge">Ezarpenak (arreta behar du)</string>
     <string name="stop_filtered_empty_alert">Abisatu datorrenean</string>
     <string name="stop_filtered_empty_show_all">Ikusi guztiak</string>

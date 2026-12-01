@@ -1,11 +1,16 @@
 package eus.busdonostia.app.ui.lines
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import eus.busdonostia.app.R
@@ -31,6 +37,7 @@ import eus.busdonostia.app.ui.components.SEGMENTED_LEADING_ICON_TAG_PREFIX
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.DesignTokens
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -38,6 +45,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.util.Locale
 
 /** P1-6 · Lista y detalle de línea montados con estado fijo del catálogo real. */
 @RunWith(RobolectricTestRunner::class)
@@ -252,5 +261,119 @@ class LinesScreenUiTest {
         setLines(LinesUiState(catalogReady = true, rows = listOf(row)))
         compose.onNodeWithText("Benta Berri-Berio-Añorga-Belartza").assertIsDisplayed()
         compose.onNodeWithText(row.destinations.first()).assertDoesNotExist()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun linea38PartePorSeparadoresSinCortarPalabrasYBuscadorEsBreveEnLosTresIdiomas() {
+        val route38 = "Larratxo-Altza-Eskalantegi-Molinao"
+        val state38 = lineDetailState(index, "38", 0, emptySet())
+        val row38 = LineRow("38", listOf(route38), night = false, starred = false)
+        val narrowConfig = Configuration(context.resources.configuration).apply { fontScale = 1.3f }
+        val narrowContext = context.createConfigurationContext(narrowConfig)
+
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides narrowContext,
+                LocalConfiguration provides narrowConfig,
+                LocalDensity provides Density(LocalDensity.current.density, 1.3f),
+                LocalReducedMotion provides true,
+            ) {
+                BusDonostiaTheme {
+                    Box(Modifier.width(320.dp)) {
+                        LinesContentView(
+                            state = LinesUiState(catalogReady = true, rows = listOf(row38)),
+                            onQueryChange = {},
+                            onFilterChange = {},
+                            onOpenLine = {},
+                            onToggleStar = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        val cardNode = compose.onNodeWithText(route38, useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(route38, cardNode.fetchSemanticsNode().config[SemanticsProperties.Text].single().text)
+        val cardLayouts = mutableListOf<TextLayoutResult>()
+        cardNode.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(cardLayouts)
+        assertCleanSeparatorBreaks(cardLayouts.single())
+
+        // El hint corto de Líneas cabe en una sola línea en ES/EU/EN sin ejemplos parentéticos.
+        for (tag in listOf("es", "eu", "en")) {
+            val localized = context.createConfigurationContext(
+                Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) },
+            )
+            val hint = localized.getString(R.string.lines_search_hint)
+            assertFalse("El hint de Líneas ($tag) no debe incluir paréntesis: $hint", hint.contains("("))
+            assertTrue("El hint de Líneas ($tag) debe ser breve: $hint", hint.length <= 24)
+        }
+
+        // Comprobación en detalle de línea 38 (cabecera).
+        assertEquals(route38, state38.line?.destinations?.first())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun detalleDeLinea38ParteCabeceraYSelectorPorSeparadoresSinCortarPalabras() {
+        val route38 = "Larratxo-Altza-Eskalantegi-Molinao"
+        val state38 = lineDetailState(index, "38", 0, emptySet())
+        val narrowConfig = Configuration(context.resources.configuration).apply { fontScale = 1.3f }
+        val narrowContext = context.createConfigurationContext(narrowConfig)
+
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides narrowContext,
+                LocalConfiguration provides narrowConfig,
+                LocalDensity provides Density(LocalDensity.current.density, 1.3f),
+                LocalReducedMotion provides true,
+            ) {
+                BusDonostiaTheme {
+                    Box(Modifier.width(320.dp)) {
+                        LineDetailContentView(
+                            lineId = "38",
+                            state = state38,
+                            onBack = {},
+                            onSelectDirection = {},
+                            onToggleStar = {},
+                            onOpenStop = { _, _, _ -> },
+                        )
+                    }
+                }
+            }
+        }
+
+        val headerNode = compose.onNodeWithText(route38, useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(route38, headerNode.fetchSemanticsNode().config[SemanticsProperties.Text].single().text)
+        val headerLayouts = mutableListOf<TextLayoutResult>()
+        headerNode.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(headerLayouts)
+        assertCleanSeparatorBreaks(headerLayouts.single())
+
+        val selectorText = narrowContext.resources.getQuantityString(
+            R.plurals.lines_itinerary_route,
+            state38.options[0].stopCount,
+            state38.options[0].origin,
+            route38,
+            state38.options[0].stopCount,
+        )
+        val selectorNode = compose.onNodeWithText(selectorText, useUnmergedTree = true).assertIsDisplayed()
+        val selectorLayouts = mutableListOf<TextLayoutResult>()
+        selectorNode.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(selectorLayouts)
+        assertCleanSeparatorBreaks(selectorLayouts.single())
+    }
+
+    private fun assertCleanSeparatorBreaks(layout: TextLayoutResult) {
+        val text = layout.layoutInput.text.text
+        fun isBreakChar(c: Char) = c.isWhitespace() || c == '\u200B' || c in "-–—/"
+        assertTrue("La ruta larga debe ocupar al menos 2 líneas en 320 dp a 1.3x", layout.lineCount >= 2)
+        for (line in 1 until layout.lineCount) {
+            val start = layout.getLineStart(line)
+            val prev = text[start - 1]
+            val next = text[start]
+            assertTrue(
+                "Salto limpio solo tras separador/espacio: '${text.take(start)}' | '${text.drop(start)}'",
+                isBreakChar(prev) && next !in "-–—/",
+            )
+        }
     }
 }

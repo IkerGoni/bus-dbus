@@ -1,5 +1,6 @@
 package eus.busdonostia.app.ui.alerts
 
+import eus.busdonostia.app.TestData
 import eus.busdonostia.app.data.live.StopFeeds
 import eus.busdonostia.app.domain.AlertDraft
 import eus.busdonostia.app.domain.AlertsConfig
@@ -8,6 +9,7 @@ import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.StopFeed
 import eus.busdonostia.app.domain.StopFeedStatus
+import eus.busdonostia.app.domain.UNKNOWN_DESTINATION
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -50,6 +52,7 @@ class AlertEditStateTest {
         assertFalse(state.copy(stopLines = listOf("35")).canSave)
         assertFalse(state.copy(saving = true).canSave)
         assertFalse(state.copy(notFound = true).canSave)
+        assertFalse(state.copy(destinationAllowed = false).canSave)
     }
 
     @Test
@@ -83,5 +86,170 @@ class AlertEditStateTest {
         )
         assertNull(expiredArrival)
         assertTrue(expiredError)
+    }
+
+    @Test
+    fun preseedSoloSeAceptaConFilaUsableYRechazaCatalogoCaducadoLineaDistintaYMarcador() {
+        val catalog = TestData.catalog
+        val freshness = FreshnessConfig()
+        val t0 = 1_700_000_000_000L
+        val liveMartutene = Arrival("26", "26", "Martutene", 8, null, ArrivalSource.LIVE, t0, null)
+        val schedBoulevard = Arrival("26", "26", "Boulevard", 14, null, ArrivalSource.SCHEDULED, t0, null)
+        val feed = StopFeed(StopFeedStatus.OK, listOf(liveMartutene, schedBoulevard), null, t0, "Ubarburu 54")
+        val entry = StopFeeds(latest = feed, lastValid = feed, history = listOf(feed))
+
+        // Target fresco y de la misma línea -> conserva preseed (incluso si el feed aún está cargando).
+        assertEquals(
+            "Martutene",
+            resolveVerifiedNewPreseed(
+                request = AlertEditorRequest.New("445", "26", "Martutene", AlertArrivalTarget(liveMartutene, 8)),
+                catalog = catalog,
+                entry = null,
+                nowMs = t0 + 10_000L,
+                freshnessConfig = freshness,
+            ),
+        )
+        // Target SCHEDULED con cabecera real -> aceptado.
+        assertEquals(
+            "Boulevard",
+            resolveVerifiedNewPreseed(
+                request = AlertEditorRequest.New("445", "26", "Boulevard", AlertArrivalTarget(schedBoulevard, 14)),
+                catalog = catalog,
+                entry = entry,
+                nowMs = t0 + 10_000L,
+                freshnessConfig = freshness,
+            ),
+        )
+        // Sin target pero respaldado por el feed vivo actual -> aceptado.
+        assertEquals(
+            "Martutene",
+            resolveVerifiedNewPreseed(
+                request = AlertEditorRequest.New("445", "26", "martutene", target = null),
+                catalog = catalog,
+                entry = entry,
+                nowMs = t0 + 10_000L,
+                freshnessConfig = freshness,
+            ),
+        )
+        // Cadena del catálogo en Ubarburu 54 L26 no observada en vivo -> rechazada (pasa a Any).
+        assertNull(
+            resolveVerifiedNewPreseed(
+                request = AlertEditorRequest.New("445", "26", "Amara - Riberas - Poligono 27", target = null),
+                catalog = catalog,
+                entry = entry,
+                nowMs = t0 + 10_000L,
+                freshnessConfig = freshness,
+            ),
+        )
+        // Feed caducado -> rechazado aunque haya target.
+        assertNull(
+            resolveVerifiedNewPreseed(
+                request = AlertEditorRequest.New("445", "26", "Martutene", AlertArrivalTarget(liveMartutene, 8)),
+                catalog = catalog,
+                entry = entry,
+                nowMs = t0 + 120_000L,
+                freshnessConfig = freshness,
+            ),
+        )
+        // Target de otra línea -> rechazado.
+        val wrongLineArrival = Arrival("13", "13", "Altza", 8, null, ArrivalSource.LIVE, t0, null)
+        assertNull(
+            resolveVerifiedNewPreseed(
+                request = AlertEditorRequest.New("445", "26", "Altza", AlertArrivalTarget(wrongLineArrival, 8)),
+                catalog = catalog,
+                entry = entry,
+                nowMs = t0 + 10_000L,
+                freshnessConfig = freshness,
+            ),
+        )
+        // Marcador heredado `Servicio programado` o blanco -> rechazado (Any explícito).
+        val legacyArrival = Arrival("26", "26", UNKNOWN_DESTINATION, 10, null, ArrivalSource.SCHEDULED, t0, null)
+        assertNull(
+            resolveVerifiedNewPreseed(
+                request = AlertEditorRequest.New("445", "26", UNKNOWN_DESTINATION, AlertArrivalTarget(legacyArrival, 10)),
+                catalog = catalog,
+                entry = entry,
+                nowMs = t0 + 10_000L,
+                freshnessConfig = freshness,
+            ),
+        )
+    }
+
+    @Test
+    fun seleccionYGuardadoRechazanNoVerificadosConservanGrafiaYProtegenCarrerasDeSondeo() {
+        // Nuevo: rechaza cadena del catálogo o marcador heredado.
+        assertEquals(
+            false to null,
+            resolveAllowedDestination(
+                requested = "Amara - Riberas - Poligono 27",
+                currentDraftDestination = null,
+                observedLiveDestinations = listOf("Martutene"),
+                verifiedSelection = null,
+                preservedEditDestination = null,
+                isEditing = false,
+            ),
+        )
+        assertEquals(
+            false to null,
+            resolveAllowedDestination(
+                requested = UNKNOWN_DESTINATION,
+                currentDraftDestination = null,
+                observedLiveDestinations = listOf("Martutene"),
+                verifiedSelection = null,
+                preservedEditDestination = null,
+                isEditing = false,
+            ),
+        )
+        // Carrera de sondeo: un destino ya verificado sigue permitido al guardar aunque desaparezca del feed.
+        assertTrue(
+            isDraftDestinationAllowedForSave(
+                draftDestination = "Martutene",
+                observedLiveDestinations = emptyList(),
+                verifiedSelection = "Martutene",
+                preservedEditDestination = null,
+                isEditing = false,
+            ),
+        )
+        assertFalse(
+            isDraftDestinationAllowedForSave(
+                draftDestination = "Amara - Riberas - Poligono 27",
+                observedLiveDestinations = listOf("Martutene"),
+                verifiedSelection = null,
+                preservedEditDestination = null,
+                isEditing = false,
+            ),
+        )
+        // Edición: grafía guardada gana frente a variante normalizada y no reescribe marcador heredado.
+        assertEquals(
+            true to "Amara-Altza",
+            resolveAllowedDestination(
+                requested = "Amara - Altza",
+                currentDraftDestination = null,
+                observedLiveDestinations = listOf("Amara - Altza"),
+                verifiedSelection = null,
+                preservedEditDestination = "Amara-Altza",
+                isEditing = true,
+            ),
+        )
+        assertEquals(
+            true to UNKNOWN_DESTINATION,
+            resolveAllowedDestination(
+                requested = null,
+                currentDraftDestination = UNKNOWN_DESTINATION,
+                observedLiveDestinations = emptyList(),
+                verifiedSelection = null,
+                preservedEditDestination = UNKNOWN_DESTINATION,
+                isEditing = true,
+            ),
+        )
+        assertTrue(
+            isDraftDestinationAllowedForSave(
+                draftDestination = UNKNOWN_DESTINATION,
+                observedLiveDestinations = emptyList(),
+                verifiedSelection = null,
+                preservedEditDestination = UNKNOWN_DESTINATION,
+                isEditing = true,
+            ),
+        )
     }
 }
