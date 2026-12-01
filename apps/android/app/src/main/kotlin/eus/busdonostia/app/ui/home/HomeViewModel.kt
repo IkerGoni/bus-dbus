@@ -320,7 +320,8 @@ class HomeViewModel internal constructor(
     suspend fun closestStop(): CatalogStop? = withContext(Dispatchers.IO) {
         val loaded = catalog.value?.getOrNull() ?: return@withContext null
         val (lat, lon) = locate() ?: return@withContext null
-        nearbyStops(loaded, lat, lon, limit = 1, geoConfig = config.value.geo).firstOrNull()?.stop
+        nearbyStops(loaded, lat, lon, limit = config.value.uiLimits.homeNearbyStopsLimit, geoConfig = config.value.geo)
+            .firstOrNull()?.stop
     }
 
     suspend fun walkingMinutesTo(stopId: String): Int? = walkingMinutes(stopId)

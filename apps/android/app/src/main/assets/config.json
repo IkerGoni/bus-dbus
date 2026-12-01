@@ -82,6 +82,7 @@
     "homeSearchLimit": 6,
     "searchStopsLimit": 50,
     "nearbyStopsLimit": 10,
+    "homeNearbyStopsLimit": 1,
     "recentStopsLimit": 10
   },
   "minAppVersion": 1,

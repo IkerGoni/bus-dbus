@@ -235,6 +235,18 @@ class ConfigTest {
     }
 
     @Test
+    fun limiteDeCercanasDeInicioEntreUnoYDos() {
+        // Contrato «1–2 paradas más cercanas»: 3 o más se rechaza, y la empaquetada debe ser válida.
+        assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(homeNearbyStopsLimit = 1)).validate().isEmpty())
+        assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(homeNearbyStopsLimit = 2)).validate().isEmpty())
+        assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(homeNearbyStopsLimit = 0)).validate().isNotEmpty())
+        assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(homeNearbyStopsLimit = 3)).validate().isNotEmpty())
+        assertEquals(1, bundled.uiLimits.homeNearbyStopsLimit)
+        // Clave independiente de la que topea la pestaña Cercanas.
+        assertEquals(10, bundled.uiLimits.nearbyStopsLimit)
+    }
+
+    @Test
     fun configRemotaConRangosInvalidosSeRechazaYSeQuedaLaEmpaquetada() = runTest {
         val root = Json.parseToJsonElement(TestData.bundledConfigJson).jsonObject
         val freshness = root.getValue("freshness").jsonObject

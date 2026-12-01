@@ -1,10 +1,20 @@
 package eus.busdonostia.app.ui.home
 
 import android.content.Context
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import eus.busdonostia.app.ui.home.rememberClosestStop
+import kotlinx.coroutines.CompletableDeferred
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -84,6 +94,62 @@ class HomeArrivalsUiTest {
         compose.onNodeWithText("1281").assertDoesNotExist()
         compose.onNodeWithText("San Roque").performClick()
         assertEquals("1281", opened)
+    }
+
+    @Test
+    fun estadoVacioDeInicioTieneUnSoloCtaPrincipalYLineasComoTexto() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.setContent {
+            BusDonostiaTheme {
+                HomeContent(
+                    state = HomeUiState(catalogReady = true, alertsLoaded = true),
+                    onNavigate = {}, onOpenLine = {}, onOpenSettings = {}, onQueryChange = {},
+                    onOpenStop = { _, _, _ -> }, expandedKey = null, onToggleFavorite = {}, onRefresh = {},
+                    onOpenAlertEditor = {},
+                )
+            }
+        }
+        // Un solo CTA principal («Cercanas») y «Líneas» como acción de texto: ambos visibles y clicables.
+        compose.onNodeWithText(context.getString(R.string.home_cta_nearby)).assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText(context.getString(R.string.home_cta_lines)).assertIsDisplayed().assertHasClickAction()
+    }
+
+    @Test
+    fun alReanudarLaParadaCercanaPreviaSigueVisibleMientrasSeReResuelve() {
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        val first = CatalogStop("1281", "Boulevard 15", listOf("28"), listOf("Ospitaleak"))
+        val second = CatalogStop("1282", "SanRoque", emptyList(), emptyList())
+        var calls = 0
+        var release: (() -> Unit)? = null
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalReducedMotion provides true) {
+                    val closest = rememberClosestStop(enabled = true, resolve = {
+                        if (++calls == 1) first else CompletableDeferred<CatalogStop?>().also { release = { it.complete(second) } }.await()
+                    })
+                    Text(closest?.desc ?: stringResource(R.string.home_cta_lines))
+                }
+            }
+        }
+        owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        compose.waitForIdle()
+        compose.onNodeWithText("Boulevard 15").assertExists()
+
+        // Segundo plano y vuelta: la resolución nueva se queda colgada (proveedor lento, hasta ~10 s).
+        owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        compose.waitForIdle()
+        owner.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        compose.waitForIdle()
+        assertEquals(2, calls)
+        // Regresión: antes de la corrección aquí se vaciaba y se veía el estado vacío.
+        compose.onNodeWithText("Boulevard 15").assertExists()
+        compose.onNodeWithText(ApplicationProvider.getApplicationContext<Context>().getString(R.string.home_cta_lines)).assertDoesNotExist()
+
+        release!!.invoke()
+        compose.waitForIdle()
+        compose.onNodeWithText("SanRoque").assertExists()
     }
 
     @Test

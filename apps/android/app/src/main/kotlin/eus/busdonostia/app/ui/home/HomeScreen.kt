@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -150,13 +151,7 @@ fun HomeScreen(
         }
     }
     val suggestNearby = state.catalogReady == true && state.alertsLoaded && favorites.isEmpty() && state.query.isBlank()
-    var closest by remember(suggestNearby) { mutableStateOf<CatalogStop?>(null) }
-    LaunchedEffect(vm, lifecycleOwner, suggestNearby) {
-        if (suggestNearby) lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            closest = null
-            closest = vm.closestStop()
-        }
-    }
+    val closest = rememberClosestStop(enabled = suggestNearby, resolve = vm::closestStop)
     val context = LocalContext.current
     var system by remember { mutableStateOf(readSystemStatus(context)) }
     LifecycleResumeEffect(Unit) {
@@ -340,6 +335,28 @@ internal fun HomeContent(
             }
         }
     }
+}
+
+/**
+ * Parada cercana sugerida en Inicio (con ubicación y sin favoritas), re-resuelta en cada RESUMED.
+ *
+ * Al reanudar se **conserva** la última parada mientras se re-resuelve: vaciarla mostraría el
+ * estado vacío (hasta `geo.locationTimeoutSec` por proveedor) en cada RESUMED.
+ * Desaparece en cuanto deja de aplicar ([enabled] = false), que es lo que reinicia el estado.
+ */
+@Composable
+internal fun rememberClosestStop(
+    enabled: Boolean,
+    resolve: suspend () -> CatalogStop?,
+    lifecycleOwner: LifecycleOwner = LocalLifecycleOwner.current,
+): CatalogStop? {
+    var closest by remember(enabled) { mutableStateOf<CatalogStop?>(null) }
+    LaunchedEffect(enabled, lifecycleOwner) {
+        if (enabled) lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            closest = resolve()
+        }
+    }
+    return closest
 }
 
 @Composable

@@ -101,6 +101,11 @@ data class UiLimitsConfig(
     val homeSearchLimit: Int = 6,
     val searchStopsLimit: Int = 50,
     val nearbyStopsLimit: Int = 10,
+    /**
+     * Paradas cercanas que sugiere Inicio con ubicación y sin favoritas. Rango válido 1–2
+     * (contrato «1–2 paradas más cercanas»); distinto de [nearbyStopsLimit], que topea la pestaña Cercanas.
+     */
+    val homeNearbyStopsLimit: Int = 1,
     /** Paradas recientes que se conservan (A02 · Recientes). */
     val recentStopsLimit: Int = 10,
 )

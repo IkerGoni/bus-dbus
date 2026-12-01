@@ -186,6 +186,7 @@ data class ApiConfig(
         if (uiLimits.homeSearchLimit !in 1..50) add("uiLimits.homeSearchLimit fuera de rango")
         if (uiLimits.searchStopsLimit !in 1..200) add("uiLimits.searchStopsLimit fuera de rango")
         if (uiLimits.nearbyStopsLimit !in 1..50) add("uiLimits.nearbyStopsLimit fuera de rango")
+        if (uiLimits.homeNearbyStopsLimit !in 1..2) add("uiLimits.homeNearbyStopsLimit fuera de rango")
         if (uiLimits.recentStopsLimit !in 1..50) add("uiLimits.recentStopsLimit fuera de rango")
 
         if (minAppVersion < 1) add("minAppVersion < 1")
