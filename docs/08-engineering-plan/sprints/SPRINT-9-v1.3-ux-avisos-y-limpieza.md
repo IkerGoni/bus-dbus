@@ -366,6 +366,18 @@ pasó en la primera ejecución: lint en verde, `check` y `assembleDebug` en verd
 425/425 tests debug y 288/288 release, sin fallos, errores ni omisiones. No se observó el fallo de
 `AlertEngineResilienceTest` («onTimeout`) ni de `AppContainerPollStopsLifecycleTest`.
 
+## Integración del paquete E1
+
+Líneas y nombres normalizados quedaron integrados en `android/sprint-9-ux` con el merge
+`351802e911086d4b12dbf65067dbb120a66afb86`. La auditoría ciega R1b (Hermes/omniroute,
+`codex/gpt-6.2-astra`) dio **PASS** al candidato `e1d7203e48579d70bd864ab22c49de3d7c91d738`,
+con ejecución real forzada (`--rerun-tasks`) y sin hallazgos bloqueantes, mayores ni medios.
+
+La verificación tras el merge, bajo el mismo lock y con `--rerun-tasks testDebugUnitTest testReleaseUnitTest`,
+pasó en la primera ejecución: lint en verde, `check` y `assembleDebug` en verde. Los XML registraron
+457/457 tests debug y 309/309 release, sin fallos, errores ni omisiones. No se observó el fallo de
+`AlertEngineResilienceTest` («onTimeout») ni de `AppContainerPollStopsLifecycleTest`.
+
 ## Verificación (cada fase)
 
 - `./gradlew check assembleDebug` en verde y `pnpm run verify` si se tocan `packages/**`.
