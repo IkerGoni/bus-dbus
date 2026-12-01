@@ -390,6 +390,29 @@ incluidos lint y el APK debug. Ambas tareas de test se ejecutaron sin caché: lo
 470/470 debug y 314/314 release, sin fallos, errores ni omisiones. No se reprodujeron `onTimeout`
 ni el fallo de `AppContainerPollStopsLifecycleTest`; no hizo falta repetir la verificación.
 
+## Integración del paquete H0 — Estabilidad de tests intermitentes
+
+La auditoría ciega R1 (`claudeAgent/claude-opus-5-5`) dio **PASS** al candidato
+`afe954b7d7955c0d743f2c2ac24c190cc37a52ed`: `MonitoringStoreTest` 3/3 y
+`AppContainerPollStopsLifecycleTest` 2/2 en ambas variantes, `AlertEngineResilienceTest` 21/21
+sin tocar, `packages/**` intacto. El commit sobre su base (`953e687d`) toca exactamente
+`engine/MonitoringStore.kt`, `test/.../engine/MonitoringStoreTest.kt` y
+`test/.../ui/AppContainerPollStopsLifecycleTest.kt`; identidad verde, `git diff --check` limpio.
+
+Se integró en `android/sprint-9-ux` con el merge `193720524193496d2dce6996377d67deb088120a`.
+Con H0 integrado, `onTimeout` y `AppContainerPollStopsLifecycleTest` ya **no se consideran
+intermitentes exentos**: cualquier fallo de ellos a partir de este merge es FAIL real de la
+integración, no una repetición aislada.
+
+Verificación tras el merge bajo el lock de máquina con `--rerun-tasks` (ejecución real, sin
+caché): lint verde, `check` y `assembleDebug` en verde, APK debug generado. Los XML registraron
+471/471 tests debug y 315/315 release (+1 por variante: el nuevo `MonitoringStoreTest` de H0),
+0 fallos, 0 errores, 0 omitidos. `onTimeout` y `AppContainerPollStopsLifecycleTest` no
+reaparecieron.
+
+**Deuda pendiente (posterior a este merge):** ConfigTest / NO_RESPONSE — propuesta aún no
+acordada, no bloquea esta integración.
+
 ## Verificación (cada fase)
 
 - `./gradlew check assembleDebug` en verde y `pnpm run verify` si se tocan `packages/**`.
