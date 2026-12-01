@@ -32,7 +32,7 @@
     <string name="settings_credit_times">Tiempos: API pública de Dbus</string>
     <string name="settings_disclaimer">App no oficial, sin relación con Dbus ni con el Ayuntamiento de Donostia.</string>
     <string name="settings_credit_stops">Paradas y líneas: Dbus Donostia</string>
-    <string name="settings_credit_osm">Coordenadas de paradas © OpenStreetMap (ODbL)</string>
+    <string name="settings_credit_osm">Coordenadas de paradas © OpenStreetMap y sus contribuidores (ODbL)</string>
     <string name="settings_credit_fonts">Fuentes tipográficas: Plus Jakarta Sans y JetBrains Mono (SIL Open Font License 1.1)</string>
     <string name="settings_privacy_policy">Política de privacidad</string>
 

@@ -32,15 +32,15 @@
     <string name="settings_credit_times">Times: Dbus public API</string>
     <string name="settings_disclaimer">Unofficial app, not affiliated with Dbus or Donostia City Council.</string>
     <string name="settings_credit_stops">Stops and lines: Dbus Donostia</string>
-    <string name="settings_credit_osm">Stop coordinates © OpenStreetMap (ODbL)</string>
+    <string name="settings_credit_osm">Stop coordinates © OpenStreetMap contributors (ODbL)</string>
     <string name="settings_credit_fonts">Fonts: Plus Jakarta Sans and JetBrains Mono (SIL Open Font License 1.1)</string>
     <string name="settings_privacy_policy">Privacy Policy</string>
 
     <!-- A08 · Onboarding -->
-    <string name="onboarding_bullet_live">Real Dbus arrivals and nearby stops</string>
-    <string name="onboarding_bullet_alerts">Alerts the minutes you choose before your bus arrives</string>
-    <string name="onboarding_bullet_free">No ads, in Spanish, Basque, and English</string>
-    <string name="onboarding_privacy">No account or own server: your favorites and alerts stay on this phone.</string>
-    <string name="onboarding_allow">Allow notifications and start</string>
-    <string name="onboarding_skip">Start without notifications</string>
+    <string name="onboarding_bullet_live">Live Dbus arrivals and nearby stops</string>
+    <string name="onboarding_bullet_alerts">Choose how many minutes before arrival to get an alert</string>
+    <string name="onboarding_bullet_free">Available in Spanish, Basque, and English, with no ads</string>
+    <string name="onboarding_privacy">No account and no server of our own: your favorites and alerts stay on this phone.</string>
+    <string name="onboarding_allow">Allow notifications and get started</string>
+    <string name="onboarding_skip">Continue without notifications</string>
 </resources>
