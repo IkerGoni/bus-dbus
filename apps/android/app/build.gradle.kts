@@ -584,8 +584,8 @@ android {
         applicationId = "eus.busdonostia.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
         // URL HTTPS del config.json remoto (ADR 009). Vacía hasta configurar el hosting estático: solo la empaquetada.
         buildConfigField("String", "REMOTE_CONFIG_URL", "\"\"")
     }
