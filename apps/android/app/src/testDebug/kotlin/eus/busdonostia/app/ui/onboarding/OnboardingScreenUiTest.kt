@@ -118,13 +118,13 @@ class OnboardingScreenUiTest(
         }
         compose.waitForIdle()
 
-        // 1. Marca canónica Badator! + aviso no oficial visible debajo (sin renombrar app_name), más todos los textos sin cortes en ES/EU/EN × 1.0/1.3.
+        // 1. Marca canónica Badator! + aviso no oficial visible debajo, más todos los textos sin cortes en ES/EU/EN × 1.0/1.3.
         val onboardingTitle = context.getString(R.string.onboarding_title)
         assertEquals("Badator!", onboardingTitle)
-        assertEquals("Bus Donostia", context.getString(R.string.app_name))
+        assertEquals("Badator!", context.getString(R.string.app_name))
         assertTrue(
             "La bienvenida debe mostrar Badator! y no Bus Donostia",
-            compose.onAllNodesWithText(context.getString(R.string.app_name), useUnmergedTree = true).fetchSemanticsNodes().isEmpty(),
+            compose.onAllNodesWithText("Bus Donostia", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(),
         )
         val disclaimer = context.getString(R.string.settings_disclaimer)
         val expectedUnofficial = when (language) {

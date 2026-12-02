@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Bus Donostia</string>
-    <!-- Launcher-aren labela eta Play-ko izena: ez-ofizialtasuna izenean (A5-08). Aplikazio barruan, goiburua «Bus Donostia». -->
-    <string name="app_launcher_name">Bus Donostia (ez-ofiziala)</string>
+    <string name="app_name">Badator!</string>
+    <!-- Launcher-aren labela eta sistemako izena: ez-ofizialtasuna izenean (A5-08). Aplikazio barruan, goiburua «Badator!». -->
+    <string name="app_launcher_name">Badator! (ez-ofiziala)</string>
 
     <string name="nav_home">Hasiera</string>
     <string name="nav_stops">Geltokiak</string>
@@ -10,7 +10,7 @@
     <string name="nav_alerts">Abisuak</string>
 
     <string name="home_empty_title">Oraindik ez duzu abisurik ez geltoki gogokorik</string>
-    <string name="home_empty_body">Babestu geltoki bat edo sortu abisu bat zure hurrengo autobusak hemen ikusteko.</string>
+    <string name="home_empty_body">Gorde geltoki bat edo sortu abisu bat zure hurrengo autobusak hemen ikusteko.</string>
     <string name="home_cta_nearby">Ikusi inguruko geltokiak</string>
     <string name="home_cta_lines">Arakatu lineak</string>
 
