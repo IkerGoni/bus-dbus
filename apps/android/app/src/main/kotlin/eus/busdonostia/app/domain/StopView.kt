@@ -45,9 +45,11 @@ fun sanitizeHighlightLine(lineIds: List<String>, highlightLine: String?): String
  * [latest] = último resultado de cualquier tipo (null: aún no ha respondido nada).
  * [lastValid] = última respuesta que no fue `API_ERROR`.
  *
- * Si la última consulta falla se siguen enseñando los datos válidos anteriores
- * mientras sean `FRESH` (live) o `STALE` (degraded); `EXPIRED` → error.
- * Una respuesta válida que envejece sin repetirse pasa a `degraded`, nunca se da por viva.
+ * Toda respuesta válida (`OK`, `EMPTY` o `NO_SERVICE`) caduca a `Error` al alcanzar
+ * `EXPIRED` según [computeFreshness], haya o no un fallo posterior, de modo que nunca
+ * se pintan ni se usan para avisos datos caducados. Mientras no caduca: `OK` pasa de
+ * `Live` (`FRESH`) a `Degraded(STALE)` (`STALE`); `EMPTY` y `NO_SERVICE` conservan su
+ * estado real aunque un refresco posterior falle.
  */
 fun stopArrivalsView(
     latest: StopFeed?,
@@ -59,7 +61,7 @@ fun stopArrivalsView(
     val failed = latest.status == StopFeedStatus.API_ERROR
     val feed = (if (failed) lastValid else latest) ?: return ArrivalsView.Error
     val freshness = computeFreshness(feed.fetchedAtMs, nowMs, freshnessConfig)
-    if (failed && freshness == FreshnessLevel.EXPIRED) return ArrivalsView.Error
+    if (freshness == FreshnessLevel.EXPIRED) return ArrivalsView.Error
     return when (feed.status) {
         StopFeedStatus.NO_SERVICE ->
             ArrivalsView.Degraded(DegradedReason.NO_SERVICE, emptyList(), feed.notice, feed.fetchedAtMs)

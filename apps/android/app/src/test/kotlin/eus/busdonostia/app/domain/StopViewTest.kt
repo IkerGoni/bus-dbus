@@ -40,21 +40,71 @@ class StopViewTest {
     fun fallaElRefrescoDatosAnterioresSegunFrescura() {
         val ok = feed("tiemposParada-50-datos.json")
         // ≤ 45 s: siguen siendo live aunque el último intento fallara.
-        assertTrue(stopArrivalsView(error, ok, t0 + 45_000) is ArrivalsView.Live)
+        assertTrue(stopArrivalsView(error, ok, t0 + 45_999) is ArrivalsView.Live)
         // 46–90 s: degraded STALE con las llegadas viejas y la hora real del dato.
-        val stale = stopArrivalsView(error, ok, t0 + 60_000) as ArrivalsView.Degraded
-        assertEquals(DegradedReason.STALE, stale.reason)
-        assertEquals(ok.arrivals, stale.arrivals)
-        assertEquals(t0, stale.fetchedAtMs)
-        // > 90 s: error, no se enseñan datos caducados.
-        assertEquals(ArrivalsView.Error, stopArrivalsView(error, ok, t0 + 91_000))
+        val staleStart = stopArrivalsView(error, ok, t0 + 46_000) as ArrivalsView.Degraded
+        assertEquals(DegradedReason.STALE, staleStart.reason)
+        assertEquals(ok.arrivals, staleStart.arrivals)
+        assertEquals(t0, staleStart.fetchedAtMs)
+        val staleEnd = stopArrivalsView(error, ok, t0 + 90_999) as ArrivalsView.Degraded
+        assertEquals(DegradedReason.STALE, staleEnd.reason)
+        // > 90 s: error, no se enseñan datos caducados ni son utilizables para avisos.
+        val expired = stopArrivalsView(error, ok, t0 + 91_000)
+        assertEquals(ArrivalsView.Error, expired)
+        assertTrue(usableArrivals(expired).isEmpty())
     }
 
     @Test
-    fun datoValidoQueEnvejeceNoSeDaPorVivo() {
+    fun datoValidoTransicionaFreshStaleExpiredInclusoSinFallo() {
         val ok = feed("tiemposParada-50-datos.json")
-        val view = stopArrivalsView(ok, ok, t0 + 120_000) as ArrivalsView.Degraded
-        assertEquals(DegradedReason.STALE, view.reason)
+        assertTrue(stopArrivalsView(ok, ok, t0 + 45_999) is ArrivalsView.Live)
+        val staleStart = stopArrivalsView(ok, ok, t0 + 46_000) as ArrivalsView.Degraded
+        assertEquals(DegradedReason.STALE, staleStart.reason)
+        assertEquals(ok.arrivals, usableArrivals(staleStart))
+        val staleEnd = stopArrivalsView(ok, ok, t0 + 90_999) as ArrivalsView.Degraded
+        assertEquals(DegradedReason.STALE, staleEnd.reason)
+        // Sin ningún API_ERROR intermedio, al superar staleMaxSec pasa a Error y deja de ser usable.
+        assertEquals(ArrivalsView.Error, stopArrivalsView(ok, ok, t0 + 91_000))
+        assertEquals(ArrivalsView.Error, stopArrivalsView(ok, ok, t0 + 120_000))
+        assertTrue(usableArrivals(stopArrivalsView(ok, ok, t0 + 91_000)).isEmpty())
+    }
+
+    @Test
+    fun vacioRealYSinServicioCaducanTrasExpiredYRecuperanTrasError() {
+        val empty = StopFeed(StopFeedStatus.EMPTY, emptyList(), "Sin buses", t0)
+        val noService = feed("tiemposParada-1-sin-servicio.json")
+        val err = StopFeed(StopFeedStatus.API_ERROR, emptyList(), null, t0 + 30_000)
+
+        // Vacío real: válido en FRESH y STALE (con o sin fallo posterior), Error al expirar.
+        assertEquals(ArrivalsView.Empty("Sin buses"), stopArrivalsView(empty, empty, t0 + 45_999))
+        assertEquals(ArrivalsView.Empty("Sin buses"), stopArrivalsView(empty, empty, t0 + 90_999))
+        assertEquals(ArrivalsView.Error, stopArrivalsView(empty, empty, t0 + 91_000))
+        assertEquals(ArrivalsView.Empty("Sin buses"), stopArrivalsView(err, empty, t0 + 60_000))
+        assertEquals(ArrivalsView.Error, stopArrivalsView(err, empty, t0 + 91_000))
+
+        // Sin servicio real: conserva NO_SERVICE y aviso en FRESH/STALE (con o sin fallo posterior), Error al expirar.
+        val noServiceStale = stopArrivalsView(noService, noService, t0 + 90_999) as ArrivalsView.Degraded
+        assertEquals(DegradedReason.NO_SERVICE, noServiceStale.reason)
+        assertEquals(noService.notice, noServiceStale.notice)
+        assertEquals(ArrivalsView.Error, stopArrivalsView(noService, noService, t0 + 91_000))
+        val noServiceAfterErr = stopArrivalsView(err, noService, t0 + 60_000) as ArrivalsView.Degraded
+        assertEquals(DegradedReason.NO_SERVICE, noServiceAfterErr.reason)
+        assertEquals(ArrivalsView.Error, stopArrivalsView(err, noService, t0 + 91_000))
+
+        // Recuperación con una nueva respuesta válida tras expiración o error.
+        val recovered = feed("tiemposParada-50-datos.json", at = t0 + 120_000)
+        val live = stopArrivalsView(recovered, recovered, t0 + 120_000) as ArrivalsView.Live
+        assertEquals(recovered.arrivals, live.arrivals)
+    }
+
+    @Test
+    fun umbralesConfigurablesDeFrescura() {
+        val cfg = FreshnessConfig(freshMaxSec = 20, staleMaxSec = 50)
+        val ok = feed("tiemposParada-50-datos.json")
+        assertTrue(stopArrivalsView(ok, ok, t0 + 20_999, cfg) is ArrivalsView.Live)
+        assertEquals(DegradedReason.STALE, (stopArrivalsView(ok, ok, t0 + 21_000, cfg) as ArrivalsView.Degraded).reason)
+        assertEquals(DegradedReason.STALE, (stopArrivalsView(ok, ok, t0 + 50_999, cfg) as ArrivalsView.Degraded).reason)
+        assertEquals(ArrivalsView.Error, stopArrivalsView(ok, ok, t0 + 51_000, cfg))
     }
 
     @Test

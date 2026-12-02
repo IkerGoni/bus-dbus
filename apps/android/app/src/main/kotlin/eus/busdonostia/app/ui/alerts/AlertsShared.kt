@@ -2,6 +2,7 @@ package eus.busdonostia.app.ui.alerts
 
 import androidx.room.withTransaction
 import eus.busdonostia.app.AppContainer
+import eus.busdonostia.app.data.db.AppDatabase
 import eus.busdonostia.app.data.db.toEntity
 import eus.busdonostia.app.data.live.feedView
 import eus.busdonostia.app.data.live.StopFeeds
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 /** Estado calculado de cada aviso con las llegadas que haya de su parada (A01, A04 y badge). */
 fun alertItems(
@@ -72,14 +74,29 @@ fun AppContainer.deleteAlert(rule: AlertRule) {
     appScope.launch { database.alerts().delete(rule.id) }
 }
 
-/** Deshacer un borrado: vuelve a insertar la misma regla, salvo que ya exista otra para (parada, línea). */
-fun AppContainer.restoreAlert(rule: AlertRule) {
-    appScope.launch {
-        database.withTransaction {
-            val dao = database.alerts()
-            if (dao.findById(rule.id) == null && dao.findByStopAndLine(rule.stopId, rule.lineId) == null) {
-                dao.insert(rule.toEntity())
-            }
-        }
+/**
+ * Deshacer un borrado: vuelve a insertar la regla con un `id` nuevo distinto de `rule.id`
+ * (identidad de instancia determinista frente al motor en vuelo), preservando `createdAtMs` y el
+ * resto de campos, salvo que ya exista otra para `(parada, línea)`.
+ */
+internal suspend fun AppDatabase.restoreDeletedAlert(
+    rule: AlertRule,
+    newId: () -> String = { UUID.randomUUID().toString() },
+): AlertRule? = withTransaction {
+    val dao = alerts()
+    if (dao.findById(rule.id) != null || dao.findByStopAndLine(rule.stopId, rule.lineId) != null) {
+        return@withTransaction null
     }
+    var resolvedId = newId()
+    while (resolvedId == rule.id || dao.findById(resolvedId) != null) {
+        resolvedId = UUID.randomUUID().toString()
+    }
+    val restored = rule.copy(id = resolvedId)
+    dao.insert(restored.toEntity())
+    restored
+}
+
+/** Deshacer un borrado: vuelve a insertar la misma regla con nuevo `id`, salvo que ya exista otra para (parada, línea). */
+fun AppContainer.restoreAlert(rule: AlertRule) {
+    appScope.launch { database.restoreDeletedAlert(rule) }
 }

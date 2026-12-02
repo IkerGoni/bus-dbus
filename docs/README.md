@@ -1,7 +1,7 @@
 # Índice de documentación — bus-dbus
 
 Qué doc mirar para cada cosa. Si un doc contradice a
-[`AGENTS.md`](../AGENTS.md), manda `AGENTS.md`. Revisado el 2026-11-29.
+[`AGENTS.md`](../AGENTS.md), manda `AGENTS.md`. Revisado el 2026-11-30.
 
 ## Por pregunta
 
@@ -14,6 +14,7 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | Catálogo único de paradas (regenerar, refresco semanal) | [`AGENTS.md`](../AGENTS.md) § «Catálogo y `tools/catalog/`» · [`tools/catalog/`](../tools/catalog/) |
 | Qué se hizo, qué falta y decisiones tomadas | [`ESTADO.md`](../ESTADO.md) |
 | Roadmap vigente (M1 producción, M2 `v1.3` «Fiable», M3 `v1.4`) | [`08-engineering-plan/ROADMAP.md`](08-engineering-plan/ROADMAP.md) |
+| Sprint en curso: experiencia de aviso única y limpieza visual (`v1.3`) | [`08-engineering-plan/sprints/SPRINT-9-v1.3-ux-avisos-y-limpieza.md`](08-engineering-plan/sprints/SPRINT-9-v1.3-ux-avisos-y-limpieza.md) |
 | Plan técnico post-MVP (tokens, motion, KMP/iOS en espera, Sprint 7 descartado) | [`08-engineering-plan/README.md`](08-engineering-plan/README.md) |
 | Visión, arquitectura, descarga MVP Base y feedback (EN / ES) | [`README.md`](../README.md) · [`README.es.md`](../README.es.md) |
 | Por qué Android nativo y sin backend | [ADR 009](03-architecture/adrs/009-android-nativo-mvp.md) |
@@ -25,7 +26,9 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | Resultado de esa auditoría (veredicto y hallazgos A5-NN) | [`auditoria/2026-11-sprint5-adversarial.md`](auditoria/2026-11-sprint5-adversarial.md) |
 | Plan y estado de la remediación de A5-NN | [`auditoria/2026-11-sprint5-remediacion.md`](auditoria/2026-11-sprint5-remediacion.md) |
 | Resumen final de esa remediación | [`auditoria/2026-11-sprint5-remediacion-final.md`](auditoria/2026-11-sprint5-remediacion-final.md) |
+| Cierre de remediación de auditoría Android v1.3 (`M1`–`n2`) | [`auditoria/2026-11-v13-remediacion.md`](auditoria/2026-11-v13-remediacion.md) |
 | Reauditoría de publicación (GitHub y Play, hallazgos y pasos pendientes) | [`auditoria/2026-11-reauditoria-publicacion.md`](auditoria/2026-11-reauditoria-publicacion.md) |
+| Resultado de la auditoría visual y UX externa de `v1.3` (hallazgos y backlog indexado) | [`auditoria/2026-12-auditoria-visual-ux.md`](auditoria/2026-12-auditoria-visual-ux.md) |
 | Prompt para la auditoría externa del plan de publicación | [`07-android-mvp/prompts/AUDIT-PUBLICACION-PLAN.md`](07-android-mvp/prompts/AUDIT-PUBLICACION-PLAN.md) |
 | Prompt de ejecución controlada de publicación (paquete Play + GitHub + Pages) | [`07-android-mvp/prompts/EJECUCION-PUBLICACION.md`](07-android-mvp/prompts/EJECUCION-PUBLICACION.md) |
 | Estado consolidado de publicación y traspaso entre sesiones/agentes | [`auditoria/2026-11-estado-publicacion.md`](auditoria/2026-11-estado-publicacion.md) |

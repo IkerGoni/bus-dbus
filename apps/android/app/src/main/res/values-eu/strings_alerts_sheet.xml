@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="alert_sheet_trigger_clock">%1$s aldera joko du</string>
+    <string name="alert_sheet_trigger_immediate">Gordetzean joko du</string>
+    <string name="alert_sheet_trigger_next_line">Hurrengo %1$s iritsi aurretik</string>
+    <string name="alert_sheet_pick_line">Aukeratu linea bat</string>
+    <string name="alert_sheet_alarm_hint">Itzali arte joko du (geh. %1$d s)</string>
+    <string name="alert_save_alarm">Gorde alarma</string>
+    <string name="alert_save_changes">Gorde aldaketak</string>
+    <string name="alert_sheet_once_caption">Behin abisatzen du</string>
+    <string name="alert_next_in_clock">%1$d min barru abisatuko dizut · %2$s</string>
+    <string name="alert_next_now">Orain abisatuko dizut</string>
+    <string name="alerts_battery_dismiss">Baztertu bateria-abisua</string>
+    <string name="settings_battery_late_trigger_hint">Azken abisu bat berandu iritsi da bateria-optimizazioagatik.</string>
+    <string name="settings_clock_drift_banner">Mugikorraren orduaren eta Dbusen orduaren arteko aldea %1$s da. Erakutsitako orduek mugikorraren erlojua darabilte.</string>
+    <string name="settings_attention_badge">Ezarpenak (arreta behar du)</string>
+    <string name="stop_filtered_empty_alert">Abisatu datorrenean</string>
+    <string name="stop_filtered_empty_show_all">Ikusi guztiak</string>
+    <string name="a11y_edit_alert_for_arrival">Editatu %1$s linearen abisua, %2$s aldera</string>
+    <string name="a11y_open_stop_detail">Ireki %1$s geltokia</string>
+    <string name="alert_paused">Abisua pausatuta</string>
+    <string name="alert_sheet_feed_error">Ezin izan da Dbus kontsultatu</string>
+</resources>

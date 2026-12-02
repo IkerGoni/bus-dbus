@@ -17,26 +17,26 @@
     <string name="settings_notifications_channels_blocked">Kanalak blokeatuta</string>
     <string name="settings_notifications_channels_blocked_hint">Abisu-kanal batzuk desaktibatuta daude: kaltetutako abisuek ez dute joko.</string>
     <string name="settings_open_system">Sistemaren ezarpenak</string>
-    <string name="settings_section_background">Atzeko planoko abisuak</string>
     <string name="settings_battery">Bateriaren optimizazioa</string>
     <string name="settings_battery_ok">Murrizketarik gabe</string>
     <string name="settings_battery_restricted">Optimizatuta: abisuak berandu iritsi daitezke</string>
     <string name="settings_battery_change">Aldatu optimizazioa</string>
     <string name="settings_section_data">Datuak</string>
     <string name="settings_counts_join">%1$s · %2$s</string>
-    <string name="settings_catalog_date">Lineaz kanpoko katalogoaren sorrera-data</string>
-    <string name="settings_live_last">Zuzeneko azken kontsulta</string>
-    <string name="settings_live_never">Oraindik ez da geltokirik ikusi</string>
+    <string name="settings_catalog_date">Katalogoaren data</string>
+    <string name="settings_live_last">Azken kontsulta</string>
+    <string name="settings_live_never">Kontsultarik ez</string>
     <string name="settings_section_about">Aplikazioari buruz</string>
     <string name="settings_version">Bertsioa</string>
     <string name="settings_credit_times">Denborak: Dbusen API publikoa</string>
     <string name="settings_disclaimer">Aplikazio ez-ofiziala: ez du loturarik Dbus-ekin ez Donostiako Udalarekin.</string>
     <string name="settings_credit_stops">Geltokiak eta lineak: Dbus Donostia</string>
-    <string name="settings_credit_osm">Geltokien koordenatuak © OpenStreetMap (ODbL)</string>
+    <string name="settings_credit_osm">Geltokien koordenatuak © OpenStreetMap eta haren kolaboratzaileak (ODbL)</string>
     <string name="settings_credit_fonts">Letra-tipoak: Plus Jakarta Sans eta JetBrains Mono (SIL Open Font License 1.1)</string>
     <string name="settings_privacy_policy">Pribatutasun-politika</string>
 
     <!-- A08 · Onboarding -->
+    <string name="onboarding_title">Badator!</string>
     <string name="onboarding_bullet_live">Dbusen benetako iristeak eta inguruko geltokiak</string>
     <string name="onboarding_bullet_alerts">Autobusa iritsi baino lehen nahi duzun minutu-kopuruarekin abisatuko dizugu</string>
     <string name="onboarding_bullet_free">Iragarkirik gabe, gaztelaniaz, euskaraz eta ingelesez</string>

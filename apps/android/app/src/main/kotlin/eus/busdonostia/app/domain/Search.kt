@@ -95,20 +95,33 @@ fun sortLines(lines: List<CatalogLine>): List<CatalogLine> =
             .thenBy { it.cod },
     )
 
-/** Velocidad a pie para la estimación en línea recta (`140 m · 2 min`). */
+/** Velocidad a pie base (4,8 km/h = 80 m/min). */
 const val WALK_METERS_PER_MIN = 80.0
 
-/** Minutos a pie en línea recta, redondeando hacia arriba (mínimo 1). */
+/** Minutos a pie estimados con factor de recorrido urbano, redondeando hacia arriba (mínimo 1). */
 fun walkMinutes(
     meters: Long,
     geoConfig: GeoConfig? = null,
     walkingSpeedKmh: Double = geoConfig?.walkingSpeedKmh ?: GeoConfig().walkingSpeedKmh,
+    routeFactor: Double = geoConfig?.routeFactor ?: GeoConfig().routeFactor,
 ): Int {
     val metersPerMin = if (walkingSpeedKmh > 0.0) (walkingSpeedKmh * 1_000.0) / 60.0 else WALK_METERS_PER_MIN
-    return maxOf(1, ceil(meters / metersPerMin).toInt())
+    val effectiveFactor = if (routeFactor.isFinite() && routeFactor >= 1.0) routeFactor else 1.0
+    val effectiveMeters = maxOf(0L, meters) * effectiveFactor
+    return maxOf(1, ceil(effectiveMeters / metersPerMin).toInt())
 }
 
-data class NearbyStop(val stop: CatalogStop, val meters: Long, val walkMinutes: Int)
+/** Minutos a pie estimados o `null` si [meters] o el resultado superan las cotas de [geoConfig]. */
+fun walkMinutesOrNull(
+    meters: Long,
+    geoConfig: GeoConfig = GeoConfig(),
+): Int? {
+    if (meters < 0L || meters > geoConfig.maxWalkMeters.toLong()) return null
+    val minutes = walkMinutes(meters, geoConfig)
+    return minutes.takeIf { it <= geoConfig.maxWalkMinutes }
+}
+
+data class NearbyStop(val stop: CatalogStop, val meters: Long, val walkMinutes: Int?)
 
 /** Las [limit] paradas más cercanas; solo las que tienen coordenadas (514 de 548). Sin red. */
 fun nearbyStops(
@@ -118,10 +131,12 @@ fun nearbyStops(
     limit: Int = 20,
     geoConfig: GeoConfig? = null,
     walkingSpeedKmh: Double = geoConfig?.walkingSpeedKmh ?: GeoConfig().walkingSpeedKmh,
-): List<NearbyStop> =
-    catalog.stops.mapNotNull { stop ->
+): List<NearbyStop> {
+    val resolvedGeo = (geoConfig ?: GeoConfig()).copy(walkingSpeedKmh = walkingSpeedKmh)
+    return catalog.stops.mapNotNull { stop ->
         val sLat = stop.lat ?: return@mapNotNull null
         val sLon = stop.lon ?: return@mapNotNull null
         val meters = haversineMeters(lat, lon, sLat, sLon)
-        NearbyStop(stop, meters, walkMinutes(meters, geoConfig, walkingSpeedKmh))
+        NearbyStop(stop, meters, walkMinutesOrNull(meters, resolvedGeo))
     }.sortedBy { it.meters }.take(limit)
+}

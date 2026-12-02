@@ -36,6 +36,8 @@ data class CatalogLine(
     val cod: String,
     val destinations: List<String>,
     val stops: List<String>,
+    /** Color ARGB oficial de Dbus (p. ej. -811520). `null` si el catálogo no lo incluye. */
+    val color: Int? = null,
 )
 
 @Serializable

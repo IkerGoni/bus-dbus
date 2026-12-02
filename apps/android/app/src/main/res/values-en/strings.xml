@@ -26,10 +26,11 @@
     <string name="filter_all">All</string>
     <string name="catalog_error_title">Could not read stops catalog</string>
     <string name="catalog_error_body">The catalog is bundled with the app. Reinstall or update it.</string>
-    <string name="osm_attribution">Stop coordinates: %1$s</string>
     <string name="distance_m">%1$d m</string>
     <string name="distance_km">%1$.1f km</string>
     <string name="minutes_short">%1$d min</string>
+    <string name="hours_short">%1$d h</string>
+    <string name="hours_minutes_short">%1$d h %2$d min</string>
     <string name="minutes_now">Now</string>
     <string name="source_live">Live</string>
     <string name="source_scheduled">Scheduled</string>
@@ -49,8 +50,7 @@
     <string name="stops_section_nearby">Near you</string>
     <string name="stops_section_results">Results</string>
     <string name="stops_by_distance">By distance</string>
-    <string name="stops_distance_walk">%1$s · %2$d min walk</string>
-    <string name="stops_walk_estimate_note">Straight-line distance. Walking minutes are an estimate at %1$d m/min.</string>
+    <string name="stops_walk_estimate_note">Straight-line distances</string>
     <string name="stops_location_title">View nearest stops</string>
     <string name="stops_location_body">We use your location only on this device to sort stops by distance. It is not stored or sent anywhere.</string>
     <string name="stops_location_allow">Allow location</string>
@@ -70,8 +70,6 @@
     <string name="stop_next_bus">Next bus</string>
     <string name="stop_next_arrivals">Next arrivals</string>
     <string name="stop_following_arrivals">Following departures</string>
-    <string name="stop_line_star">Save line %1$s at this stop</string>
-    <string name="stop_line_starred">Line %1$s saved at this stop</string>
     <string name="stop_notice">Dbus notice: %1$s</string>
     <string name="stop_empty_title">No upcoming arrivals</string>
     <string name="stop_line_empty">No upcoming arrivals for line %1$s</string>
@@ -79,7 +77,6 @@
     <string name="stop_no_service_body">Dbus indicates no bus is currently passing this stop.</string>
     <string name="stop_stale">Could not refresh. Data from %1$s.</string>
     <string name="stop_error_title">Error querying Dbus</string>
-    <string name="stop_error_body">Check your connection and try again.</string>
 
     <!-- A03 · Lines and A03b · Itinerary -->
     <string name="lines_title">Lines</string>
@@ -87,8 +84,8 @@
         <item quantity="one">%1$d line</item>
         <item quantity="other">%1$d lines</item>
     </plurals>
-    <string name="lines_search_hint">Number or destination (e.g. 28, Ospitaleak)</string>
-    <string name="lines_filter_favorites">Favorites ★</string>
+    <string name="lines_search_hint">Line or destination</string>
+    <string name="lines_filter_favorites">Favorites</string>
     <string name="lines_filter_night">Night</string>
     <string name="lines_no_results_title">No line matches «%1$s»</string>
     <string name="lines_no_results_body">Search by line number or destination.</string>
@@ -96,7 +93,6 @@
     <string name="lines_favorites_empty_body">Tap the star on a line to save it.</string>
     <string name="lines_show_all">View all lines</string>
     <string name="line_title">Line %1$s</string>
-    <string name="line_towards">Towards %1$s</string>
     <plurals name="stops_count">
         <item quantity="one">%1$d stop</item>
         <item quantity="other">%1$d stops</item>
@@ -120,8 +116,6 @@
     <string name="home_search_empty_body">Try a stop, a street, a line number or a destination.</string>
     <string name="home_next_alert">Your next alert</string>
     <string name="home_favorites">Favorite stops</string>
-    <string name="home_next_source">%1$s · %2$s</string>
-    <string name="home_next_no_arrivals">No upcoming arrivals · %1$s</string>
 
     <!-- A04 · My alerts -->
     <string name="alerts_title">My alerts</string>
@@ -131,32 +125,18 @@
     <string name="alerts_section_paused">Paused</string>
     <string name="alerts_new">New alert</string>
     <string name="alert_deleted">Alert deleted</string>
-    <string name="alert_paused">Alert paused</string>
-    <string name="alert_pause">Pause</string>
-    <string name="alert_edit">Edit alert</string>
     <string name="alert_delete">Delete alert</string>
-    <string name="alert_active_switch">Alert active</string>
-    <string name="alert_subtitle">%1$s · Alert %2$d\'</string>
-    <string name="alert_ahead_short">Alert %1$d\'</string>
     <string name="alert_feed_error">Could not query Dbus</string>
     <string name="alert_feed_no_service">No service at the moment</string>
     <string name="alert_any_destination">Any destination</string>
-    <string name="alert_status_triggered">Arriving</string>
-    <string name="alert_status_active">Active</string>
     <string name="alert_status_expired">Expired</string>
-    <string name="alert_status_paused">Paused</string>
 
     <!-- A06 · Configure alert -->
     <string name="alert_new_title">New alert</string>
-    <string name="alert_edit_title">Edit alert</string>
-    <string name="alert_not_found_title">This alert no longer exists</string>
-    <string name="alert_not_found_body">You may have deleted it. Go back to My alerts.</string>
     <string name="alert_step_stop">Stop and line</string>
-    <string name="alert_change_stop">Change</string>
     <string name="alert_stop_no_lines">This stop has no lines in the catalog.</string>
-    <string name="alert_destination_label">Destination</string>
     <string name="alert_step_minutes">Advance notice</string>
-    <string name="alert_minutes_before_suffix">min before</string>
+    <string name="alert_minutes_readout">%1$d min before</string>
     <string name="alert_minutes_chip">%1$d\'</string>
     <string name="alert_minutes_slider">Minutes in advance</string>
     <string name="alert_step_mode">How to alert you</string>
@@ -164,7 +144,6 @@
     <string name="alert_mode_alarm">Alarm</string>
     <string name="alert_mode_notification_hint">A standard notification using your device sound.</string>
     <string name="alert_mode_alarm_hint">Rings like an alarm for up to %1$d s or until dismissed; sound depends on device and channel configuration.</string>
-    <string name="alert_once_hint">Monitors from save, alerts once and deletes. Expires after %1$d days if no bus arrives.</string>
     <string name="alert_preview">Notification preview</string>
     <string name="alert_preview_alarm_note">Will sound as an alarm for up to %1$d s or until you dismiss it</string>
     <string name="alert_save">Save alert</string>

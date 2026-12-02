@@ -3,13 +3,8 @@ package eus.busdonostia.app.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -33,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -42,52 +38,53 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eus.busdonostia.app.R
@@ -95,115 +92,169 @@ import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.CountdownRow
 import eus.busdonostia.app.ui.theme.DesignTokens
+import eus.busdonostia.app.ui.theme.LineBadgeColors
+import eus.busdonostia.app.ui.theme.LocalDarkTheme
+import eus.busdonostia.app.ui.theme.LocalLineColorRegistry
 import eus.busdonostia.app.ui.theme.LocalStatusColors
 import eus.busdonostia.app.ui.theme.MonoFamily
+import eus.busdonostia.app.ui.theme.hctColor
 
-/** Fondo del badge: `linea.color` visto en vivo o neutro `#334155` si nunca se vio. */
+internal data class LineBadgeMeasuredLayout(
+    val badgeBounds: Rect?,
+    val moonBounds: Rect?,
+    val codeBounds: Rect?,
+    val codeTextLayout: TextLayoutResult?,
+)
+
+internal val LocalLineBadgeLayoutProbe =
+    staticCompositionLocalOf<((lineId: String, layout: LineBadgeMeasuredLayout) -> Unit)?> { null }
+
+// Borde lunar claro en modo oscuro: separa el contenedor nocturno (HCT tono 22) de fondos y selecciones oscuras (tonos 18–30).
+private val NocturnalDarkBorder = hctColor(260.0, 20.0, 78.0)
+
+internal fun effectiveLineBadgeBorder(colors: LineBadgeColors, darkTheme: Boolean): Color? =
+    colors.border ?: if (darkTheme && colors.nocturnal) NocturnalDarkBorder else null
+
 @Composable
-fun lineColor(colorArgb: Int?): Color = colorArgb?.let { Color(it).copy(alpha = 1f) } ?: LocalStatusColors.current.lineFallback
+fun lineColor(lineId: String): Color =
+    LocalLineColorRegistry.current.colors(lineId, LocalDarkTheme.current).container
 
-/** Texto blanco u oscuro según contraste con el fondo (≥ 4.5:1). */
-private fun onLineColor(background: Color): Color {
-    val white = (1.05) / (background.luminance() + 0.05)
-    val dark = (background.luminance() + 0.05) / (Color(0xFF0F172A).luminance() + 0.05)
-    return if (white >= dark) Color.White else Color(0xFF0F172A)
-}
-
-/** Cuadrado/píldora oficial de línea Dbus: 28 dp en listas, 36-40 dp en cabeceras/Hero. */
+/**
+ * Distintivo oficial de línea Dbus con tamaño mínimo en alto y ancho (`size` por defecto 28 dp,
+ * 40 dp en cabeceras/Hero). Las nocturnas muestran `[☾ B4]` solo en tamaño grande (`>= lineBadgeLarge`);
+ * en compacto se reconocen por su paleta nocturna y prefijo `B`.
+ */
 @Composable
 fun LineBadge(
     lineId: String,
-    colorArgb: Int?,
     modifier: Modifier = Modifier,
     size: Dp = DesignTokens.lineBadgeSize,
 ) {
-    val bg = lineColor(colorArgb)
-    val description = stringResource(R.string.a11y_line, lineId)
+    val darkTheme = LocalDarkTheme.current
+    val colors = LocalLineColorRegistry.current.colors(lineId, darkTheme)
+    val isLarge = size >= DesignTokens.lineBadgeLarge
+    val showNightMoon = colors.nocturnal && isLarge
+    val description = if (colors.nocturnal) {
+        stringResource(R.string.a11y_line_night, lineId)
+    } else {
+        stringResource(R.string.a11y_line, lineId)
+    }
     val corner = when {
-        size >= DesignTokens.lineBadgeLarge -> DesignTokens.cornerRadiusBanner
+        isLarge -> DesignTokens.cornerRadiusBanner
         size > DesignTokens.lineBadgeSize -> DesignTokens.cornerRadiusBanner
         else -> DesignTokens.cornerRadiusChip
     }
     val fontSize = when {
-        size >= DesignTokens.lineBadgeLarge && lineId.length <= 2 -> 15.sp
-        size >= DesignTokens.lineBadgeLarge -> 12.sp
-        lineId.length > 2 -> 10.sp
-        else -> 12.sp
+        isLarge && lineId.length <= 2 -> DesignTokens.lineBadgeLargeFontSize
+        isLarge -> DesignTokens.lineBadgeRegularFontSize
+        lineId.length > 2 -> DesignTokens.lineBadgeCompactFontSize
+        else -> DesignTokens.lineBadgeRegularFontSize
+    }
+    val horizontalPadding = if (isLarge) DesignTokens.spacingSm else DesignTokens.spacingXs
+    val shape = RoundedCornerShape(corner)
+    val effectiveBorder = effectiveLineBadgeBorder(colors, darkTheme)
+    val border = effectiveBorder?.let { Modifier.border(1.dp, it, shape) } ?: Modifier
+    val layoutProbe = LocalLineBadgeLayoutProbe.current
+    val probeState = if (layoutProbe != null) {
+        remember(lineId, showNightMoon) {
+            object {
+                var badgeBounds: Rect? = null
+                var moonBounds: Rect? = null
+                var codeBounds: Rect? = null
+                var codeTextLayout: TextLayoutResult? = null
+
+                fun emit() {
+                    layoutProbe(
+                        lineId,
+                        LineBadgeMeasuredLayout(
+                            badgeBounds = badgeBounds,
+                            moonBounds = if (showNightMoon) moonBounds else null,
+                            codeBounds = codeBounds,
+                            codeTextLayout = codeTextLayout,
+                        ),
+                    )
+                }
+            }
+        }
+    } else {
+        null
     }
     Box(
         modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(corner))
-            .background(bg)
-            .semantics { contentDescription = description },
+            .sizeIn(minWidth = size, minHeight = size)
+            // clearAndSetSemantics (sin mergeDescendants) limpia la lectura duplicada del código y permite
+            // que un padre seleccionable (p. ej. TransitSelectableChip) fusione el nombre en un único nodo.
+            .clearAndSetSemantics { contentDescription = description }
+            .then(
+                if (probeState != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        probeState.badgeBounds = coords.boundsInRoot()
+                        probeState.emit()
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .clip(shape)
+            .background(colors.container)
+            .then(border)
+            .padding(horizontal = horizontalPadding, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = lineId,
-            color = onLineColor(bg),
-            fontFamily = MonoFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = fontSize,
-            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
-}
-
-/**
- * `FilterChip` con indicador tonal animado por física spring en la fase de dibujo.
- * Conserva semántica, ripple, objetivo táctil de 48 dp y accesibilidad M3.
- */
-@Composable
-fun MotionFilterChip(
-    selected: Boolean,
-    onClick: () -> Unit,
-    label: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    leadingIcon: (@Composable () -> Unit)? = null,
-) {
-    val progress by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = rememberMotionSpring(),
-        label = "chipSelection",
-    )
-    val indicator = MaterialTheme.colorScheme.secondaryContainer
-    val motion = rememberEffectiveMotionTokens()
-    val radius = DesignTokens.cornerRadiusChip
-    val visualHeight = DesignTokens.chipVisualHeight
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = label,
-        leadingIcon = leadingIcon,
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            selectedContainerColor = Color.Transparent,
-            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = MaterialTheme.colorScheme.outlineVariant,
-            selectedBorderColor = Color.Transparent,
-        ),
-        modifier = modifier
-            .heightIn(min = DesignTokens.touchTargetMin)
-            .drawBehind {
-                if (progress <= 0f) return@drawBehind
-                val start = motion.chipIndicatorStartScale
-                val width = size.width * (start + (1f - start) * progress)
-                val height = visualHeight.toPx()
-                drawRoundRect(
-                    color = indicator.copy(alpha = progress),
-                    topLeft = Offset((size.width - width) / 2f, (size.height - height) / 2f),
-                    size = Size(width, height),
-                    cornerRadius = CornerRadius(radius.toPx()),
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showNightMoon) {
+                Icon(
+                    imageVector = Icons.Outlined.NightsStay,
+                    contentDescription = null,
+                    tint = colors.content,
+                    modifier = Modifier
+                        .size(DesignTokens.iconSmall)
+                        .then(
+                            if (probeState != null) {
+                                Modifier.onGloballyPositioned { coords ->
+                                    probeState.moonBounds = coords.boundsInRoot()
+                                    probeState.emit()
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
-            },
-    )
+            }
+            Text(
+                text = lineId,
+                color = colors.content,
+                fontFamily = MonoFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = fontSize,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFeatureSettings = "tnum",
+                    lineHeight = TextUnit.Unspecified,
+                ),
+                maxLines = 1,
+                softWrap = false,
+                onTextLayout = if (probeState != null) {
+                    { result ->
+                        probeState.codeTextLayout = result
+                        probeState.emit()
+                    }
+                } else {
+                    null
+                },
+                modifier = if (probeState != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        probeState.codeBounds = coords.boundsInRoot()
+                        probeState.emit()
+                    }
+                } else {
+                    Modifier
+                },
+            )
+        }
+    }
 }
 
 /**
@@ -358,10 +409,12 @@ fun ScreenHeader(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     titleModifier: Modifier = Modifier,
+    titleMaxLines: Int = 1,
     applyStatusBarPadding: Boolean = true,
     navigation: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val colors = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -373,13 +426,15 @@ fun ScreenHeader(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        navigation?.invoke()
+        CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+            navigation?.invoke()
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
+                color = colors.onSurface,
+                maxLines = titleMaxLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier = titleModifier,
             )
@@ -393,7 +448,7 @@ fun ScreenHeader(
                 )
             }
         }
-        actions()
+        CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { actions() }
     }
 }
 
@@ -521,11 +576,11 @@ fun MinutesLabel(
                 modifier = Modifier.padding(horizontal = DesignTokens.spacingSm, vertical = DesignTokens.spacingXs),
             ) {
                 LiveSignalDot(isLive = true, liveColor = colors.onLiveContainer)
-                AnimatedMinutesText(
+                TabularEtaCounter(
                     minutes = minutes,
-                    formattedText = text,
                     style = CountdownRow,
                     color = colors.onLiveContainer,
+                    format = { text },
                 )
             }
         }
@@ -545,14 +600,14 @@ fun MinutesLabel(
                     modifier = Modifier.size(DesignTokens.iconSmall),
                 )
             }
-            AnimatedMinutesText(minutes = minutes, formattedText = text, style = CountdownRow, color = tint)
+            TabularEtaCounter(minutes = minutes, format = { text }, style = CountdownRow, color = tint)
         }
     }
 }
 
 enum class SkeletonVariant { CARD, HERO, ARRIVAL_ROW }
 
-/** Esqueleto de carga con shimmer tonal en fase de dibujo (desactivado en reduced motion y tests). */
+/** Reserva la altura del contenido y muestra el badge, dos líneas de texto y la ETA. */
 @Composable
 fun SkeletonList(
     modifier: Modifier = Modifier,
@@ -561,26 +616,7 @@ fun SkeletonList(
     variant: SkeletonVariant = SkeletonVariant.CARD,
 ) {
     val description = stringResource(R.string.loading)
-    val reducedMotion = LocalReducedMotion.current
-    val motion = rememberEffectiveMotionTokens()
-    val animateShimmer = !reducedMotion && !LocalInspectionMode.current && motion.livePulseShimmerDurationMs > 0
-    val shimmerOffset = if (animateShimmer) {
-        val transition = rememberInfiniteTransition(label = "skeletonShimmer")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = motion.livePulseShimmerDurationMs, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "shimmerProgress",
-        )
-    } else {
-        remember { mutableFloatStateOf(0.5f) }
-    }
-
-    val baseColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val highlightColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    val placeholder = MaterialTheme.colorScheme.surfaceContainerHigh
     val effectiveHeight = when (variant) {
         SkeletonVariant.HERO -> DesignTokens.heroSkeletonHeight
         SkeletonVariant.ARRIVAL_ROW -> DesignTokens.arrivalRowMinHeight
@@ -590,6 +626,10 @@ fun SkeletonList(
         SkeletonVariant.HERO -> DesignTokens.cornerRadiusHero
         else -> DesignTokens.cornerRadiusCard
     }
+    val badgeSize = if (variant == SkeletonVariant.HERO) DesignTokens.lineBadgeLarge else DesignTokens.lineBadgeSize
+    val etaHeight = if (variant == SkeletonVariant.HERO) DesignTokens.iconLarge else DesignTokens.iconMedium
+    val shape = RoundedCornerShape(shapeRadius)
+    val bar = RoundedCornerShape(DesignTokens.cornerRadiusPill)
 
     Column(
         modifier = modifier
@@ -599,28 +639,28 @@ fun SkeletonList(
         verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
     ) {
         repeat(rows) {
-            Box(
+            Row(
                 Modifier
                     .fillMaxWidth()
                     .height(effectiveHeight)
-                    .clip(RoundedCornerShape(shapeRadius))
-                    .drawWithCache {
-                        val shimmerBrush = Brush.linearGradient(
-                            colors = listOf(baseColor, highlightColor, baseColor),
-                            start = Offset.Zero,
-                            end = Offset(size.width * 0.65f, size.height),
-                        )
-                        onDrawBehind {
-                            drawRect(color = baseColor)
-                            if (animateShimmer) {
-                                val shift = size.width * (shimmerOffset.value * 2f - 0.65f)
-                                withTransform({ translate(left = shift) }) {
-                                    drawRect(brush = shimmerBrush)
-                                }
-                            }
-                        }
-                    },
-            )
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
+                    .padding(horizontal = DesignTokens.spacingLg),
+                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(badgeSize).background(placeholder, RoundedCornerShape(DesignTokens.cornerRadiusChip)))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
+                ) {
+                    Box(Modifier.fillMaxWidth().height(DesignTokens.spacingMd).background(placeholder, bar))
+                    Box(
+                        Modifier.fillMaxWidth().padding(end = DesignTokens.spacingXl)
+                            .height(DesignTokens.spacingSm).background(placeholder, bar),
+                    )
+                }
+                Box(Modifier.size(width = DesignTokens.lineBadgeLarge, height = etaHeight).background(placeholder, bar))
+            }
         }
     }
 }
@@ -720,8 +760,8 @@ private fun CoreComponentsPreview() {
             verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingSm), verticalAlignment = Alignment.CenterVertically) {
-                LineBadge("28", -16753739, size = DesignTokens.lineBadgeLarge)
-                LineBadge("B4", -12556862)
+                LineBadge("28", size = DesignTokens.lineBadgeLarge)
+                LineBadge("B4")
                 MinutesLabel(1, ArrivalSource.LIVE)
                 MinutesLabel(9, ArrivalSource.SCHEDULED)
                 FavoriteStar(checked = true, onToggle = {}, description = "")

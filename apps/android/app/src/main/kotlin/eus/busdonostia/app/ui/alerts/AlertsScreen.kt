@@ -4,39 +4,27 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.Alarm
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,9 +32,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -54,6 +39,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import eus.busdonostia.app.BusDonostiaApp
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.AlertDetail
 import eus.busdonostia.app.domain.AlertItem
@@ -61,48 +47,41 @@ import eus.busdonostia.app.domain.AlertMode
 import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.Arrival
 import eus.busdonostia.app.domain.ArrivalSource
-import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.ComputedAlertStatus
-import eus.busdonostia.app.domain.FeedHint
-import eus.busdonostia.app.domain.feedHint
 import eus.busdonostia.app.engine.CHANNEL_ALARM
 import eus.busdonostia.app.engine.CHANNEL_ARRIVALS
+import eus.busdonostia.app.engine.MonitoringStatus
+import eus.busdonostia.app.ui.LocalAppSnackbarHostState
+import eus.busdonostia.app.ui.ScreenChrome
+import eus.busdonostia.app.ui.StickySectionChrome
 import eus.busdonostia.app.ui.appViewModel
-import eus.busdonostia.app.ui.components.AccentRailCard
 import eus.busdonostia.app.ui.components.BrandPullToRefreshBox
-import eus.busdonostia.app.ui.components.EmptyAlertsIllustration
-import eus.busdonostia.app.ui.components.InfoBanner
-import eus.busdonostia.app.ui.components.LineBadge
 import eus.busdonostia.app.ui.components.LocalBottomDockInset
-import eus.busdonostia.app.ui.components.MinutesLabel
 import eus.busdonostia.app.ui.components.ScreenHeader
 import eus.busdonostia.app.ui.components.SectionLabel
 import eus.busdonostia.app.ui.components.SkeletonList
 import eus.busdonostia.app.ui.components.SkeletonVariant
-import eus.busdonostia.app.ui.components.clockOf
-import eus.busdonostia.app.ui.components.lineColor
 import eus.busdonostia.app.ui.components.motionAnimateItem
-import eus.busdonostia.app.ui.screens.EmptyAction
-import eus.busdonostia.app.ui.screens.EmptyState
+import eus.busdonostia.app.ui.stops.StopRow
+import eus.busdonostia.app.ui.stops.favoriteRows
+import eus.busdonostia.app.ui.system.BatteryGuideSheet
 import eus.busdonostia.app.ui.system.BlockedChannelNotice
-import eus.busdonostia.app.ui.system.SystemStatus
-import eus.busdonostia.app.ui.system.blockedChannelNoticeForAlerts
+import eus.busdonostia.app.data.system.SystemStatus
 import eus.busdonostia.app.ui.system.channelSettingsIntent
 import eus.busdonostia.app.ui.system.notificationSettingsIntent
 import eus.busdonostia.app.ui.system.openSettings
-import eus.busdonostia.app.ui.system.readSystemStatus
+import eus.busdonostia.app.data.system.readSystemStatus
+import eus.busdonostia.app.ui.system.shouldShowSettingsIndicator
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.DesignTokens
-import eus.busdonostia.app.ui.theme.LocalStatusColors
-import kotlinx.coroutines.launch
 
 /** A04 · Mis avisos. */
 @Composable
 fun AlertsScreen(
-    onNewAlert: () -> Unit,
-    onEditAlert: (String) -> Unit,
+    onOpenAlertEditor: (AlertEditorRequest) -> Unit,
     onChooseStop: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenFavoriteStop: (String) -> Unit,
 ) {
     val vm = appViewModel { AlertsViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -110,31 +89,35 @@ fun AlertsScreen(
     LaunchedEffect(vm, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.pollWhileVisible() }
     }
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    val snackbar = LocalAppSnackbarHostState.current ?: remember { SnackbarHostState() }
     val context = LocalContext.current
+    val favoriteStops = if (state.isEmpty) {
+        val container = remember(context) { (context.applicationContext as BusDonostiaApp).container }
+        val catalog by container.catalog.collectAsStateWithLifecycle()
+        val favorites by container.favorites.collectAsStateWithLifecycle()
+        remember(catalog, favorites) {
+            catalog?.getOrNull()
+                ?.let { favoriteRows(it, favorites, container.catalogIndex).distinctBy(StopRow::stopId) }
+                .orEmpty()
+        }
+    } else {
+        emptyList()
+    }
     var system by remember { mutableStateOf(readSystemStatus(context)) }
+    var showBatteryGuide by rememberSaveable { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         system = readSystemStatus(context)
         onPauseOrDispose { }
     }
-    val deletedText = stringResource(R.string.alert_deleted)
-    val undoText = stringResource(R.string.undo)
-    val onDelete: (AlertRule) -> Unit = { rule ->
-        vm.delete(rule)
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val result = snackbar.showSnackbar(deletedText, undoText, withDismissAction = false, duration = SnackbarDuration.Long)
-            if (result == SnackbarResult.ActionPerformed) vm.undoDelete(rule)
-        }
-    }
+
+    if (showBatteryGuide) BatteryGuideSheet(onDismiss = { showBatteryGuide = false })
 
     AlertsContentView(
         state = state,
         system = system,
         snackbar = snackbar,
-        onNewAlert = onNewAlert,
-        onEditAlert = onEditAlert,
+        onNewAlert = { onOpenAlertEditor(AlertEditorRequest.New()) },
+        onEditAlert = { alertId -> onOpenAlertEditor(AlertEditorRequest.Edit(alertId)) },
         onChooseStop = onChooseStop,
         onOpenSettings = onOpenSettings,
         onOpenNotificationSettings = { context.openSettings(notificationSettingsIntent(context)) },
@@ -147,8 +130,12 @@ fun AlertsScreen(
             context.openSettings(intent)
         },
         onRefresh = vm::refresh,
+        onOpenBatteryGuide = { showBatteryGuide = true },
+        onDismissBatteryBanner = vm::dismissBatteryBanner,
+        onResumeMonitoring = vm::resumeMonitoring,
         onSetActive = vm::setActive,
-        onDelete = onDelete,
+        favoriteStops = favoriteStops,
+        onOpenFavoriteStop = onOpenFavoriteStop,
     )
 }
 
@@ -165,24 +152,37 @@ internal fun AlertsContentView(
     onOpenChannelSettings: (BlockedChannelNotice) -> Unit,
     onRefresh: () -> Unit,
     onSetActive: (AlertRule, Boolean) -> Unit,
-    onDelete: (AlertRule) -> Unit,
+    onOpenBatteryGuide: () -> Unit = {},
+    onDismissBatteryBanner: () -> Unit = {},
+    onResumeMonitoring: () -> Unit = {},
     modifier: Modifier = Modifier,
+    favoriteStops: List<StopRow> = emptyList(),
+    onOpenFavoriteStop: (String) -> Unit = {},
 ) {
     val bottomDockInset = LocalBottomDockInset.current
+    val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
-    val channelNotice = blockedChannelNoticeForAlerts(system, state.active.map { it.rule.mode })
-    val channelsBannerVisible = channelNotice != BlockedChannelNotice.NONE
-    val channelsBannerTextRes = when (channelNotice) {
-        BlockedChannelNotice.BOTH -> R.string.alerts_channels_blocked
-        BlockedChannelNotice.ARRIVALS -> R.string.alerts_channel_arrivals_blocked
-        BlockedChannelNotice.ALARM, BlockedChannelNotice.NONE -> R.string.alerts_channel_alarm_blocked
+    val setActive: (AlertRule, Boolean) -> Unit = { rule, active ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onSetActive(rule, active)
     }
+    val diagnostic = alertsDiagnostic(
+        system = system,
+        activeModes = state.active.map { it.rule.mode },
+        stopReason = state.monitoringStopReason,
+        pollWarning = state.anyError,
+        batteryBannerDismissed = state.batteryBannerDismissed,
+    )
+    val showSettingsIndicator = shouldShowSettingsIndicator(system, state.clockDriftDetected)
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader(title = stringResource(R.string.alerts_title)) {
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_open))
+            ScreenChrome {
+                ScreenHeader(title = stringResource(R.string.alerts_title)) {
+                    SettingsActionIcon(
+                        showIndicator = showSettingsIndicator,
+                        onClick = onOpenSettings,
+                    )
                 }
             }
             when {
@@ -191,12 +191,11 @@ internal fun AlertsContentView(
                     rowHeight = DesignTokens.alertSkeletonHeight,
                     variant = SkeletonVariant.CARD,
                 )
-                state.isEmpty -> EmptyState(
-                    title = stringResource(R.string.alerts_empty_title),
-                    body = stringResource(R.string.alerts_empty_body),
-                    actions = listOf(EmptyAction(stringResource(R.string.alerts_empty_cta), primary = true, onClick = onChooseStop)),
+                state.isEmpty -> AlertsEmptyState(
+                    favoriteStops = favoriteStops,
+                    onOpenFavoriteStop = onOpenFavoriteStop,
+                    onChooseStop = onChooseStop,
                     modifier = Modifier.padding(bottom = bottomDockInset),
-                    illustration = { EmptyAlertsIllustration() },
                 )
                 else -> BrandPullToRefreshBox(
                     isRefreshing = state.refreshing,
@@ -204,70 +203,46 @@ internal fun AlertsContentView(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     LazyColumn(
-                        Modifier.fillMaxSize(),
+                        Modifier.fillMaxSize().consumeWindowInsets(PaddingValues(bottom = bottomDockInset)),
+                        state = listState,
                         contentPadding = PaddingValues(
                             start = DesignTokens.spacingLg,
                             end = DesignTokens.spacingLg,
-                            bottom = DesignTokens.bottomDockClearance + bottomDockInset,
+                            bottom = DesignTokens.floatingDockHeight + DesignTokens.spacingLg + bottomDockInset,
                         ),
                         verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
                     ) {
-                        item(key = "banner-notifications-off", contentType = "info_banner") {
-                            InfoBanner(
-                                visible = !system.notificationsEnabled,
-                                text = stringResource(R.string.alerts_notifications_off),
-                                warning = true,
-                            ) {
-                                TextButton(
-                                    onClick = onOpenNotificationSettings,
-                                    modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin),
-                                ) { Text(stringResource(R.string.alerts_notifications_enable)) }
+                        if (diagnostic != null) {
+                            item(key = "alerts-diagnostic", contentType = "info_banner") {
+                                AlertsDiagnosticSlot(
+                                    diagnostic = diagnostic,
+                                    onNotificationSettings = onOpenNotificationSettings,
+                                    onChannelSettings = onOpenChannelSettings,
+                                    onBatteryGuide = onOpenBatteryGuide,
+                                    onDismissBattery = onDismissBatteryBanner,
+                                    onRetry = onRefresh,
+                                )
                             }
                         }
-                        item(key = "banner-channels-blocked", contentType = "info_banner") {
-                            InfoBanner(
-                                visible = channelsBannerVisible,
-                                text = stringResource(channelsBannerTextRes),
-                                warning = true,
-                            ) {
-                                TextButton(
-                                    onClick = { onOpenChannelSettings(channelNotice) },
-                                    modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin),
-                                ) { Text(stringResource(R.string.alerts_notifications_enable)) }
-                            }
-                        }
-                        item(key = "banner-error", contentType = "info_banner") {
-                            InfoBanner(
-                                visible = state.anyError,
-                                text = stringResource(R.string.alerts_error_banner),
-                                warning = true,
-                            ) {
-                                TextButton(onClick = onRefresh, modifier = Modifier.heightIn(min = DesignTokens.touchTargetMin)) {
-                                    Text(stringResource(R.string.retry))
-                                }
-                            }
-                        }
-                        group(
+                        alertGroup(
+                            listState = listState,
                             title = R.string.alerts_section_active,
+                            showHeader = state.showActiveSectionHeader,
                             items = state.active,
                             state = state,
-                            onSetActive = { rule, active ->
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSetActive(rule, active)
-                            },
-                            onEdit = onEditAlert,
-                            onDelete = onDelete,
+                            onEditAlert = onEditAlert,
+                            onSetActive = setActive,
+                            onResumeMonitoring = onResumeMonitoring,
                         )
-                        group(
+                        alertGroup(
+                            listState = listState,
                             title = R.string.alerts_section_paused,
+                            showHeader = state.silenced.isNotEmpty(),
                             items = state.silenced,
                             state = state,
-                            onSetActive = { rule, active ->
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSetActive(rule, active)
-                            },
-                            onEdit = onEditAlert,
-                            onDelete = onDelete,
+                            onEditAlert = onEditAlert,
+                            onSetActive = setActive,
+                            onResumeMonitoring = onResumeMonitoring,
                         )
                     }
                 }
@@ -283,156 +258,53 @@ internal fun AlertsContentView(
                     .padding(end = DesignTokens.spacingLg, bottom = DesignTokens.spacingLg + bottomDockInset),
             )
         }
-        SnackbarHost(
-            hostState = snackbar,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(
-                    start = DesignTokens.spacingLg,
-                    end = DesignTokens.spacingLg,
-                    bottom = DesignTokens.floatingDockHeight + DesignTokens.spacingLg + bottomDockInset,
-                ),
-        )
-    }
-}
-
-private fun LazyListScope.group(
-    title: Int,
-    items: List<AlertItem>,
-    state: AlertsUiState,
-    onSetActive: (AlertRule, Boolean) -> Unit,
-    onEdit: (String) -> Unit,
-    onDelete: (AlertRule) -> Unit,
-) {
-    if (items.isEmpty()) return
-    item(key = "section-$title", contentType = "section_label") {
-        SectionLabel(stringResource(title), horizontalPadding = 0.dp, trailing = items.size.toString())
-    }
-    items(items, key = { it.rule.id }, contentType = { "alert_card" }) { item ->
-        AlertCard(
-            item = item,
-            stopView = state.stopViews[item.rule.stopId],
-            colorArgb = state.lineColors[item.rule.lineId],
-            onActiveChange = { onSetActive(item.rule, it) },
-            onEdit = { onEdit(item.rule.id) },
-            onDelete = { onDelete(item.rule) },
-            modifier = motionAnimateItem(),
-        )
-    }
-}
-
-@Composable
-private fun AlertCard(
-    item: AlertItem,
-    stopView: ArrivalsView?,
-    colorArgb: Int?,
-    onActiveChange: (Boolean) -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val rule = item.rule
-    val colors = LocalStatusColors.current
-    val accent = if (rule.active) lineColor(colorArgb) else MaterialTheme.colorScheme.outlineVariant
-
-    AccentRailCard(accentColor = accent, modifier = modifier) {
-        Column(
-            modifier = Modifier.padding(
-                start = DesignTokens.spacingLg,
-                top = DesignTokens.spacingMd,
-                end = DesignTokens.spacingXs,
-                bottom = DesignTokens.spacingXs,
-            ),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
-            ) {
-                LineBadge(rule.lineId, colorArgb, size = DesignTokens.lineBadgeMinWidth)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs)) {
-                    Text(
-                        text = alertDestination(rule),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = stringResource(
-                            R.string.alert_subtitle,
-                            rule.stopName.ifBlank { stringResource(R.string.stop_unnamed) },
-                            rule.minutesAhead,
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val arrival = item.nextArrival
-                if (rule.active && arrival != null && item.remainingMin != null) {
-                    Box(Modifier.padding(end = DesignTokens.spacingMd)) {
-                        MinutesLabel(item.remainingMin, arrival.source)
-                    }
-                }
-            }
-            feedHintText(rule, stopView)?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.warning,
-                    modifier = Modifier.padding(top = DesignTokens.spacingXs, end = DesignTokens.spacingMd),
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingXs),
-                modifier = Modifier.padding(top = DesignTokens.spacingXs),
-            ) {
-                AlertStatusLabel(item)
-                if (rule.mode == AlertMode.ALARM) {
-                    Surface(
-                        color = colors.alarmContainer,
-                        shape = RoundedCornerShape(DesignTokens.cornerRadiusPill),
-                    ) {
-                        Icon(
-                            Icons.Outlined.Alarm,
-                            contentDescription = stringResource(R.string.alert_mode_alarm),
-                            modifier = Modifier
-                                .padding(horizontal = DesignTokens.spacingSm, vertical = DesignTokens.spacingXs)
-                                .size(DesignTokens.iconSmall),
-                            tint = colors.onAlarmContainer,
-                        )
-                    }
-                }
-                Box(Modifier.weight(1f))
-                IconButton(onClick = onEdit, modifier = Modifier.size(DesignTokens.touchTargetMin)) {
-                    Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.alert_edit))
-                }
-                IconButton(onClick = onDelete, modifier = Modifier.size(DesignTokens.touchTargetMin)) {
-                    Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.alert_delete))
-                }
-                val switchLabel = stringResource(R.string.alert_active_switch)
-                Switch(
-                    checked = rule.active,
-                    onCheckedChange = onActiveChange,
-                    modifier = Modifier
-                        .padding(end = DesignTokens.spacingSm)
-                        .heightIn(min = DesignTokens.touchTargetMin)
-                        .semantics { contentDescription = switchLabel },
-                )
-            }
+        if (LocalAppSnackbarHostState.current == null) {
+            SnackbarHost(
+                hostState = snackbar,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(
+                        start = DesignTokens.spacingLg,
+                        end = DesignTokens.spacingLg,
+                        bottom = DesignTokens.floatingDockHeight + DesignTokens.spacingLg + bottomDockInset,
+                    ),
+            )
         }
     }
 }
 
-/** Sin servicio, error o datos viejos de la parada de un aviso activo; null si no hay nada que decir. */
-@Composable
-private fun feedHintText(rule: AlertRule, view: ArrivalsView?): String? = when (val hint = feedHint(rule, view)) {
-    FeedHint.FeedError -> stringResource(R.string.alert_feed_error)
-    FeedHint.NoService -> stringResource(R.string.alert_feed_no_service)
-    is FeedHint.Stale -> stringResource(R.string.stop_stale, clockOf(hint.fetchedAtMs))
-    null -> null
+private fun LazyListScope.alertGroup(
+    listState: LazyListState,
+    title: Int,
+    showHeader: Boolean,
+    items: List<AlertItem>,
+    state: AlertsUiState,
+    onEditAlert: (String) -> Unit,
+    onSetActive: (AlertRule, Boolean) -> Unit,
+    onResumeMonitoring: () -> Unit,
+) {
+    if (items.isEmpty()) return
+    if (showHeader) {
+        stickyHeader(key = "section-$title", contentType = "section_label") {
+            StickySectionChrome(listState.canScrollBackward) {
+                SectionLabel(stringResource(title), horizontalPadding = 0.dp, trailing = items.size.toString())
+            }
+        }
+    }
+    items(items, key = { it.rule.id }, contentType = { "alert_card" }) { item ->
+        AlertSummaryCard(
+            item = item,
+            stopView = state.stopViews[item.rule.stopId],
+            onEdit = { onEditAlert(item.rule.id) },
+            onActiveChange = { onSetActive(item.rule, it) },
+            notMonitored = item.status != ComputedAlertStatus.INACTIVE && state.monitoringStopReason != null,
+            resuming = state.monitoring is MonitoringStatus.Starting,
+            onResumeMonitoring = onResumeMonitoring,
+            freshnessConfig = state.freshnessConfig,
+            arrivalDisplayConfig = state.arrivalDisplayConfig,
+            modifier = motionAnimateItem(),
+        )
+    }
 }
 
 @Preview(showBackground = true)
@@ -461,7 +333,6 @@ private fun AlertsListPreview() {
             onOpenChannelSettings = {},
             onRefresh = {},
             onSetActive = { _, _ -> },
-            onDelete = {},
         )
     }
 }

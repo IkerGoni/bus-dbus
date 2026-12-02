@@ -42,7 +42,7 @@ Native Android app (**Badator!**, Kotlin + Jetpack Compose) for Donostia / San S
 |---|---|
 | **Shipped, not a prototype** | **Badator! `v1.2.0`** (`versionCode 3`, Alarm mode + v4 redesign) in Google Play closed testing (`alpha`), plus signed **`v1.1.0`** release APK (`2.39 MB`, `minSdk 26`, `targetSdk 36`, R8) in [GitHub Releases](https://github.com/IkerGoni/bus-dbus/releases/latest) — consuming real municipal transit data (zero mocks). |
 | **Disciplined engineering velocity** | Root commit (`2eabe0f`) to merged Android Sprint 4 alert engine (`0fbdd74`) in **12h 42m** of verifiable Git wall-clock time via parallel multi-agent worktrees — followed by adversarial audits, ES/EU/EN parity, release hardening, and deliberate product consolidation (archiving the bot and PWA in ADR 010/011). |
-| **Automated quality gates** | **245 automated tests** (`54` TypeScript in `packages/**` + `191` Android debug / `179` release JVM & Robolectric), cross-language TS/Kotlin parity against real API fixtures, strict Android Lint (`HardcodedText` & `MissingTranslation = error`), compile-time `DesignTokens`, GitHub Actions CI, and a public-identity leak guard (`tools/repo/check-identity.mjs`). |
+| **Automated quality gates** | **304 automated tests** (`55` TypeScript in `packages/**` + `249` Android debug / `190` release JVM & Robolectric), cross-language TS/Kotlin parity against real API fixtures, strict Android Lint (`HardcodedText` & `MissingTranslation = error`), compile-time `DesignTokens`, GitHub Actions CI, and a public-identity leak guard (`tools/repo/check-identity.mjs`). |
 | **Pragmatic architecture** | Deliberate native Android focus ([ADR 009](docs/03-architecture/adrs/009-android-nativo-mvp.md), [ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md), [ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md)) with **zero custom backend**, zero ads/trackers, KMP-ready pure Kotlin `domain/` (no Android or `java.time.*` imports), and instant offline discovery (`548` stops, `39` lines, `127` itineraries). |
 
 ---
@@ -65,7 +65,7 @@ Native Android app (**Badator!**, Kotlin + Jetpack Compose) for Donostia / San S
 |---|---|---|
 | **Role** | Primary consumer product: live arrivals, offline stop discovery, favorites, one-shot adaptive alerts with Alarm mode, **ES / EU / EN** | Single source of truth for real API fixtures, stop catalogue (`548` stops, `514` geocoded, `39` lines, `127` itineraries), design tokens, and TS/Kotlin parity |
 | **Stack** | Kotlin, Jetpack Compose, Material 3, Room, OkHttp, `kotlinx.serialization`, R8 | Node 22+, pnpm, TypeScript, Vitest, Biome, Overpass/Dbus catalogue generators |
-| **Verification** | `191` debug / `179` release JVM & Robolectric tests + Android Lint + signed release AAB & APK | `54` unit/parity tests + live Dbus contract suite (`vitest.live.config.ts`) + Biome + `tsc -b` + public-identity guard |
+| **Verification** | `249` debug / `190` release JVM & Robolectric tests + Android Lint + signed release AAB & APK | `55` unit/parity tests + live Dbus contract suite (`vitest.live.config.ts`) + Biome + `tsc -b` + public-identity guard |
 | **Status** | **`v1.2.0` in Google Play `alpha`**; `v1.1.0` APK in [GitHub Releases](https://github.com/IkerGoni/bus-dbus/releases/latest) | Active; weekly catalogue refresh (`tools/catalog/`) and daily live API check |
 
 Badator! consumes live arrivals directly from the Dbus JSON API. The bundled stop catalogue (`548` stops, `39` lines, `127` itineraries) powers instant offline search and proximity sorting — **it never invents or extrapolates arrival times**. The former Telegram bot (`archive/bot-2026-11-29`, [ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md)) and PWA (`archive/pwa-2026-11-29`, [ADR 011](docs/03-architecture/adrs/011-archivo-pwa.md)) are archived to focus all effort on Android.
@@ -111,7 +111,7 @@ High output only compounds when the codebase stays coherent, observable, and rel
 
 - **Collision-free parallel lanes:** while one agent implements features or tests inside an isolated **Git worktree** within its assigned **lane** (`apps/android/**` or additive changes in `packages/**`), another workstream focuses in parallel on ADRs, UX specs, contract parity, or adversarial security/release audits.
 - **Written engineering guardrails:** every contributor and agent operates under [`AGENTS.md`](AGENTS.md) (non-negotiable domain rules, lane boundaries, 3-tier config/token policy, zero opaque internal IDs in UI) and [`docs/contributing/`](docs/contributing/README.md) (Conventional Commits, worktree isolation, and explicit human approval before remote or destructive Git actions).
-- **Automated truth over trust:** cross-language domain rules are locked by shared real-API fixtures in `packages/contracts/` and parity tests across TypeScript and Kotlin, backed by **245 automated tests**, Biome, Android Lint, GitHub Actions CI, and automated Play Store verification scripts (`tools/play-store/`).
+- **Automated truth over trust:** cross-language domain rules are locked by shared real-API fixtures in `packages/contracts/` and parity tests across TypeScript and Kotlin, backed by **304 automated tests**, Biome, Android Lint, GitHub Actions CI, and automated Play Store verification scripts (`tools/play-store/`).
 
 ```mermaid
 flowchart LR
@@ -128,7 +128,7 @@ flowchart LR
     DEV --> W2
     DEV --> W3
 
-    W1 --> REV["Human review + Automated gates<br/>AGENTS.md · Lint · 245 tests · TS/Kotlin parity"]
+    W1 --> REV["Human review + Automated gates<br/>AGENTS.md · Lint · 304 tests · TS/Kotlin parity"]
     W2 --> REV
     W3 --> REV
 
@@ -213,7 +213,7 @@ AGENTS.md              Engineering guardrails and lane ownership
 - **Node.js 22+** and **pnpm** (shared packages and catalog tooling)
 - **JDK 17** and **Android SDK** (Android app; see [`apps/android/README.md`](apps/android/README.md))
 
-### Verify TypeScript workspaces (lint + typecheck + identity guard + 54 tests)
+### Verify TypeScript workspaces (lint + typecheck + identity guard + 55 tests)
 
 ```bash
 pnpm install --frozen-lockfile
@@ -221,7 +221,7 @@ pnpm run verify:offline
 pnpm run build:ci
 ```
 
-### Verify and build Android (Android Lint + 191 debug / 179 release JVM tests + APK)
+### Verify and build Android (Android Lint + 249 debug / 190 release JVM tests + APK)
 
 ```bash
 cd apps/android

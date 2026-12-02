@@ -49,8 +49,21 @@ class DesignTokensParityTest {
             .associateBy { it.name }
         val checked = mutableSetOf<String>()
 
+        val staticScrim = mapOf(
+            "statusBarScrim.statusBarScrimHeightMultiplier" to MotionTokens.StatusBarScrim.HEIGHT_MULTIPLIER,
+            "statusBarScrim.statusBarScrimTopAlpha" to MotionTokens.StatusBarScrim.TOP_ALPHA,
+            "statusBarScrim.statusBarScrimMidAlpha" to MotionTokens.StatusBarScrim.MID_ALPHA,
+        )
+        val checkedStaticScrim = mutableSetOf<String>()
+
         leaves.forEach { (path, value) ->
             if (path == "maxBlockingDurationMs") return@forEach
+            if (path.startsWith("statusBarScrim.")) {
+                val expected = checkNotNull(staticScrim[path]) { "El JSON tiene '$path' y MotionTokens.StatusBarScrim no lo cubre" }
+                assertEquals("Desalineado: $path", value.float, expected, 0f)
+                checkedStaticScrim += path
+                return@forEach
+            }
             val fieldName = motionFieldName(path)
             val field = checkNotNull(fields[fieldName]) { "El JSON tiene '$path' y ResolvedMotionTokens no tiene '$fieldName'" }
             field.isAccessible = true
@@ -60,9 +73,21 @@ class DesignTokensParityTest {
         }
 
         assertEquals("El JSON y ResolvedMotionTokens deben cubrir los mismos campos", fields.keys, checked)
+        assertEquals("El JSON y MotionTokens.StatusBarScrim deben cubrir los mismos campos", staticScrim.keys, checkedStaticScrim)
         assertEquals(
             MotionTokens.MAX_BLOCKING_DURATION_MS,
             root.getValue("motion").jsonObject.getValue("maxBlockingDurationMs").jsonPrimitive.int,
+        )
+        val navJson = root.getValue("motion").jsonObject.getValue("navigation").jsonObject
+        assertEquals(
+            navJson.getValue("detailPushFraction").jsonPrimitive.float,
+            MotionTokens.Navigation.DETAIL_PUSH_FRACTION,
+            0f,
+        )
+        assertEquals(
+            navJson.getValue("detailParallaxFraction").jsonPrimitive.float,
+            MotionTokens.Navigation.DETAIL_PARALLAX_FRACTION,
+            0f,
         )
     }
 
@@ -71,6 +96,11 @@ class DesignTokensParityTest {
         val leaves = flatten("", root.getValue("style").jsonObject)
         // `Dp` es value class: los getters están manglados en JVM, comparamos los valores directamente.
         val actual = mapOf(
+            "opacity.chromeHeaderTrailingAlpha" to DesignTokens.chromeHeaderTrailingAlpha,
+            "opacity.stickyHeaderAlpha" to DesignTokens.stickyHeaderAlpha,
+            "opacity.modalScrimAlpha" to DesignTokens.modalScrimAlpha,
+            "opacity.lineBadgeBorderAlpha" to DesignTokens.lineBadgeBorderAlpha,
+            "layout.stopPickerHeightFraction" to DesignTokens.stopPickerHeightFraction,
             "spacingDp.xxs" to DesignTokens.spacingXxs.value,
             "spacingDp.xs" to DesignTokens.spacingXs.value,
             "spacingDp.sm" to DesignTokens.spacingSm.value,
@@ -87,12 +117,14 @@ class DesignTokensParityTest {
             "componentsDp.timelineTerminalNode" to DesignTokens.timelineTerminalNode.value,
             "componentsDp.timelineIntermediateNode" to DesignTokens.timelineIntermediateNode.value,
             "componentsDp.liveSignalDot" to DesignTokens.liveSignalDotSize.value,
+            "componentsDp.arrivalLiveDot" to DesignTokens.Components.ARRIVAL_LIVE_DOT.value,
             "componentsDp.lineBadgeMinWidth" to DesignTokens.lineBadgeMinWidth.value,
             "componentsDp.lineBadgeSize" to DesignTokens.lineBadgeSize.value,
             "componentsDp.lineBadgeLarge" to DesignTokens.lineBadgeLarge.value,
             "componentsDp.chipVisualHeight" to DesignTokens.chipVisualHeight.value,
             "componentsDp.touchTargetMin" to DesignTokens.touchTargetMin.value,
             "componentsDp.headerMinHeight" to DesignTokens.headerMinHeight.value,
+            "componentsDp.stopDiagnosticHeight" to DesignTokens.stopDiagnosticHeight.value,
             "componentsDp.skeletonRowHeight" to DesignTokens.skeletonRowHeight.value,
             "componentsDp.heroSkeletonHeight" to DesignTokens.heroSkeletonHeight.value,
             "componentsDp.alertSkeletonHeight" to DesignTokens.alertSkeletonHeight.value,
@@ -112,6 +144,10 @@ class DesignTokensParityTest {
             "componentsDp.illustrationSize" to DesignTokens.illustrationSize.value,
             "componentsDp.timelineColumnWidth" to DesignTokens.timelineColumnWidth.value,
             "componentsDp.timelineStroke" to DesignTokens.timelineStroke.value,
+            "typographySp.lineBadgeLarge" to DesignTokens.lineBadgeLargeFontSize.value,
+            "typographySp.lineBadgeRegular" to DesignTokens.lineBadgeRegularFontSize.value,
+            "typographySp.lineBadgeCompact" to DesignTokens.lineBadgeCompactFontSize.value,
+            "alpha.headerWashAlpha" to DesignTokens.headerWashAlpha,
         )
         assertEquals("El JSON y DesignTokens deben cubrir los mismos estilos", actual.keys, leaves.keys)
         leaves.forEach { (path, value) ->

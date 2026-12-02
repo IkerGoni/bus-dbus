@@ -39,7 +39,7 @@ printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties   # no se commitea
 ./gradlew check assembleDebug   # lint (MissingTranslation/HardcodedText = error) + tests JVM + APK debug
 ```
 
-Resultado esperado: **191 tests JVM (debug) / 179 tests JVM (release)**, 0 fallos, 0 errores de lint. CI: `.github/workflows/android.yml`.
+Resultado esperado: **249 tests JVM (debug) / 190 tests JVM (release)**, 0 fallos, 0 errores de lint. CI: `.github/workflows/android.yml`.
 
 ## Release firmado (H8)
 

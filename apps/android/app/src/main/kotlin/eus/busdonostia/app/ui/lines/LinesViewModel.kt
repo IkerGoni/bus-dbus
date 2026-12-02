@@ -5,17 +5,21 @@ import androidx.lifecycle.viewModelScope
 import eus.busdonostia.app.AppContainer
 import eus.busdonostia.app.data.db.toggle
 import eus.busdonostia.app.domain.Catalog
+import eus.busdonostia.app.domain.CatalogIndex
 import eus.busdonostia.app.domain.CatalogItinerary
 import eus.busdonostia.app.domain.CatalogLine
 import eus.busdonostia.app.domain.Favorite
 import eus.busdonostia.app.domain.FavoriteType
+import eus.busdonostia.app.domain.ItineraryGroup
+import eus.busdonostia.app.domain.ItineraryOption
+import eus.busdonostia.app.domain.groupItineraryOptions
 import eus.busdonostia.app.domain.isNightLine
-import eus.busdonostia.app.domain.itinerariesForLine
-import eus.busdonostia.app.domain.lineByCode
+import eus.busdonostia.app.domain.itineraryOptions
 import eus.busdonostia.app.domain.normalizeLine
+import eus.busdonostia.app.domain.reverseItineraryIndex
+import eus.busdonostia.app.domain.searchKey
 import eus.busdonostia.app.domain.searchLines
 import eus.busdonostia.app.domain.sortLines
-import eus.busdonostia.app.domain.stopByCode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,10 +35,7 @@ data class LinesUiState(
     val catalogReady: Boolean? = null,
     val query: String = "",
     val filter: LinesFilter = LinesFilter.ALL,
-    /** Líneas del catálogo (hoy 39), para la cabecera. */
-    val total: Int = 0,
     val rows: List<LineRow> = emptyList(),
-    val lineColors: Map<String, Int> = emptyMap(),
 )
 
 /** Códigos públicos con ★ de línea (LINE). */
@@ -66,17 +67,14 @@ class LinesViewModel(private val container: AppContainer) : ViewModel() {
         query,
         filter,
         container.favorites,
-        container.lineColors,
-    ) { catalogResult, q, f, favorites, colors ->
+    ) { catalogResult, q, f, favorites ->
         val catalog = catalogResult?.getOrNull()
             ?: return@combine LinesUiState(catalogReady = catalogResult?.let { false }, query = q, filter = f)
         LinesUiState(
             catalogReady = true,
             query = q,
             filter = f,
-            total = catalog.lines.size,
             rows = lineRows(catalog, q, f, starredLines(favorites)),
-            lineColors = colors,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), LinesUiState())
 
@@ -106,8 +104,40 @@ data class LineDetailUiState(
     val selected: Int = 0,
     val stops: List<ItineraryStop> = emptyList(),
     val starred: Boolean = false,
-    val colorArgb: Int? = null,
+    /** Selector: una opción por itinerario (mismo orden que [itineraries]). */
+    val options: List<ItineraryOption> = emptyList(),
+    /** Lista de radio agrupada por destino. */
+    val groups: List<ItineraryGroup> = emptyList(),
+    /** Recorrido en sentido contrario al seleccionado; null oculta ⇄. */
+    val reverse: Int? = null,
 )
+
+/** Lugar de una parada para emparejar extremos: su nombre sin tildes, o el código si no tiene nombre. */
+internal fun stopPlaceKey(stopId: String, name: String?): String =
+    name?.takeIf { it.isNotBlank() }?.let(::searchKey) ?: "#$stopId"
+
+/**
+ * Estado de A03b con el catálogo ya cargado: recorrido [index] (acotado), sus paradas,
+ * el selector agrupado y el inverso. Puro para poder probarlo con el catálogo real.
+ */
+internal fun lineDetailState(catalogIndex: CatalogIndex, lineId: String, index: Int, starred: Set<String>): LineDetailUiState {
+    val line = catalogIndex.line(lineId) ?: return LineDetailUiState(catalogReady = true)
+    val itineraries = catalogIndex.itineraries(line)
+    val chosen = index.coerceIn(0, maxOf(0, itineraries.lastIndex))
+    val stopName: (String) -> String? = { catalogIndex.stop(it)?.desc }
+    val options = itineraryOptions(itineraries, stopName)
+    return LineDetailUiState(
+        catalogReady = true,
+        line = line,
+        itineraries = itineraries,
+        selected = chosen,
+        stops = itineraries.getOrNull(chosen)?.stops.orEmpty().map { ItineraryStop(it, stopName(it)) },
+        starred = normalizeLine(line.cod) in starred,
+        options = options,
+        groups = groupItineraryOptions(options),
+        reverse = reverseItineraryIndex(itineraries, chosen) { stopPlaceKey(it, stopName(it)) },
+    )
+}
 
 /** A03b. [lineId] = código público o alias interno; se resuelve con `lineByCode` (gana la pública). */
 class LineDetailViewModel(private val container: AppContainer, private val lineId: String) : ViewModel() {
@@ -117,23 +147,21 @@ class LineDetailViewModel(private val container: AppContainer, private val lineI
         container.catalog,
         selected,
         container.favorites,
-        container.lineColors,
-    ) { catalogResult, index, favorites, colors ->
-        val catalog = catalogResult?.getOrNull()
-            ?: return@combine LineDetailUiState(catalogReady = catalogResult?.let { false })
-        val line = catalog.lineByCode(lineId) ?: return@combine LineDetailUiState(catalogReady = true)
-        val itineraries = catalog.itinerariesForLine(line.cod)
-        val chosen = index.coerceIn(0, maxOf(0, itineraries.lastIndex))
-        LineDetailUiState(
-            catalogReady = true,
-            line = line,
-            itineraries = itineraries,
-            selected = chosen,
-            stops = itineraries.getOrNull(chosen)?.stops.orEmpty().map { ItineraryStop(it, catalog.stopByCode(it)?.desc) },
-            starred = normalizeLine(line.cod) in starredLines(favorites),
-            colorArgb = colors[line.cod],
-        )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), LineDetailUiState())
+        ::buildState,
+    ).stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000L),
+        buildState(container.catalog.value, selected.value, container.favorites.value),
+    )
+
+    private fun buildState(
+        catalog: Result<Catalog>?,
+        index: Int,
+        favorites: List<Favorite>,
+    ): LineDetailUiState {
+        val catalogIndex = container.catalogIndex ?: return LineDetailUiState(catalogReady = catalog?.let { false })
+        return lineDetailState(catalogIndex, lineId, index, starredLines(favorites))
+    }
 
     fun select(index: Int) {
         selected.value = index

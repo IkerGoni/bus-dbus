@@ -2,6 +2,7 @@ package eus.busdonostia.app.domain
 
 import eus.busdonostia.app.TestData
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,11 +63,41 @@ class SearchTest {
 
     @Test
     fun minutosAPieA80MetrosPorMinuto() {
+        // Con factor de ruta urbano por defecto (1.3) a 80 m/min.
         assertEquals(1, walkMinutes(0))
-        assertEquals(1, walkMinutes(80))
-        assertEquals(2, walkMinutes(81))
-        assertEquals(2, walkMinutes(140)) // «140 m · 2 min» de la spec
-        assertEquals(21, walkMinutes(1_626))
+        assertEquals(2, walkMinutes(80))
+        assertEquals(3, walkMinutes(140))
+        assertEquals(27, walkMinutes(1_626))
+        // Sin factor de ruta (línea recta explícita: routeFactor = 1.0).
+        assertEquals(1, walkMinutes(80, routeFactor = 1.0))
+        assertEquals(2, walkMinutes(81, routeFactor = 1.0))
+        assertEquals(2, walkMinutes(140, routeFactor = 1.0))
+    }
+
+    @Test
+    fun walkMinutesOrNullRespetaCotasDeDistanciaYTiempo() {
+        val defaultGeo = GeoConfig()
+        assertEquals(1, walkMinutesOrNull(0, defaultGeo))
+        assertEquals(3, walkMinutesOrNull(140, defaultGeo))
+        // Límite exacto de 2 km (2000 * 1.3 / 80 = 32.5 -> 33 min) y justo por encima (2001 m).
+        assertEquals(33, walkMinutesOrNull(2_000, defaultGeo))
+        assertNull(walkMinutesOrNull(2_001, defaultGeo))
+        // Un tope explícito más bajo en maxWalkMinutes sigue recortando si se inyecta.
+        val tightTimeGeo = GeoConfig(maxWalkMeters = 2_000, maxWalkMinutes = 30)
+        assertEquals(30, walkMinutesOrNull(1_846, tightTimeGeo))
+        assertNull(walkMinutesOrNull(1_847, tightTimeGeo))
+        // Distancia negativa → null.
+        assertNull(walkMinutesOrNull(-1, defaultGeo))
+    }
+
+    @Test
+    fun nearbyStopsDevuelveNullEnWalkMinutesParaParadasLejanas() {
+        val boulevard = catalog.stopByCode("1")!!
+        val allFromBoulevard = nearbyStops(catalog, boulevard.lat!!, boulevard.lon!!, limit = 1_000)
+        assertEquals(1, allFromBoulevard.first().walkMinutes)
+        val farStops = allFromBoulevard.filter { it.meters > GeoConfig().maxWalkMeters.toLong() }
+        assertTrue(farStops.isNotEmpty())
+        assertTrue(farStops.all { it.walkMinutes == null })
     }
 
     @Test

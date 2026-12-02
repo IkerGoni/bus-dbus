@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stop_diagnostic_updated">Actualizado · %1$s</string>
+    <string name="stop_diagnostic_stale">Sin actualizar · %1$s</string>
+    <string name="stop_diagnostic_error">Sin actualizar</string>
+    <string name="alert_not_monitored">Sin vigilar</string>
+    <string name="alert_resume">Reanudar</string>
+    <string name="alerts_monitoring_time_limit">No se pudieron vigilar los avisos porque Android limitó el tiempo en segundo plano.</string>
+    <string name="alerts_monitoring_lost">Se interrumpió la vigilancia de tus avisos en segundo plano.</string>
+    <string name="alerts_monitoring_no_service">Se detuvo la vigilancia porque Dbus dejó de responder o de prestar servicio.</string>
+    <string name="alerts_battery_restricted">La optimización de batería puede retrasar tus avisos.</string>
+    <string name="alerts_battery_guide">Ver guía</string>
+    <string name="battery_guide_title">Batería y avisos en segundo plano</string>
+    <string name="battery_guide_step_select">1. Abre los ajustes de batería y busca %1$s en la lista de aplicaciones.</string>
+    <string name="battery_guide_step_unrestricted">2. Elige «Sin restricciones» o desactiva la optimización para %1$s.</string>
+    <string name="battery_guide_step_xiaomi">2. En MIUI o HyperOS, entra en «Ahorro de batería» y elige «Sin restricciones».</string>
+    <string name="battery_guide_step_samsung">2. En One UI, entra en «Batería» y elige «Sin restricciones».</string>
+    <string name="battery_guide_open">Abrir ajustes de batería</string>
+</resources>

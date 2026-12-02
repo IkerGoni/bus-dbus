@@ -17,26 +17,26 @@
     <string name="settings_notifications_channels_blocked">Canales bloqueados</string>
     <string name="settings_notifications_channels_blocked_hint">Hay canales de aviso desactivados: los avisos afectados no sonarán.</string>
     <string name="settings_open_system">Ajustes del sistema</string>
-    <string name="settings_section_background">Avisos en segundo plano</string>
     <string name="settings_battery">Optimización de batería</string>
     <string name="settings_battery_ok">Sin restricciones</string>
     <string name="settings_battery_restricted">Optimizada: los avisos pueden retrasarse</string>
     <string name="settings_battery_change">Cambiar optimización</string>
     <string name="settings_section_data">Datos</string>
     <string name="settings_counts_join">%1$s · %2$s</string>
-    <string name="settings_catalog_date">Catálogo offline generado el</string>
-    <string name="settings_live_last">Última consulta en vivo</string>
-    <string name="settings_live_never">Aún no se ha consultado ninguna parada</string>
+    <string name="settings_catalog_date">Fecha del catálogo</string>
+    <string name="settings_live_last">Última consulta</string>
+    <string name="settings_live_never">Sin consultas</string>
     <string name="settings_section_about">Acerca de</string>
     <string name="settings_version">Versión</string>
     <string name="settings_credit_times">Tiempos: API pública de Dbus</string>
     <string name="settings_disclaimer">App no oficial, sin relación con Dbus ni con el Ayuntamiento de Donostia.</string>
     <string name="settings_credit_stops">Paradas y líneas: Dbus Donostia</string>
-    <string name="settings_credit_osm">Coordenadas de paradas © OpenStreetMap (ODbL)</string>
+    <string name="settings_credit_osm">Coordenadas de paradas © OpenStreetMap y sus contribuidores (ODbL)</string>
     <string name="settings_credit_fonts">Fuentes tipográficas: Plus Jakarta Sans y JetBrains Mono (SIL Open Font License 1.1)</string>
     <string name="settings_privacy_policy">Política de privacidad</string>
 
     <!-- A08 · Onboarding -->
+    <string name="onboarding_title">Badator!</string>
     <string name="onboarding_bullet_live">Llegadas reales de Dbus y paradas cercanas</string>
     <string name="onboarding_bullet_alerts">Avisos los minutos que elijas antes de que llegue tu bus</string>
     <string name="onboarding_bullet_free">Sin anuncios, en castellano, euskera e inglés</string>

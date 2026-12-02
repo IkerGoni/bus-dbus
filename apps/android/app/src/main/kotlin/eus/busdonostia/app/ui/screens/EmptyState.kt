@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,10 +31,12 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     actions: List<EmptyAction> = emptyList(),
     illustration: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
+            .then(if (footer != null) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = DesignTokens.spacingXl, vertical = DesignTokens.spacingLg),
         verticalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -71,5 +75,6 @@ fun EmptyState(
                 }
             }
         }
+        footer?.invoke()
     }
 }

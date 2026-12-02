@@ -18,6 +18,7 @@ import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.AlertsConfig
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.Firing
+import eus.busdonostia.app.domain.displayDestination
 import eus.busdonostia.app.domain.firingDestination
 import eus.busdonostia.app.domain.remainingMinutes
 
@@ -71,9 +72,12 @@ fun createNotificationChannels(context: Context) {
     )
 }
 
-/** El aviso guardado sin catálogo no tiene nombre: mostrar «parada sin nombre», nunca el código de poste. */
+/**
+ * Nombre visible de la parada (normalizado solo para mostrarlo). El aviso guardado sin catálogo
+ * no tiene nombre: mostrar «parada sin nombre», nunca el código de poste.
+ */
 private fun AlertRule.stopNameForDisplay(context: Context): String =
-    stopName.takeIf { it.isNotBlank() } ?: context.getString(R.string.stop_unnamed)
+    displayDestination(stopName).takeIf { it.isNotBlank() } ?: context.getString(R.string.stop_unnamed)
 
 private fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
     context,
@@ -140,7 +144,7 @@ fun notifyArrival(
     val notifyEarlyMs = alertsConfig.triggerBufferSec * 1_000L
     val minutes = remainingMinutes(firing.arrival, nowMs + notifyEarlyMs)
     val title = firingDestination(rule, firing.arrival)
-        ?.let { context.getString(R.string.notif_title, rule.lineId, it, minutes) }
+        ?.let { context.getString(R.string.notif_title, rule.lineId, displayDestination(it), minutes) }
         ?: context.getString(R.string.notif_title_no_destination, rule.lineId, minutes)
     val source = context.getString(
         if (firing.arrival.source == ArrivalSource.LIVE) R.string.source_live else R.string.source_scheduled,

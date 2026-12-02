@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import eus.busdonostia.app.data.system.SystemStatus
+import eus.busdonostia.app.data.system.readSystemStatus
 import eus.busdonostia.app.domain.AlertMode
 import eus.busdonostia.app.engine.CHANNEL_ALARM
 import eus.busdonostia.app.engine.CHANNEL_ARRIVALS
@@ -193,5 +195,15 @@ class SystemStatusTest {
         val arrivalsBlocked = bothOk.copy(arrivalsChannelEnabled = false)
         assertEquals(BlockedChannelNotice.ARRIVALS, blockedChannelNoticeForMode(arrivalsBlocked, AlertMode.NOTIFICATION))
         assertEquals(BlockedChannelNotice.NONE, blockedChannelNoticeForMode(arrivalsBlocked, AlertMode.ALARM))
+    }
+
+    @Test
+    fun `shouldShowSettingsIndicator marca bateria restringida o deriva de reloj`() {
+        val ok = SystemStatus(notificationsEnabled = true, batteryUnrestricted = true)
+        val restricted = ok.copy(batteryUnrestricted = false)
+        assertFalse(shouldShowSettingsIndicator(ok, clockDriftDetected = false))
+        assertTrue(shouldShowSettingsIndicator(ok, clockDriftDetected = true))
+        assertTrue(shouldShowSettingsIndicator(restricted, clockDriftDetected = false))
+        assertTrue(shouldShowSettingsIndicator(restricted, clockDriftDetected = true))
     }
 }

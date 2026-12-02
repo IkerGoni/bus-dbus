@@ -93,11 +93,16 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
         val pulse = section(motion, "livePulse")
         val stagger = section(motion, "stagger")
         val celebration = section(motion, "celebration")
+        val scrim = section(motion, "statusBarScrim")
 
         val style = section(root, "style")
+        val opacity = section(style, "opacity")
+        val layout = section(style, "layout")
         val spacing = section(style, "spacingDp")
         val radius = section(style, "cornerRadiusDp")
         val comps = section(style, "componentsDp")
+        val typography = section(style, "typographySp")
+        val alpha = section(style, "alpha")
 
         // Validación defensiva: el build falla con el nombre exacto de la clave, no con un NPE opaco.
         fun fail(message: String): Nothing = throw GradleException("design-tokens.json: $message")
@@ -112,7 +117,8 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
         requireKeys(
             nav, "motion.navigation",
             "bottomTabFadeInMs", "bottomTabFadeOutMs", "detailSlideInMs", "detailFadeInMs",
-            "detailSlideOutMs", "detailFadeOutMs", "detailSlideFraction",
+            "detailSlideOutMs", "detailFadeOutMs", "detailSlideFraction", "detailPushFraction",
+            "detailParallaxFraction", "detailExitScale",
         )
         requireKeys(
             trans, "motion.transitions",
@@ -125,23 +131,39 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
             "pressScaleFactor", "favoriteStarMinScale", "favoriteStarPeakScale", "favoriteStarRotationDeg",
             "springNoBounceDamping", "springMediumBounceDamping", "springMediumStiffness",
             "searchClearScaleFactor", "chipIndicatorStartScale",
+            "accordionSpringStiffness", "accordionChevronDamping", "accordionChevronRotationDeg",
         )
-        requireKeys(pulse, "motion.livePulse", "durationMs", "shimmerDurationMs", "minAlpha", "maxAlpha")
+        requireKeys(
+            pulse, "motion.livePulse",
+            "durationMs", "shimmerDurationMs", "minAlpha", "maxAlpha",
+            "radarMinScale", "radarMaxScale", "radarMaxAlpha",
+        )
         requireKeys(stagger, "motion.stagger", "itemDelayMs", "maxAnimatedIndex")
         requireKeys(celebration, "motion.celebration", "particlesDurationMs")
+        requireKeys(
+            scrim, "motion.statusBarScrim",
+            "statusBarScrimHeightMultiplier", "statusBarScrimTopAlpha", "statusBarScrimMidAlpha",
+        )
+        requireKeys(opacity, "style.opacity", "chromeHeaderTrailingAlpha", "stickyHeaderAlpha", "modalScrimAlpha", "lineBadgeBorderAlpha")
+        requireKeys(layout, "style.layout", "stopPickerHeightFraction")
         requireKeys(spacing, "style.spacingDp", "xxs", "xs", "sm", "md", "lg", "xl", "xxl")
         requireKeys(radius, "style.cornerRadiusDp", "chip", "banner", "card", "hero", "dock", "pill")
         requireKeys(
             comps, "style.componentsDp",
-            "timelineTerminalNode", "timelineIntermediateNode", "liveSignalDot", "lineBadgeMinWidth",
+            "timelineTerminalNode", "timelineIntermediateNode", "liveSignalDot", "arrivalLiveDot", "lineBadgeMinWidth",
             "lineBadgeSize", "lineBadgeLarge", "chipVisualHeight", "touchTargetMin", "headerMinHeight",
-            "skeletonRowHeight", "heroSkeletonHeight", "alertSkeletonHeight",
+            "stopDiagnosticHeight", "skeletonRowHeight", "heroSkeletonHeight", "alertSkeletonHeight",
             "iconSmall", "iconMedium", "iconDefault", "iconLarge", "lineBadgeChipSize",
             "progressIndicatorSize", "progressIndicatorStroke",
             "arrivalRowMinHeight", "arrivalDividerInset", "stateMessageVerticalPadding",
             "floatingDockHeight", "bottomDockClearance", "accentRailWidth", "illustrationSize",
             "timelineColumnWidth", "timelineStroke",
         )
+        requireKeys(
+            typography, "style.typographySp",
+            "lineBadgeLarge", "lineBadgeRegular", "lineBadgeCompact",
+        )
+        requireKeys(alpha, "style.alpha", "headerWashAlpha")
 
         val maxBlockingMs = intVal(motion, "maxBlockingDurationMs")
 
@@ -159,10 +181,10 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             fail("'$path' = ${value.toInt()} ms supera maxBlockingDurationMs ($maxBlockingMs)")
                         }
                     }
-                    if (path.endsWith("Alpha") && (number < 0f || number > 1f)) {
+                    if ((path.endsWith("Alpha") || path.endsWith("Fraction") || path.startsWith("style.layout.")) && (number < 0f || number > 1f)) {
                         fail("'$path' debe estar en [0,1]")
                     }
-                    if ((path.endsWith("Scale") || path.endsWith("ScaleFactor")) && number <= 0f) {
+                    if ((path.endsWith("Scale") || path.endsWith("ScaleFactor") || path.endsWith("Multiplier") || path.startsWith("style.typographySp.")) && number <= 0f) {
                         fail("'$path' debe ser > 0")
                     }
                 }
@@ -199,6 +221,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     const val DETAIL_SLIDE_OUT_MS = ${intVal(nav, "detailSlideOutMs")}
                     const val DETAIL_FADE_OUT_MS = ${intVal(nav, "detailFadeOutMs")}
                     const val DETAIL_SLIDE_FRACTION = ${floatLiteral(nav, "detailSlideFraction")}
+                    const val DETAIL_PUSH_FRACTION = ${floatLiteral(nav, "detailPushFraction")}
+                    const val DETAIL_PARALLAX_FRACTION = ${floatLiteral(nav, "detailParallaxFraction")}
+                    const val DETAIL_EXIT_SCALE = ${floatLiteral(nav, "detailExitScale")}
                 }
 
                 object Transitions {
@@ -222,6 +247,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     const val SPRING_NO_BOUNCE_DAMPING = ${floatLiteral(micro, "springNoBounceDamping")}
                     const val SPRING_MEDIUM_BOUNCE_DAMPING = ${floatLiteral(micro, "springMediumBounceDamping")}
                     const val SPRING_MEDIUM_STIFFNESS = ${floatLiteral(micro, "springMediumStiffness")}
+                    const val ACCORDION_SPRING_STIFFNESS = ${floatLiteral(micro, "accordionSpringStiffness")}
+                    const val ACCORDION_CHEVRON_DAMPING = ${floatLiteral(micro, "accordionChevronDamping")}
+                    const val ACCORDION_CHEVRON_ROTATION_DEG = ${floatLiteral(micro, "accordionChevronRotationDeg")}
                     const val SEARCH_CLEAR_SCALE_FACTOR = ${floatLiteral(micro, "searchClearScaleFactor")}
                     const val CHIP_INDICATOR_START_SCALE = ${floatLiteral(micro, "chipIndicatorStartScale")}
                 }
@@ -231,6 +259,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     const val SHIMMER_DURATION_MS = ${intVal(pulse, "shimmerDurationMs")}
                     const val MIN_ALPHA = ${floatLiteral(pulse, "minAlpha")}
                     const val MAX_ALPHA = ${floatLiteral(pulse, "maxAlpha")}
+                    const val RADAR_MIN_SCALE = ${floatLiteral(pulse, "radarMinScale")}
+                    const val RADAR_MAX_SCALE = ${floatLiteral(pulse, "radarMaxScale")}
+                    const val RADAR_MAX_ALPHA = ${floatLiteral(pulse, "radarMaxAlpha")}
                 }
 
                 object Stagger {
@@ -242,6 +273,12 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     const val PARTICLES_DURATION_MS = ${intVal(celebration, "particlesDurationMs")}
                 }
 
+                object StatusBarScrim {
+                    const val HEIGHT_MULTIPLIER = ${floatLiteral(scrim, "statusBarScrimHeightMultiplier")}
+                    const val TOP_ALPHA = ${floatLiteral(scrim, "statusBarScrimTopAlpha")}
+                    const val MID_ALPHA = ${floatLiteral(scrim, "statusBarScrimMidAlpha")}
+                }
+
                 data class ResolvedMotionTokens(
                     val bottomTabFadeInMs: Int,
                     val bottomTabFadeOutMs: Int,
@@ -250,6 +287,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val detailSlideOutMs: Int,
                     val detailFadeOutMs: Int,
                     val detailSlideFraction: Float,
+                    val detailPushFraction: Float,
+                    val detailParallaxFraction: Float,
+                    val detailExitScale: Float,
                     val arrivalsStateFadeInMs: Int,
                     val arrivalsStateFadeOutMs: Int,
                     val arrivalsStateSlideFraction: Float,
@@ -267,12 +307,18 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val springNoBounceDamping: Float,
                     val springMediumBounceDamping: Float,
                     val springMediumStiffness: Float,
+                    val accordionSpringStiffness: Float,
+                    val accordionChevronDamping: Float,
+                    val accordionChevronRotationDeg: Float,
                     val searchClearScaleFactor: Float,
                     val chipIndicatorStartScale: Float,
                     val livePulseDurationMs: Int,
                     val livePulseShimmerDurationMs: Int,
                     val livePulseMinAlpha: Float,
                     val livePulseMaxAlpha: Float,
+                    val livePulseRadarMinScale: Float,
+                    val livePulseRadarMaxScale: Float,
+                    val livePulseRadarMaxAlpha: Float,
                     val staggerItemDelayMs: Int,
                     val staggerMaxAnimatedIndex: Int,
                     val particlesDurationMs: Int,
@@ -286,6 +332,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             detailSlideOutMs = Navigation.DETAIL_SLIDE_OUT_MS,
                             detailFadeOutMs = Navigation.DETAIL_FADE_OUT_MS,
                             detailSlideFraction = Navigation.DETAIL_SLIDE_FRACTION,
+                            detailPushFraction = Navigation.DETAIL_PUSH_FRACTION,
+                            detailParallaxFraction = Navigation.DETAIL_PARALLAX_FRACTION,
+                            detailExitScale = Navigation.DETAIL_EXIT_SCALE,
                             arrivalsStateFadeInMs = Transitions.ARRIVALS_STATE_FADE_IN_MS,
                             arrivalsStateFadeOutMs = Transitions.ARRIVALS_STATE_FADE_OUT_MS,
                             arrivalsStateSlideFraction = Transitions.ARRIVALS_STATE_SLIDE_FRACTION,
@@ -303,12 +352,18 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             springNoBounceDamping = MicroInteractions.SPRING_NO_BOUNCE_DAMPING,
                             springMediumBounceDamping = MicroInteractions.SPRING_MEDIUM_BOUNCE_DAMPING,
                             springMediumStiffness = MicroInteractions.SPRING_MEDIUM_STIFFNESS,
+                            accordionSpringStiffness = MicroInteractions.ACCORDION_SPRING_STIFFNESS,
+                            accordionChevronDamping = MicroInteractions.ACCORDION_CHEVRON_DAMPING,
+                            accordionChevronRotationDeg = MicroInteractions.ACCORDION_CHEVRON_ROTATION_DEG,
                             searchClearScaleFactor = MicroInteractions.SEARCH_CLEAR_SCALE_FACTOR,
                             chipIndicatorStartScale = MicroInteractions.CHIP_INDICATOR_START_SCALE,
                             livePulseDurationMs = LivePulse.DURATION_MS,
                             livePulseShimmerDurationMs = LivePulse.SHIMMER_DURATION_MS,
                             livePulseMinAlpha = LivePulse.MIN_ALPHA,
                             livePulseMaxAlpha = LivePulse.MAX_ALPHA,
+                            livePulseRadarMinScale = LivePulse.RADAR_MIN_SCALE,
+                            livePulseRadarMaxScale = LivePulse.RADAR_MAX_SCALE,
+                            livePulseRadarMaxAlpha = LivePulse.RADAR_MAX_ALPHA,
                             staggerItemDelayMs = Stagger.ITEM_DELAY_MS,
                             staggerMaxAnimatedIndex = Stagger.MAX_ANIMATED_INDEX,
                             particlesDurationMs = Celebration.PARTICLES_DURATION_MS,
@@ -322,6 +377,9 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             detailSlideOutMs = 0,
                             detailFadeOutMs = 0,
                             detailSlideFraction = 0f,
+                            detailPushFraction = 0f,
+                            detailParallaxFraction = 0f,
+                            detailExitScale = 1f,
                             arrivalsStateFadeInMs = 0,
                             arrivalsStateFadeOutMs = 0,
                             arrivalsStateSlideFraction = 0f,
@@ -339,12 +397,18 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             springNoBounceDamping = 1f,
                             springMediumBounceDamping = 1f,
                             springMediumStiffness = 10_000f, // = Spring.StiffnessHigh: colapso instantáneo
+                            accordionSpringStiffness = 10_000f,
+                            accordionChevronDamping = 1f,
+                            accordionChevronRotationDeg = 0f,
                             searchClearScaleFactor = 1f,
                             chipIndicatorStartScale = 1f,
                             livePulseDurationMs = 0,
                             livePulseShimmerDurationMs = 0,
                             livePulseMinAlpha = 1f,
                             livePulseMaxAlpha = 1f,
+                            livePulseRadarMinScale = 1f,
+                            livePulseRadarMaxScale = 1f,
+                            livePulseRadarMaxAlpha = 1f,
                             staggerItemDelayMs = 0,
                             staggerMaxAnimatedIndex = 0,
                             particlesDurationMs = 0,
@@ -361,9 +425,17 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
             package eus.busdonostia.app.ui.theme
 
             import androidx.compose.ui.unit.Dp
+            import androidx.compose.ui.unit.TextUnit
             import androidx.compose.ui.unit.dp
+            import androidx.compose.ui.unit.sp
 
             object DesignTokens {
+                const val chromeHeaderTrailingAlpha = ${floatLiteral(opacity, "chromeHeaderTrailingAlpha")}
+                const val stickyHeaderAlpha = ${floatLiteral(opacity, "stickyHeaderAlpha")}
+                const val modalScrimAlpha = ${floatLiteral(opacity, "modalScrimAlpha")}
+                const val lineBadgeBorderAlpha = ${floatLiteral(opacity, "lineBadgeBorderAlpha")}
+                const val stopPickerHeightFraction = ${floatLiteral(layout, "stopPickerHeightFraction")}
+
                 object Spacing {
                     val XXS = ${intVal(spacing, "xxs")}.dp
                     val XS = ${intVal(spacing, "xs")}.dp
@@ -387,12 +459,14 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val TIMELINE_TERMINAL_NODE = ${intVal(comps, "timelineTerminalNode")}.dp
                     val TIMELINE_INTERMEDIATE_NODE = ${intVal(comps, "timelineIntermediateNode")}.dp
                     val LIVE_SIGNAL_DOT_SIZE = ${intVal(comps, "liveSignalDot")}.dp
+                    val ARRIVAL_LIVE_DOT = ${intVal(comps, "arrivalLiveDot")}.dp
                     val LINE_BADGE_MIN_WIDTH = ${intVal(comps, "lineBadgeMinWidth")}.dp
                     val CHIP_VISUAL_HEIGHT = ${intVal(comps, "chipVisualHeight")}.dp
                     val LINE_BADGE_SIZE = ${intVal(comps, "lineBadgeSize")}.dp
                     val LINE_BADGE_LARGE = ${intVal(comps, "lineBadgeLarge")}.dp
                     val TOUCH_TARGET_MIN = ${intVal(comps, "touchTargetMin")}.dp
                     val HEADER_MIN_HEIGHT = ${intVal(comps, "headerMinHeight")}.dp
+                    val STOP_DIAGNOSTIC_HEIGHT = ${intVal(comps, "stopDiagnosticHeight")}.dp
                     val SKELETON_ROW_HEIGHT = ${intVal(comps, "skeletonRowHeight")}.dp
                     val HERO_SKELETON_HEIGHT = ${intVal(comps, "heroSkeletonHeight")}.dp
                     val ALERT_SKELETON_HEIGHT = ${intVal(comps, "alertSkeletonHeight")}.dp
@@ -412,6 +486,16 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val ILLUSTRATION_SIZE = ${intVal(comps, "illustrationSize")}.dp
                     val TIMELINE_COLUMN_WIDTH = ${intVal(comps, "timelineColumnWidth")}.dp
                     val TIMELINE_STROKE = ${intVal(comps, "timelineStroke")}.dp
+                }
+
+                object Typography {
+                    val LINE_BADGE_LARGE = ${intVal(typography, "lineBadgeLarge")}.sp
+                    val LINE_BADGE_REGULAR = ${intVal(typography, "lineBadgeRegular")}.sp
+                    val LINE_BADGE_COMPACT = ${intVal(typography, "lineBadgeCompact")}.sp
+                }
+
+                object Alpha {
+                    const val HEADER_WASH_ALPHA = ${floatLiteral(alpha, "headerWashAlpha")}
                 }
 
                 val spacingXxs: Dp = Spacing.XXS
@@ -438,6 +522,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                 val lineBadgeLarge: Dp = Components.LINE_BADGE_LARGE
                 val touchTargetMin: Dp = Components.TOUCH_TARGET_MIN
                 val headerMinHeight: Dp = Components.HEADER_MIN_HEIGHT
+                val stopDiagnosticHeight: Dp = Components.STOP_DIAGNOSTIC_HEIGHT
                 val skeletonRowHeight: Dp = Components.SKELETON_ROW_HEIGHT
                 val heroSkeletonHeight: Dp = Components.HERO_SKELETON_HEIGHT
                 val alertSkeletonHeight: Dp = Components.ALERT_SKELETON_HEIGHT
@@ -457,6 +542,12 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                 val illustrationSize: Dp = Components.ILLUSTRATION_SIZE
                 val timelineColumnWidth: Dp = Components.TIMELINE_COLUMN_WIDTH
                 val timelineStroke: Dp = Components.TIMELINE_STROKE
+
+                val lineBadgeLargeFontSize: TextUnit = Typography.LINE_BADGE_LARGE
+                val lineBadgeRegularFontSize: TextUnit = Typography.LINE_BADGE_REGULAR
+                val lineBadgeCompactFontSize: TextUnit = Typography.LINE_BADGE_COMPACT
+
+                const val headerWashAlpha: Float = Alpha.HEADER_WASH_ALPHA
             }
         """.trimIndent() + "\n"
 
@@ -500,7 +591,7 @@ android {
     }
 
     signingConfigs {
-        if (missingReleaseSigning.isEmpty()) {
+        if (!unsignedRelease && missingReleaseSigning.isEmpty()) {
             create("release") {
                 storeFile = file(releaseSigning.getValue("storeFile")!!)
                 storePassword = releaseSigning.getValue("storePassword")
@@ -518,7 +609,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = if (unsignedRelease) null else signingConfigs.findByName("release")
         }
     }
 
@@ -621,6 +712,7 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons.extended)
+    implementation(libs.material.color.utilities)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 

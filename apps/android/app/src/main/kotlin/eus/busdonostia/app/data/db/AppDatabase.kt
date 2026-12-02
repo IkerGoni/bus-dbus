@@ -9,20 +9,19 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 /** Base de datos local. Sin migración destructiva: cada cambio de esquema exige migración. */
 @Database(
-    entities = [FavoriteEntity::class, AlertEntity::class, RecentStopEntity::class, LineColorEntity::class],
-    version = 3,
+    entities = [FavoriteEntity::class, AlertEntity::class, RecentStopEntity::class],
+    version = 4,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun favorites(): FavoriteDao
     abstract fun alerts(): AlertDao
     abstract fun recentStops(): RecentStopDao
-    abstract fun lineColors(): LineColorDao
 
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "busdonostia.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }
@@ -55,5 +54,13 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE alerts ADD COLUMN mode TEXT NOT NULL DEFAULT 'NOTIFICATION'")
+    }
+}
+
+/** v4: el aviso rápido puede omitir una llegada inminente y el catálogo reemplaza la caché de color. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE alerts ADD COLUMN earliestArrivalAtMs INTEGER")
+        db.execSQL("DROP TABLE IF EXISTS line_colors")
     }
 }

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- P1-6 · Linearen xehetasuna: ibilbide-hautatzailea -->
+    <plurals name="lines_itinerary_route">
+        <item quantity="one">%1$s → %2$s · Geltoki %3$d</item>
+        <item quantity="other">%1$s → %2$s · %3$d geltoki</item>
+    </plurals>
+    <plurals name="lines_itinerary_route_no_origin">
+        <item quantity="one">%1$s · Geltoki %2$d</item>
+        <item quantity="other">%1$s · %2$d geltoki</item>
+    </plurals>
+    <plurals name="lines_itinerary_from">
+        <item quantity="one">Irteera: %1$s · Geltoki %2$d</item>
+        <item quantity="other">Irteera: %1$s · %2$d geltoki</item>
+    </plurals>
+    <plurals name="lines_itinerary_a11y">
+        <item quantity="one">Irteera %1$s, helmuga %2$s, geltoki %3$d</item>
+        <item quantity="other">Irteera %1$s, helmuga %2$s, %3$d geltoki</item>
+    </plurals>
+    <string name="lines_itinerary_reverse">Ikusi kontrako noranzkoa</string>
+    <string name="lines_itinerary_choose">Aukeratu ibilbidea</string>
+    <string name="lines_itinerary_empty_title">Ibilbide honek ez du geltokirik katalogoan</string>
+</resources>

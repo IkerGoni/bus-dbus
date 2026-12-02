@@ -1,12 +1,130 @@
 package eus.busdonostia.app.domain
 
 /*
- * A06 · Configurar aviso: borrador, validación y dedup (02-domain-contracts.md §1).
- * Puro: sin Android ni java.*. La UI solo pinta y llama a estas funciones.
+ * A06 · Configurar aviso: borrador, escala por tramos, previsión de disparo, validación y dedup
+ * (02-domain-contracts.md §1). Puro: sin Android ni java.*. La UI solo pinta y llama a estas funciones.
  */
 
-/** Chips rápidos de antelación, sincronizados con el slider. */
-val QUICK_MINUTES = listOf(2, 3, 5, 8, 10, 15)
+/**
+ * Escala por tramos del slider de antelación (P1-1):
+ * 1..15 de 1 en 1 y luego 20..max de 5 en 5 (24 posiciones exactas para 1..60).
+ */
+fun alertSliderSteps(
+    range: IntRange = AlertsConfig().let { it.minMinutesAhead..it.maxMinutesAhead },
+    config: AlertsConfig = AlertsConfig(),
+): List<Int> {
+    if (range.isEmpty()) return emptyList()
+    return buildList {
+        add(range.first)
+        val fineEnd = minOf(range.last, config.sliderFineMaxMinutes)
+        for (minute in maxOf(range.first, 1)..fineEnd) {
+            add(minute)
+        }
+        var coarse = config.sliderCoarseStartMinutes
+        while (coarse <= range.last) {
+            if (coarse >= range.first) add(coarse)
+            coarse += config.sliderCoarseStepMinutes
+        }
+        add(range.last)
+    }.distinct().sorted()
+}
+
+val DEFAULT_ALERT_SLIDER_STEPS: List<Int> = alertSliderSteps()
+
+/** Convierte una posición discreta del slider a minutos reales dentro de [steps]. */
+fun sliderPositionToMinutes(position: Int, steps: List<Int> = DEFAULT_ALERT_SLIDER_STEPS): Int {
+    if (steps.isEmpty()) return AlertsConfig().minMinutesAhead
+    return steps[position.coerceIn(0, steps.lastIndex)]
+}
+
+/** Convierte minutos de antelación a la posición más cercana del slider dentro de [steps]. */
+fun minutesToSliderPosition(minutes: Int, steps: List<Int> = DEFAULT_ALERT_SLIDER_STEPS): Int {
+    if (steps.isEmpty()) return 0
+    var bestIndex = 0
+    var bestDistance = Int.MAX_VALUE
+    for (index in steps.indices) {
+        val distance = kotlin.math.abs(steps[index] - minutes)
+        if (distance < bestDistance) {
+            bestDistance = distance
+            bestIndex = index
+        }
+    }
+    return bestIndex
+}
+
+/**
+ * Fracción [0f, 1f] del slider a partir de la cual los valores son `>= etaMinutes` (tramo inactivo).
+ * Devuelve null si no hay ETA o si toda la escala queda estrictamente por debajo de la ETA.
+ */
+fun sliderEtaInactiveStartFraction(
+    etaMinutes: Int?,
+    steps: List<Int> = DEFAULT_ALERT_SLIDER_STEPS,
+): Float? {
+    if (etaMinutes == null || steps.size < 2) return null
+    val firstInactiveIndex = steps.indexOfFirst { it >= etaMinutes }
+    if (firstInactiveIndex < 0) return null
+    return (firstInactiveIndex.toFloat() / steps.lastIndex.toFloat()).coerceIn(0f, 1f)
+}
+
+/**
+ * Previsión de disparo basada exclusivamente en el dominio relativo del motor y el reloj del móvil
+ * (`fetchedAtMs + minutesAtFetch`), nunca en el campo `hora` publicado por Dbus (P2-1).
+ */
+sealed interface AlertTriggerPreview {
+    /** Sin llegada utilizable (sin ETA, sin servicio, vacío o datos caducados/error). */
+    data object NoEta : AlertTriggerPreview
+
+    /** Antelación >= ETA restante: el motor disparará al guardar («Sonará al guardar»). */
+    data class ImmediateOnSave(val remainingMin: Int) : AlertTriggerPreview
+
+    /** Disparará en el futuro; [triggerAtMs] está anclado al reloj del móvil. */
+    data class Scheduled(
+        val triggerAtMs: Long,
+        val waitMinutes: Int,
+        val remainingMin: Int,
+    ) : AlertTriggerPreview
+}
+
+/**
+ * Calcula la previsión de disparo reutilizando la misma condición relativa que `computeAlertStatus`.
+ */
+fun computeAlertTriggerPreview(
+    arrival: Arrival?,
+    minutesAhead: Int,
+    nowMs: Long,
+    config: AlertsConfig = AlertsConfig(),
+): AlertTriggerPreview {
+    if (arrival == null) return AlertTriggerPreview.NoEta
+    val notifyEarlyMs = config.triggerBufferSec * 1_000L
+    val effectiveRemaining = remainingMinutes(arrival, nowMs + notifyEarlyMs)
+    val currentRemaining = remainingMinutes(arrival, nowMs)
+    if (effectiveRemaining <= minutesAhead) {
+        return AlertTriggerPreview.ImmediateOnSave(remainingMin = currentRemaining)
+    }
+    val arrivalAtMs = estimatedArrivalAtMs(arrival)
+    val triggerAtMs = maxOf(nowMs, arrivalAtMs - minutesAhead * 60_000L - notifyEarlyMs)
+    return AlertTriggerPreview.Scheduled(
+        triggerAtMs = triggerAtMs,
+        waitMinutes = (currentRemaining - minutesAhead).coerceAtLeast(1),
+        remainingMin = currentRemaining,
+    )
+}
+
+/**
+ * Indica si un disparo real llegó tarde por restricción de batería (decisión Iker 2026-11-30):
+ * - Excluye los avisos cuyo disparo inmediato ya estaba previsto al guardar («Sonará al guardar»).
+ * - Reactiva el banner si el bus estaba al menos [AlertsConfig.batteryLateTriggerMinMinutes]
+ *   minuto(s) por debajo del margen elegido (`minutesAhead - remainingAtTriggerMinutes >= umbral`).
+ */
+fun isLateBatteryTrigger(
+    minutesAhead: Int,
+    remainingAtTriggerMinutes: Int,
+    expectedImmediateOnSave: Boolean,
+    config: AlertsConfig = AlertsConfig(),
+): Boolean {
+    if (expectedImmediateOnSave) return false
+    return (minutesAhead - remainingAtTriggerMinutes) >= config.batteryLateTriggerMinMinutes
+}
 
 data class AlertDraft(
     val stopId: String? = null,
@@ -105,23 +223,52 @@ fun AlertRule.withActive(value: Boolean, nowMs: Long): AlertRule =
     if (value) copy(active = true, createdAtMs = nowMs) else copy(active = false)
 
 /**
- * Destinos reales de [lineId] en [stopId]: los de los itinerarios del catálogo que pasan
- * por la parada más los vistos en vivo para esa línea; sin duplicados.
+ * Destino nominal utilizable para filtrar avisos; `null` si está vacío o es el marcador
+ * heredado sin filtro (`Servicio programado`).
  */
-fun lineDestinationsAtStop(catalog: Catalog, stopId: String, lineId: String, arrivals: List<Arrival>): List<String> {
-    val line = normalizeLine(catalog.toPublicLineId(lineId, stopId))
-    val fromCatalog = catalog.itineraries
-        .filter { normalizeLine(it.lineCod) == line && stopId in it.stops }
-        .map { it.destination }
-    val fromLive = arrivals
-        .filter { normalizeLine(catalog.toPublicLineId(it.lineId, stopId)) == line && it.destination.isNotBlank() }
-        .map { it.destination.trim() }
-    return (fromCatalog + fromLive).distinctBy { it.lowercase() }
+fun usableNamedDestination(raw: String?): String? {
+    val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return trimmed.takeUnless { destinationsMatch(it, UNKNOWN_DESTINATION) }
 }
 
 /**
- * Chips de destino de A06: los de la línea en la parada más el elegido (p. ej. precargado
- * desde una llegada que ya no sale), sin repetir aunque cambien las mayúsculas.
+ * Destinos nominales observados en vivo para [lineId] en [stopId] (GPS u horario), sin usar
+ * cadenas del catálogo, blancos ni el marcador heredado `Servicio programado`.
+ *
+ * [lineId] (entrada del usuario o editor) se resuelve a su código público mediante el catálogo
+ * aceptando alias internos en contexto de parada; cada [Arrival.lineId] ya transporta su código
+ * público canónico y se compara con [normalizeLine] igual que [findMatchingArrival], evitando
+ * reinterpretar una línea pública distinta (p. ej. 32 Puio) como alias interno de otra (28).
  */
-fun destinationChoices(destinations: List<String>, chosen: String?): List<String> =
-    (destinations + listOfNotNull(chosen)).distinctBy { it.lowercase() }
+fun lineDestinationsAtStop(catalog: Catalog, stopId: String, lineId: String, arrivals: List<Arrival>): List<String> {
+    val line = normalizeLine(catalog.toPublicLineId(lineId, stopId))
+    if (line.isEmpty()) return emptyList()
+    return buildList {
+        for (arrival in arrivals) {
+            if (normalizeLine(arrival.lineId) != line) continue
+            val headsign = usableNamedDestination(arrival.destination) ?: continue
+            if (none { destinationsMatch(it, headsign) }) add(headsign)
+        }
+    }
+}
+
+/**
+ * Chips de destino nominales de A06: los observados en vivo más el elegido si es un destino
+ * nominal válido (p. ej. guardado en edición o precargado desde una fila real). Deduplica con
+ * `destinationsMatch` y, en caso de coincidencia equivalente, conserva la grafía elegida/guardada.
+ */
+fun destinationChoices(destinations: List<String>, chosen: String?): List<String> {
+    val deduped = ArrayList<String>()
+    for (candidate in destinations) {
+        val usable = usableNamedDestination(candidate) ?: continue
+        if (deduped.none { destinationsMatch(it, usable) }) deduped.add(usable)
+    }
+    val chosenRaw = chosen?.takeIf { usableNamedDestination(it) != null } ?: return deduped
+    val existingIndex = deduped.indexOfFirst { destinationsMatch(it, chosenRaw) }
+    if (existingIndex >= 0) {
+        deduped[existingIndex] = chosenRaw
+    } else {
+        deduped.add(chosenRaw)
+    }
+    return deduped
+}

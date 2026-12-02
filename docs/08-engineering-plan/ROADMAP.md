@@ -1,8 +1,8 @@
 # Roadmap de producto e ingeniería — Badator! (Bus Donostia)
 
-Actualizado: 2026-11-29 · Producto único activo: **Badator!** (app nativa Android, Kotlin + Jetpack Compose).
+Actualizado: 2026-11-30 · Producto único activo: **Badator!** (app nativa Android, Kotlin + Jetpack Compose).
 
-> **Estado de partida (2026-11-29):** `Badator!` `v1.2.0` (`versionCode 3`, modo alarma en avisos y rediseño visual v4) está en la prueba cerrada (`alpha`) de Google Play. El bot de Telegram ([ADR 010](../03-architecture/adrs/010-archivo-bot-telegram.md), tag `archive/bot-2026-11-29`) y la PWA ([ADR 011](../03-architecture/adrs/011-archivo-pwa.md), tag `archive/pwa-2026-11-29`) están archivados. Los avisos siguen siendo exclusivamente de **un solo uso** (decisión 2026-11-29).
+> **Estado de partida (2026-11-30):** `Badator!` `v1.2.0` (`versionCode 3`, modo alarma en avisos y rediseño visual v4) está en la prueba cerrada (`alpha`) de Google Play (observación reportada por Iker el 2026-11-29: `2/14 días con >12 testers activos`; no es estado actual y la confirmación en Play Console sigue pendiente). Sobre el modo alarma, consta una prueba funcional reportada por Iker el 2026-11-29 acotada al escenario probado en `v1.2.0`, sin validación general cerrada en todas las condiciones reales. El bot de Telegram ([ADR 010](../03-architecture/adrs/010-archivo-bot-telegram.md), tag `archive/bot-2026-11-29`) y la PWA ([ADR 011](../03-architecture/adrs/011-archivo-pwa.md), tag `archive/pwa-2026-11-29`) están archivados: el token histórico expuesto en `bot-code.zip` quedó revocado en la [auditoría del 2026-11-23](../07-android-mvp/auditoria-secretos.md), mientras que la revocación reportada el 2026-11-29 del `BOT_TOKEN` que quedaba vigente tras el archivo sigue sin comprobación independiente. Los avisos siguen siendo exclusivamente de **un solo uso** (decisión 2026-11-29).
 
 ---
 
@@ -12,11 +12,12 @@ Actualizado: 2026-11-29 · Producto único activo: **Badator!** (app nativa Andr
 
 **Propietario:** Iker (operación en Play Console y prueba en dispositivo real).
 
-- Completar la prueba cerrada (`alpha`) en Google Play: **12 testers activos durante 14 días**.
-- Revisión nativa del euskera de la ficha de Google Play.
-- Verificación en dispositivo físico de las políticas de privacidad (ES/EU/EN) y del **modo alarma** en avisos.
-- Decidir cierre del draft vacío en `internal` (Play Console) y publicación de `v1.2.0` en GitHub Releases.
-- Revocar el antiguo `BOT_TOKEN` en `@BotFather` (bot archivado).
+- [ ] Completar y confirmar en Google Play Console la prueba cerrada (`alpha`): **12 testers activos durante 14 días** *(observación reportada por Iker el 2026-11-29: `2/14 días con >12 testers activos`; no constituye estado actual ni confirmación oficial de Play)*.
+- [ ] Revisión nativa del euskera de la ficha de Google Play.
+- [ ] Verificación en dispositivo físico de las políticas de privacidad (ES/EU/EN).
+- [ ] Validación general del **modo alarma** en avisos en condiciones reales *(consta prueba funcional acotada al escenario reportado por Iker el 2026-11-29 en `v1.2.0`; la validación general en condiciones reales no se da por completada)*.
+- [ ] Decidir cierre del draft vacío en `internal` (Play Console) y publicación de `v1.2.0` en GitHub Releases.
+- [ ] Confirmar la revocación en `@BotFather` y el borrado local del `BOT_TOKEN` que quedaba vigente tras el archivo del bot ([ADR 010](../03-architecture/adrs/010-archivo-bot-telegram.md)) *(revocación reportada el 2026-11-29, aún no comprobada independientemente; distinta del token histórico expuesto en `bot-code.zip`, ya revocado en la [auditoría del 2026-11-23](../07-android-mvp/auditoria-secretos.md))*.
 
 **Criterio de cierre:** `Badator!` disponible en la pista `production` de Google Play.
 
@@ -26,6 +27,7 @@ Actualizado: 2026-11-29 · Producto único activo: **Badator!** (app nativa Andr
 
 **Foco:** robustez, mantenibilidad de pantallas y rendimiento medido en frío.
 
+- **Sprint 9 · experiencia de aviso única y limpieza visual:** plan en [`sprints/SPRINT-9-v1.3-ux-avisos-y-limpieza.md`](sprints/SPRINT-9-v1.3-ux-avisos-y-limpieza.md) (base `main` `d415d13`, UI de la APK de testing integrada).
 - **Robustez Android (Fase 3 — ya integrada en `main`):** H5/P3, H15, H20 y H21 re-verificados en `v1.2.0` + P5 aplicada (`callTimeout` 8 s en `assets/config.json` y `ConfigTest`). Ver [auditoría de arquitectura](../auditoria/2026-11-arquitectura.md).
 - **Auditoría P7 (`AppContainer`):** extraer `LiveRepository` (`fetchStop`, `fetchStops`, `liveFeeds`, registro de hora y colores) y `MonitoringStarter` (observador de `alerts`) para dejar `AppContainer` como cableado puro (H9).
 - **Auditoría P8 (recomposición y lógica en UI):** claves estables completas en `items(...)`, aislar `nowMs` en A05, mover helpers puros de presentación a `domain/` con tests y deduplicar peticiones en vuelo por parada en `fetchStop` (H10, H11, H16).

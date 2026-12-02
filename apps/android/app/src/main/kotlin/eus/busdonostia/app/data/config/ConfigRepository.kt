@@ -5,6 +5,7 @@ import eus.busdonostia.app.data.Warn
 import eus.busdonostia.app.data.await
 import eus.busdonostia.app.data.logcatWarn
 import eus.busdonostia.app.domain.AlertsConfig
+import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.GeoConfig
 import eus.busdonostia.app.domain.PollingConfig
@@ -77,6 +78,9 @@ class ConfigRepository(
     private val _alertsConfig = MutableStateFlow(state.value.alerts)
     val alertsConfig: StateFlow<AlertsConfig> = _alertsConfig.asStateFlow()
 
+    private val _arrivalDisplayConfig = MutableStateFlow(state.value.arrivalDisplay)
+    val arrivalDisplayConfig: StateFlow<ArrivalDisplayConfig> = _arrivalDisplayConfig.asStateFlow()
+
     private val _geoConfig = MutableStateFlow(state.value.geo)
     val geoConfig: StateFlow<GeoConfig> = _geoConfig.asStateFlow()
 
@@ -87,7 +91,11 @@ class ConfigRepository(
      * Inicializa desde disco (`assets/config.json` y `remote-config.json`) fuera del Main Thread.
      */
     fun initializeFromDisk(loadBundledFn: () -> ApiConfig = { bundled }) {
-        val loaded = runCatching(loadBundledFn)
+        val loaded = runCatching(loadBundledFn).mapCatching { candidate ->
+            val errors = candidate.validate()
+            require(errors.isEmpty()) { "assets/config.json inválida: ${errors.joinToString()}" }
+            candidate
+        }
         bundled = loaded.getOrElse { e ->
             warn("no se pudo leer assets/config.json", e)
             bundled
@@ -109,6 +117,7 @@ class ConfigRepository(
         _pollingConfig.value = next.polling
         _freshnessConfig.value = next.freshness
         _alertsConfig.value = next.alerts
+        _arrivalDisplayConfig.value = next.arrivalDisplay
         _geoConfig.value = next.geo
         _uiLimitsConfig.value = next.uiLimits
     }
@@ -153,8 +162,14 @@ class ConfigRepository(
         null
     } else {
         try {
-            json.decodeFromString(Cached.serializer(), cacheFile.readText())
-                .let { it.copy(config = it.config?.takeIf { c -> c.validate().isEmpty() }) }
+            val decoded = json.decodeFromString(Cached.serializer(), cacheFile.readText())
+            val candidate = decoded.config
+            val errors = candidate?.validate().orEmpty()
+            val valid = candidate?.takeIf { errors.isEmpty() }
+            if (candidate != null && valid == null) {
+                warn("caché de config inválida: se ignora", IllegalArgumentException(errors.joinToString()))
+            }
+            decoded.copy(config = valid)
         } catch (e: Exception) {
             warn("caché de config ilegible: se ignora", e)
             null

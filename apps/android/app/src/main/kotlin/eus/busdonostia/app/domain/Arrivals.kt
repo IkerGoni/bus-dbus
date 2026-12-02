@@ -11,8 +11,14 @@ fun remainingMinutes(arrival: Arrival, nowMs: Long): Int {
     return maxOf(0, arrival.minutesAtFetch - elapsedMin)
 }
 
+fun estimatedArrivalAtMs(arrival: Arrival): Long =
+    arrival.fetchedAtMs + arrival.minutesAtFetch * 60_000L
+
 /** Marcador del bot cuando no había destino real al crear el aviso: no filtra. */
 const val UNKNOWN_DESTINATION = "Servicio programado"
+
+/** Formato estricto 24 h `HH:mm` emitido por el campo `hora` de Dbus. */
+val CLOCK_TIME_24H = Regex("^([01]\\d|2[0-3]):([0-5]\\d)$")
 
 private val SPACES = Regex("\\s+")
 private val SEPARATOR_SPACES = Regex("\\s*([-/])\\s*")

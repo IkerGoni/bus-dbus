@@ -1,0 +1,10 @@
+<resources>
+    <string name="card_expanded">Desplegado</string>
+    <string name="card_collapsed">Plegado</string>
+    <string name="card_collapse">Plegar</string>
+    <string name="card_expand">Desplegar</string>
+    <string name="home_open_stop">Abrir parada</string>
+    <string name="home_arrivals_retry">Sin actualizar · %1$s · Reintentar</string>
+    <string name="alert_active_switch_for">%1$s · Aviso activo de la línea %2$s hacia %3$s</string>
+    <string name="alert_waiting_for_bus">Esperando bus</string>
+</resources>

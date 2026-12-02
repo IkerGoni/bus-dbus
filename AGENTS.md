@@ -84,14 +84,14 @@ Además de las reglas de datos y dominio anteriores:
 ## Verificación
 
 ```bash
-pnpm run verify            # lint + typecheck + guard de identidad + 54 tests de packages/**
-pnpm run verify:offline    # idéntico hoy: ninguno de los 54 tests usa red
+pnpm run verify            # lint + typecheck + guard de identidad + 55 tests de packages/**
+pnpm run verify:offline    # idéntico hoy: ninguno de los 55 tests usa red
 ```
 
 Android (toolchain en `apps/android/README.md`):
 
 ```bash
-cd apps/android && ./gradlew check assembleDebug   # lint + 191 (debug) / 179 (release) JVM por variante + APK debug
+cd apps/android && ./gradlew check assembleDebug   # lint + 249 (debug) / 190 (release) JVM por variante + APK debug
 ```
 
 No cubre Android (se verifica con `gradlew`). Los

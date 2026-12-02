@@ -10,7 +10,10 @@
       "detailFadeInMs": 220,
       "detailSlideOutMs": 220,
       "detailFadeOutMs": 180,
-      "detailSlideFraction": 0.166
+      "detailSlideFraction": 0.166,
+      "detailPushFraction": 1.0,
+      "detailParallaxFraction": 0.25,
+      "detailExitScale": 0.96
     },
     "transitions": {
       "arrivalsStateFadeInMs": 220,
@@ -32,6 +35,9 @@
       "springNoBounceDamping": 1.0,
       "springMediumBounceDamping": 0.5,
       "springMediumStiffness": 1500.0,
+      "accordionSpringStiffness": 400.0,
+      "accordionChevronDamping": 0.85,
+      "accordionChevronRotationDeg": 180.0,
       "searchClearScaleFactor": 0.8,
       "chipIndicatorStartScale": 0.6
     },
@@ -39,7 +45,10 @@
       "durationMs": 1100,
       "shimmerDurationMs": 1200,
       "minAlpha": 0.3,
-      "maxAlpha": 1.0
+      "maxAlpha": 1.0,
+      "radarMinScale": 0.55,
+      "radarMaxScale": 1.3,
+      "radarMaxAlpha": 0.32
     },
     "stagger": {
       "itemDelayMs": 35,
@@ -47,9 +56,23 @@
     },
     "celebration": {
       "particlesDurationMs": 800
+    },
+    "statusBarScrim": {
+      "statusBarScrimHeightMultiplier": 1.15,
+      "statusBarScrimTopAlpha": 0.92,
+      "statusBarScrimMidAlpha": 0.55
     }
   },
   "style": {
+    "opacity": {
+      "chromeHeaderTrailingAlpha": 0.92,
+      "stickyHeaderAlpha": 0.94,
+      "modalScrimAlpha": 0.32,
+      "lineBadgeBorderAlpha": 0.1
+    },
+    "layout": {
+      "stopPickerHeightFraction": 0.92
+    },
     "spacingDp": {
       "xxs": 6,
       "xs": 4,
@@ -71,12 +94,14 @@
       "timelineTerminalNode": 8,
       "timelineIntermediateNode": 6,
       "liveSignalDot": 8,
+      "arrivalLiveDot": 6,
       "lineBadgeMinWidth": 36,
       "lineBadgeSize": 28,
       "lineBadgeLarge": 40,
       "chipVisualHeight": 32,
       "touchTargetMin": 48,
       "headerMinHeight": 56,
+      "stopDiagnosticHeight": 20,
       "skeletonRowHeight": 72,
       "heroSkeletonHeight": 144,
       "alertSkeletonHeight": 116,
@@ -96,6 +121,14 @@
       "illustrationSize": 96,
       "timelineColumnWidth": 32,
       "timelineStroke": 4
+    },
+    "typographySp": {
+      "lineBadgeLarge": 15,
+      "lineBadgeRegular": 12,
+      "lineBadgeCompact": 10
+    },
+    "alpha": {
+      "headerWashAlpha": 0.08
     }
   }
 }
