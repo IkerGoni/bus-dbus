@@ -131,21 +131,21 @@ class BatteryGuideLabelTest {
         val cases = listOf(
             LocaleExpectation(
                 tag = "es",
-                launcherLabel = "Bus Donostia (no oficial)",
-                selectStep = "1. Abre los ajustes de batería y busca Bus Donostia (no oficial) en la lista de aplicaciones.",
-                unrestrictedStep = "2. Elige «Sin restricciones» o desactiva la optimización para Bus Donostia (no oficial).",
+                launcherLabel = "Badator! (no oficial)",
+                selectStep = "1. Abre los ajustes de batería y busca Badator! (no oficial) en la lista de aplicaciones.",
+                unrestrictedStep = "2. Elige «Sin restricciones» o desactiva la optimización para Badator! (no oficial).",
             ),
             LocaleExpectation(
                 tag = "eu",
-                launcherLabel = "Bus Donostia (ez-ofiziala)",
-                selectStep = "1. Ireki bateriaren ezarpenak eta bilatu Bus Donostia (ez-ofiziala) aplikazioen zerrendan.",
-                unrestrictedStep = "2. Aukeratu «Murrizketarik gabe» edo desgaitu Bus Donostia (ez-ofiziala) aplikazioaren optimizazioa.",
+                launcherLabel = "Badator! (ez-ofiziala)",
+                selectStep = "1. Ireki bateriaren ezarpenak eta bilatu Badator! (ez-ofiziala) aplikazioen zerrendan.",
+                unrestrictedStep = "2. Aukeratu «Murrizketarik gabe» edo desgaitu Badator! (ez-ofiziala) aplikazioaren optimizazioa.",
             ),
             LocaleExpectation(
                 tag = "en",
-                launcherLabel = "Bus Donostia (unofficial)",
-                selectStep = "1. Open battery settings and find Bus Donostia (unofficial) in the list of apps.",
-                unrestrictedStep = "2. Choose “Unrestricted” or turn off battery optimization for Bus Donostia (unofficial).",
+                launcherLabel = "Badator! (unofficial)",
+                selectStep = "1. Open battery settings and find Badator! (unofficial) in the list of apps.",
+                unrestrictedStep = "2. Choose “Unrestricted” or turn off battery optimization for Badator! (unofficial).",
             ),
         )
 
@@ -164,8 +164,8 @@ class BatteryGuideLabelTest {
             )
             assertEquals("Paso 1 (${expected.tag})", expected.selectStep, steps.selectStep)
             assertEquals("Paso 2 genérico (${expected.tag})", expected.unrestrictedStep, steps.guidanceStep)
-            assertFalse(steps.selectStep.contains("badator", ignoreCase = true))
-            assertFalse(steps.guidanceStep.contains("badator", ignoreCase = true))
+            assertTrue(steps.selectStep.contains(expected.launcherLabel))
+            assertTrue(steps.guidanceStep.contains(expected.launcherLabel))
         }
     }
 
@@ -180,7 +180,7 @@ class BatteryGuideLabelTest {
             manufacturer = "Samsung",
         )
         assertEquals(
-            "1. Abre los ajustes de batería y busca Bus Donostia (no oficial) en la lista de aplicaciones.",
+            "1. Abre los ajustes de batería y busca Badator! (no oficial) en la lista de aplicaciones.",
             samsung.selectStep,
         )
         assertEquals(esContext.getString(R.string.battery_guide_step_samsung), samsung.guidanceStep)
@@ -193,7 +193,7 @@ class BatteryGuideLabelTest {
                 manufacturer = oem,
             )
             assertEquals(
-                "1. Abre los ajustes de batería y busca Bus Donostia (no oficial) en la lista de aplicaciones.",
+                "1. Abre los ajustes de batería y busca Badator! (no oficial) en la lista de aplicaciones.",
                 xiaomi.selectStep,
             )
             assertEquals(esContext.getString(R.string.battery_guide_step_xiaomi), xiaomi.guidanceStep)
@@ -216,11 +216,11 @@ class BatteryGuideLabelTest {
         )
 
         assertEquals(
-            "1. Ireki bateriaren ezarpenak eta bilatu Bus Donostia (no oficial) aplikazioen zerrendan.",
+            "1. Ireki bateriaren ezarpenak eta bilatu Badator! (no oficial) aplikazioen zerrendan.",
             steps.selectStep,
         )
         assertEquals(
-            "2. Aukeratu «Murrizketarik gabe» edo desgaitu Bus Donostia (no oficial) aplikazioaren optimizazioa.",
+            "2. Aukeratu «Murrizketarik gabe» edo desgaitu Badator! (no oficial) aplikazioaren optimizazioa.",
             steps.guidanceStep,
         )
         assertFalse(steps.selectStep.contains("ez-ofiziala"))
@@ -239,11 +239,11 @@ class BatteryGuideLabelTest {
         )
 
         assertEquals(
-            "1. Ireki bateriaren ezarpenak eta bilatu Bus Donostia (no oficial) aplikazioen zerrendan.",
+            "1. Ireki bateriaren ezarpenak eta bilatu Badator! (no oficial) aplikazioen zerrendan.",
             steps.selectStep,
         )
         assertEquals(
-            "2. Aukeratu «Murrizketarik gabe» edo desgaitu Bus Donostia (no oficial) aplikazioaren optimizazioa.",
+            "2. Aukeratu «Murrizketarik gabe» edo desgaitu Badator! (no oficial) aplikazioaren optimizazioa.",
             steps.guidanceStep,
         )
     }
@@ -263,11 +263,11 @@ class BatteryGuideLabelTest {
             manufacturer = "Google",
         )
         assertEquals(
-            "1. Ireki bateriaren ezarpenak eta bilatu Bus Donostia (no oficial) aplikazioen zerrendan.",
+            "1. Ireki bateriaren ezarpenak eta bilatu Badator! (no oficial) aplikazioen zerrendan.",
             unsupportedSystem.selectStep,
         )
         assertEquals(
-            "2. Aukeratu «Murrizketarik gabe» edo desgaitu Bus Donostia (no oficial) aplikazioaren optimizazioa.",
+            "2. Aukeratu «Murrizketarik gabe» edo desgaitu Badator! (no oficial) aplikazioaren optimizazioa.",
             unsupportedSystem.guidanceStep,
         )
 
@@ -278,11 +278,11 @@ class BatteryGuideLabelTest {
             manufacturer = "Google",
         )
         assertEquals(
-            "1. Ireki bateriaren ezarpenak eta bilatu Bus Donostia (unofficial) aplikazioen zerrendan.",
+            "1. Ireki bateriaren ezarpenak eta bilatu Badator! (unofficial) aplikazioen zerrendan.",
             multiLocaleFallback.selectStep,
         )
         assertEquals(
-            "2. Aukeratu «Murrizketarik gabe» edo desgaitu Bus Donostia (unofficial) aplikazioaren optimizazioa.",
+            "2. Aukeratu «Murrizketarik gabe» edo desgaitu Badator! (unofficial) aplikazioaren optimizazioa.",
             multiLocaleFallback.guidanceStep,
         )
 
@@ -292,11 +292,11 @@ class BatteryGuideLabelTest {
             manufacturer = "Google",
         )
         assertEquals(
-            "1. Abre los ajustes de batería y busca Bus Donostia (ez-ofiziala) en la lista de aplicaciones.",
+            "1. Abre los ajustes de batería y busca Badator! (ez-ofiziala) en la lista de aplicaciones.",
             appEsSystemEu.selectStep,
         )
         assertEquals(
-            "2. Elige «Sin restricciones» o desactiva la optimización para Bus Donostia (ez-ofiziala).",
+            "2. Elige «Sin restricciones» o desactiva la optimización para Badator! (ez-ofiziala).",
             appEsSystemEu.guidanceStep,
         )
     }

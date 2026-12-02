@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Bus Donostia</string>
-    <!-- Launcher label and Play Store name: unofficial status goes in the name (A5-08). Inside the app, header reads "Bus Donostia". -->
-    <string name="app_launcher_name">Bus Donostia (unofficial)</string>
+    <string name="app_name">Badator!</string>
+    <!-- Launcher label and system name: unofficial status goes in the name (A5-08). Inside the app, header reads "Badator!". -->
+    <string name="app_launcher_name">Badator! (unofficial)</string>
 
     <string name="nav_home">Home</string>
     <string name="nav_stops">Stops</string>

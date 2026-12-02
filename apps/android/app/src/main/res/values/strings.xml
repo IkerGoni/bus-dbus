@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Bus Donostia</string>
-    <!-- Label del launcher y nombre en Play: la no oficialidad va en el nombre (A5-08). Dentro de la app, cabecera «Bus Donostia». -->
-    <string name="app_launcher_name">Bus Donostia (no oficial)</string>
+    <string name="app_name">Badator!</string>
+    <!-- Label del launcher y nombre en sistema: la no oficialidad va en el nombre (A5-08). Dentro de la app, cabecera «Badator!». -->
+    <string name="app_launcher_name">Badator! (no oficial)</string>
 
     <string name="nav_home">Inicio</string>
     <string name="nav_stops">Paradas</string>
