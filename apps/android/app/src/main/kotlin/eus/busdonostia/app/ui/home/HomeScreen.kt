@@ -26,7 +26,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -45,8 +47,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -125,7 +129,32 @@ import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+
+private const val HOME_NEXT_ALERT_ITEM_KEY = "next"
+
+/**
+ * Extrae las marcas `fetchedAtMs` de llegadas reales únicamente de tarjetas actualmente visibles en
+ * el viewport de `LazyColumn` y fuera de búsqueda activa.
+ */
+internal fun visibleHomeLiveFetchedAtMs(
+    query: String,
+    visibleItemKeys: Set<Any>,
+    expandedCard: FavoriteStopCard?,
+    nextAlertView: ArrivalsView?,
+    hasNextAlertArrival: Boolean,
+): List<Long> {
+    if (query.isNotBlank()) return emptyList()
+    return buildList {
+        if (expandedCard != null && expandedCard.key in visibleItemKeys) {
+            liveAvailableFetchedAtMs(expandedCard.view, expandedCard.rows.isNotEmpty())?.let(::add)
+        }
+        if (HOME_NEXT_ALERT_ITEM_KEY in visibleItemKeys) {
+            liveAvailableFetchedAtMs(nextAlertView, hasNextAlertArrival)?.let(::add)
+        }
+    }
+}
 
 /** A01 · Inicio: próximo aviso, paradas favoritas en vivo y búsqueda universal (paradas y líneas). */
 @Composable
@@ -170,18 +199,6 @@ fun HomeScreen(
         active = state.query.isNotEmpty() || searchFocused,
         update = HostUiBlockerController::setSearchActive,
     )
-    val visibleLiveFetchedAtMs = if (state.query.isBlank()) {
-        liveAvailableFetchedAtMs(expandedCard?.view, expandedCard?.rows?.isNotEmpty() == true)
-            ?: liveAvailableFetchedAtMs(state.nextAlertView, state.nextAlert?.nextArrival != null)
-    } else {
-        null
-    }
-    LaunchedEffect(visibleLiveFetchedAtMs, lifecycleOwner) {
-        val fetchedAtMs = visibleLiveFetchedAtMs ?: return@LaunchedEffect
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            container?.recordVisibleArrivals(fetchedAtMs)
-        }
-    }
     var system by remember { mutableStateOf(readSystemStatus(context)) }
     LifecycleResumeEffect(Unit) {
         system = readSystemStatus(context)
@@ -239,6 +256,7 @@ fun HomeScreen(
         showSettingsIndicator = shouldShowSettingsIndicator(system, state.clockDriftDetected),
         expandedWalkMinutes = expandedWalkMinutes,
         onSearchFocusChange = { searchFocused = it },
+        onVisibleLiveArrivals = { fetchedAtMs -> container?.recordVisibleArrivals(fetchedAtMs) },
         seasonalHeaderEffect = {
             if (container != null) {
                 val seasonalConfig by container.configRepository.seasonalConfig.collectAsStateWithLifecycle()
@@ -275,9 +293,36 @@ internal fun HomeContent(
     expandedWalkMinutes: Int? = null,
     closest: CatalogStop? = null,
     onSearchFocusChange: (Boolean) -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
+    onVisibleLiveArrivals: (Long) -> Unit = {},
     seasonalHeaderEffect: @Composable BoxScope.() -> Unit = {},
 ) {
     val bottomDockInset = LocalBottomDockInset.current
+    val currentState by rememberUpdatedState(state)
+    val currentExpandedKey by rememberUpdatedState(expandedKey)
+    val currentOnVisibleLiveArrivals by rememberUpdatedState(onVisibleLiveArrivals)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(listState, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow {
+                val ui = currentState
+                val activeExpandedKey = currentExpandedKey
+                val expandedCard = ui.favorites.firstOrNull { it.key == activeExpandedKey }
+                val visibleKeys = listState.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key }
+                visibleHomeLiveFetchedAtMs(
+                    query = ui.query,
+                    visibleItemKeys = visibleKeys,
+                    expandedCard = expandedCard,
+                    nextAlertView = ui.nextAlertView,
+                    hasNextAlertArrival = ui.nextAlert?.nextArrival != null,
+                )
+            }
+                .distinctUntilChanged()
+                .collect { timestamps ->
+                    timestamps.forEach(currentOnVisibleLiveArrivals)
+                }
+        }
+    }
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -331,7 +376,8 @@ internal fun HomeContent(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     LazyColumn(
-                        Modifier.fillMaxSize().consumeWindowInsets(PaddingValues(bottom = bottomDockInset)),
+                        state = listState,
+                        modifier = Modifier.fillMaxSize().consumeWindowInsets(PaddingValues(bottom = bottomDockInset)),
                         contentPadding = PaddingValues(
                             start = DesignTokens.spacingLg,
                             end = DesignTokens.spacingLg,
@@ -344,7 +390,7 @@ internal fun HomeContent(
                             item(key = "next-label", contentType = "section_label") {
                                 SectionLabel(stringResource(R.string.home_next_alert), horizontalPadding = 0.dp)
                             }
-                            item(key = "next", contentType = "next_alert") {
+                            item(key = HOME_NEXT_ALERT_ITEM_KEY, contentType = "next_alert") {
                                 NextAlertCard(
                                     item = next,
                                     view = state.nextAlertView,

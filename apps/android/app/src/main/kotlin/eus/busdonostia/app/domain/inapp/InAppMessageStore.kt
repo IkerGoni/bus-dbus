@@ -26,14 +26,13 @@ interface InAppMessageStore {
         pendingWhatsNewVersionCode: Int?,
     ): Boolean
 
-    suspend fun reserveAnnouncement(
-        marker: ConsumedAnnouncementMarker,
-        nowMs: Long,
-    ): Boolean
+    suspend fun reserveAnnouncement(marker: ConsumedAnnouncementMarker): Boolean
 
     suspend fun reserveWhatsNew(versionCode: Int): Boolean
 
     suspend fun recordArrivalDay(localDateKey: String): Boolean
 
     suspend fun reserveReviewAttempt(nowMs: Long): Boolean
+
+    suspend fun restoreReviewAttempt(previousMs: Long?): Boolean
 }

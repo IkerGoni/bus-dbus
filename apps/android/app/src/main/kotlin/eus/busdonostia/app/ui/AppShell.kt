@@ -730,6 +730,7 @@ fun AppShell(
             hostUi = hostUi,
             inAppConfig = inAppConfig,
             reviewGateway = container.reviewGateway,
+            nowMs = container::currentTimeMs,
             onNavigate = { destination ->
                 when (destination) {
                     InAppActionDestination.HOME -> navigateTo(Destination.HOME)

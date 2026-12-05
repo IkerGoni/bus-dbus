@@ -2,6 +2,7 @@ package eus.busdonostia.app.domain.inapp
 
 import eus.busdonostia.app.domain.InAppMessagingConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Coordinador en proceso de mensajería in-app (KMP puro). Serializa lectura, evaluación, reserva
@@ -30,6 +32,7 @@ class InAppMessageCoordinator(
     private val _sessionGeneration = MutableStateFlow(1L)
 
     private var lastAutomaticShownGeneration: Long = 0L
+    private var reviewInFlight: Boolean = false
     private var initialized: Boolean = false
     private var cachedInstallOrigin: InstallOrigin = InstallOrigin.CLEAN_OR_AMBIGUOUS
     private var cachedVersionCode: Int = currentVersionCodeProvider()
@@ -56,8 +59,12 @@ class InAppMessageCoordinator(
         currentHostUi: () -> HostUiContext,
         launchReview: suspend () -> ReviewLaunchResult,
     ) {
-        var shouldLaunchReview = false
+        var reviewAttemptToLaunch = false
+        var previousReviewAttemptMs: Long? = null
+        var previousShownGeneration = 0L
+        var candidateGeneration = 0L
         mutex.withLock {
+            if (reviewInFlight) return@withLock
             val persisted = ensureInitializedLocked() ?: return@withLock
             val generation = _sessionGeneration.value
             val initialHostUi = currentHostUi()
@@ -76,6 +83,10 @@ class InAppMessageCoordinator(
             ) ?: return@withLock
 
             val reserveNow = nowMs()
+            if (candidate is AutomaticCandidate.Review) {
+                previousReviewAttemptMs = persisted.lastReviewAttemptMs
+                previousShownGeneration = lastAutomaticShownGeneration
+            }
             val reserved = safeStoreWrite {
                 when (candidate) {
                     is AutomaticCandidate.Announcement -> store.reserveAnnouncement(
@@ -84,7 +95,6 @@ class InAppMessageCoordinator(
                             revision = candidate.config.revision,
                             endEpochMs = candidate.config.endEpochMs,
                         ),
-                        nowMs = reserveNow,
                     )
                     is AutomaticCandidate.WhatsNew -> store.reserveWhatsNew(candidate.versionCode)
                     AutomaticCandidate.Review -> store.reserveReviewAttempt(reserveNow)
@@ -96,6 +106,9 @@ class InAppMessageCoordinator(
             val revalidatedConfig = configProvider()
             val revalidatedNow = nowMs()
             if (revalidatedHostUi.blocksAutomaticInApp() || _activePresentation.value != null) {
+                if (candidate is AutomaticCandidate.Review) {
+                    safeStoreWrite { store.restoreReviewAttempt(previousReviewAttemptMs) }
+                }
                 return@withLock
             }
             when (candidate) {
@@ -123,21 +136,38 @@ class InAppMessageCoordinator(
                 }
                 AutomaticCandidate.Review -> {
                     if (!revalidatedConfig.review.enabled || !isReviewAvailable()) {
+                        safeStoreWrite { store.restoreReviewAttempt(previousReviewAttemptMs) }
                         return@withLock
                     }
-                    lastAutomaticShownGeneration = generation
-                    onEvent(InAppTelemetryEvent.REVIEW_ATTEMPTED)
-                    shouldLaunchReview = true
+                    reviewInFlight = true
+                    candidateGeneration = generation
+                    reviewAttemptToLaunch = true
                 }
             }
         }
-        if (shouldLaunchReview) {
-            try {
+        if (!reviewAttemptToLaunch) return
+        var outcome: ReviewLaunchResult? = null
+        try {
+            outcome = try {
                 launchReview()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // La pasarela de valoración es mejor esfuerzo; nunca rompe la app.
+                ReviewLaunchResult.Failed()
+            }
+        } finally {
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    reviewInFlight = false
+                    val result = outcome
+                    if (result is ReviewLaunchResult.Launched || result is ReviewLaunchResult.QuotaSkipped) {
+                        lastAutomaticShownGeneration = candidateGeneration
+                        onEvent(InAppTelemetryEvent.REVIEW_ATTEMPTED)
+                    } else {
+                        lastAutomaticShownGeneration = previousShownGeneration
+                        safeStoreWrite { store.restoreReviewAttempt(previousReviewAttemptMs) }
+                    }
+                }
             }
         }
     }
@@ -167,9 +197,13 @@ class InAppMessageCoordinator(
         }
     }
 
-    /** Revalida cualquier diálogo automático activo si cambia la configuración o avanza el reloj. */
-    fun revalidateActive() {
+    /** Revalida cualquier diálogo activo si cambia la configuración, el reloj o los bloqueadores UI. */
+    fun revalidateActive(hostUi: HostUiContext? = null) {
         val current = _activePresentation.value ?: return
+        if (!current.isManual && hostUi?.shouldDiscardActiveAutomaticInApp() == true) {
+            clearIfMatching(current)
+            return
+        }
         val valid = isPresentationStillValid(
             presentation = current,
             config = configProvider(),
@@ -179,6 +213,39 @@ class InAppMessageCoordinator(
         if (!valid) {
             clearIfMatching(current)
         }
+    }
+
+    /** Descarta cualquier diálogo automático abierto si el host entra en estado suprimido. */
+    fun dismissAutomaticIfSuppressed(hostUi: HostUiContext) {
+        if (!hostUi.shouldDiscardActiveAutomaticInApp()) return
+        val current = _activePresentation.value ?: return
+        if (!current.isManual) {
+            clearIfMatching(current)
+        }
+    }
+
+    /** Descarta cualquier diálogo automático en curso ante una entrada externa por notificación o deep link. */
+    fun dismissAutomaticIfExternalEntry() {
+        val current = _activePresentation.value ?: return
+        if (!current.isManual) {
+            clearIfMatching(current)
+        }
+    }
+
+    /** Valida vigencia antes de ejecutar el CTA; si caducó, cierra sin navegar. */
+    fun tryConfirmAction(presentation: InAppPresentation): Boolean {
+        val valid = isPresentationStillValid(
+            presentation = presentation,
+            config = configProvider(),
+            currentVersionCode = currentVersionCodeProvider(),
+            nowMs = nowMs(),
+        )
+        if (!valid) {
+            clearIfMatching(presentation)
+            return false
+        }
+        dismissActive()
+        return true
     }
 
     /** Cierra la presentación activa consumiéndola y registrando su descarte. */

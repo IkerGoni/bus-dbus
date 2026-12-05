@@ -4,7 +4,6 @@ import android.content.SharedPreferences
 import eus.busdonostia.app.domain.inapp.ConsumedAnnouncementMarker
 import eus.busdonostia.app.domain.inapp.InAppMessageStore
 import eus.busdonostia.app.domain.inapp.InAppPersistedState
-import eus.busdonostia.app.domain.inapp.pruneExpiredConsumed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -41,18 +40,16 @@ class SharedPreferencesInAppMessageStore(
         )
     }
 
-    override suspend fun reserveAnnouncement(
-        marker: ConsumedAnnouncementMarker,
-        nowMs: Long,
-    ): Boolean = updateState { current ->
-        val pruned = pruneExpiredConsumed(current.consumedAnnouncements, nowMs)
-        val updated = if (pruned.any { it.id == marker.id && it.revision == marker.revision }) {
-            pruned
-        } else {
-            pruned + marker
+    override suspend fun reserveAnnouncement(marker: ConsumedAnnouncementMarker): Boolean =
+        updateState { current ->
+            val existing = current.consumedAnnouncements
+            val updated = if (existing.any { it.id == marker.id && it.revision == marker.revision }) {
+                existing
+            } else {
+                existing + marker
+            }
+            current.copy(consumedAnnouncements = updated)
         }
-        current.copy(consumedAnnouncements = updated)
-    }
 
     override suspend fun reserveWhatsNew(versionCode: Int): Boolean = updateState { current ->
         current.copy(
@@ -70,6 +67,10 @@ class SharedPreferencesInAppMessageStore(
 
     override suspend fun reserveReviewAttempt(nowMs: Long): Boolean = updateState { current ->
         current.copy(lastReviewAttemptMs = nowMs)
+    }
+
+    override suspend fun restoreReviewAttempt(previousMs: Long?): Boolean = updateState { current ->
+        current.copy(lastReviewAttemptMs = previousMs)
     }
 
     private suspend fun updateState(transform: (InAppPersistedState) -> InAppPersistedState): Boolean =

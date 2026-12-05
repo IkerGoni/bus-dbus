@@ -38,6 +38,7 @@ import eus.busdonostia.app.ui.system.openExternalUrlResult
 import eus.busdonostia.app.ui.system.playStoreUrl
 import eus.busdonostia.app.ui.system.shareAppChooserIntent
 import eus.busdonostia.app.ui.theme.DesignTokens
+import kotlinx.coroutines.delay
 
 private tailrec fun Context.findActivityOrNull(): Activity? = when (this) {
     is Activity -> this
@@ -58,9 +59,12 @@ fun InAppMessageHost(
     onNavigate: (InAppActionDestination) -> Unit,
     reviewGateway: InAppReviewGateway = UnavailableInAppReviewGateway(),
     openExternalIntent: ((Intent) -> Boolean)? = null,
+    nowMs: () -> Long = System::currentTimeMillis,
+    waitUntilExpiry: suspend (Long) -> Unit = { delay(it) },
 ) {
     val currentHostUi by rememberUpdatedState(hostUi)
     val currentOnNavigate by rememberUpdatedState(onNavigate)
+    val currentNowMs by rememberUpdatedState(nowMs)
     val stateVersion by coordinator.stateVersion.collectAsStateWithLifecycle()
     val sessionGeneration by coordinator.sessionGeneration.collectAsStateWithLifecycle()
     val presentation by coordinator.activePresentation.collectAsStateWithLifecycle()
@@ -76,8 +80,36 @@ fun InAppMessageHost(
 
     LaunchedEffect(inAppConfig, presentation) {
         if (presentation != null) {
-            coordinator.revalidateActive()
+            coordinator.revalidateActive(currentHostUi)
         }
+    }
+
+    val currentPresentation = presentation
+    LaunchedEffect(currentPresentation, hostUi) {
+        if (currentPresentation != null && !currentPresentation.isManual && hostUi.shouldDiscardActiveAutomaticInApp()) {
+            coordinator.dismissAutomaticIfSuppressed(hostUi)
+        }
+    }
+
+    val activeAnnouncement = presentation as? InAppPresentation.Announcement
+    val effectiveAnnouncementEndMs = if (activeAnnouncement != null) {
+        inAppConfig.allAnnouncements()
+            .firstOrNull {
+                it.id == activeAnnouncement.config.id && it.revision == activeAnnouncement.config.revision
+            }?.endEpochMs ?: activeAnnouncement.config.endEpochMs
+    } else {
+        null
+    }
+
+    LaunchedEffect(activeAnnouncement, effectiveAnnouncementEndMs) {
+        val endMs = effectiveAnnouncementEndMs ?: return@LaunchedEffect
+        val remainingMs = endMs - currentNowMs()
+        if (remainingMs <= 0L) {
+            coordinator.revalidateActive(currentHostUi)
+            return@LaunchedEffect
+        }
+        waitUntilExpiry(remainingMs)
+        coordinator.revalidateActive(currentHostUi)
     }
 
     LaunchedEffect(hostUi, sessionId, sessionGeneration, stateVersion, inAppConfig, reviewGateway) {
@@ -101,7 +133,9 @@ fun InAppMessageHost(
         }
     }
 
-    val visiblePresentation = presentation
+    val visiblePresentation = currentPresentation?.takeIf {
+        it.isManual || !hostUi.suppressesActiveAutomaticInApp()
+    }
     if (visiblePresentation != null && hostUi.isActivityResumed && hostUi.isWindowFocused) {
         LaunchedEffect(visiblePresentation) {
             coordinator.confirmImpression(visiblePresentation)
@@ -113,8 +147,9 @@ fun InAppMessageHost(
             presentation = visiblePresentation,
             onDismiss = coordinator::dismissActive,
             onAction = { destination ->
-                coordinator.dismissActive()
-                currentOnNavigate(destination)
+                if (coordinator.tryConfirmAction(visiblePresentation)) {
+                    currentOnNavigate(destination)
+                }
             },
             onShare = { title, message ->
                 val opened = currentOpenExternal(shareAppChooserIntent(title, message))

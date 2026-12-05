@@ -45,8 +45,14 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableBusDonostiaEdgeToEdge()
         super.onCreate(savedInstanceState)
-        externalEntrySource = resolveEntrySource(intent)
+        externalEntrySource = savedInstanceState
+            ?.getString(STATE_EXTERNAL_ENTRY_SOURCE)
+            ?.let { savedName -> EntrySource.entries.firstOrNull { it.name == savedName } }
+            ?: resolveEntrySource(intent)
         val container = (application as BusDonostiaApp).container
+        if (externalEntrySource != EntrySource.NORMAL) {
+            container.inAppCoordinator.dismissAutomaticIfExternalEntry()
+        }
         val settings = container.settings
         setContent {
             val themeMode by settings.theme.collectAsStateWithLifecycle()
@@ -102,8 +108,14 @@ class MainActivity : AppCompatActivity() {
         val source = resolveEntrySource(intent)
         externalEntrySource = source
         if (source != EntrySource.NORMAL) {
+            (application as BusDonostiaApp).container.inAppCoordinator.dismissAutomaticIfExternalEntry()
             externalIntentEvent = (++nextExternalIntentSeq) to Intent(intent)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_EXTERNAL_ENTRY_SOURCE, externalEntrySource.name)
     }
 
     override fun onStart() {
@@ -118,5 +130,9 @@ class MainActivity : AppCompatActivity() {
         }
         (application as BusDonostiaApp).container.monitoring.onActivityStopped()
         super.onStop()
+    }
+
+    private companion object {
+        const val STATE_EXTERNAL_ENTRY_SOURCE = "eus.busdonostia.app.state.EXTERNAL_ENTRY_SOURCE"
     }
 }

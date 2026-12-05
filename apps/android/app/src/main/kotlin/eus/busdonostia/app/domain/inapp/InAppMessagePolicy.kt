@@ -19,15 +19,6 @@ data class InAppEvaluationInput(
 )
 
 /**
- * Conserva todos los marcadores de comunicados cuya ventana sigue vigente (`endEpochMs > nowMs`)
- * y poda únicamente los ya caducados.
- */
-fun pruneExpiredConsumed(
-    markers: List<ConsumedAnnouncementMarker>,
-    nowMs: Long,
-): List<ConsumedAnnouncementMarker> = markers.filter { it.endEpochMs > nowMs }
-
-/**
  * Determina el origen de la ejecución actual a partir de la versión persistida y de los
  * metadatos de instalación del sistema cuando aún no existe historial en el almacén.
  */
