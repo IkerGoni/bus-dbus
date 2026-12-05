@@ -10,6 +10,7 @@ import eus.busdonostia.app.domain.WhatsNewConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -22,6 +23,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Collections
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
@@ -1226,10 +1228,300 @@ class InAppEngineTest {
         }
     }
 
+    @Test
+    fun staleWriteGateReemplazoYCierreNoPermitenSobrescrituraObsoletaNiRegresionDeImpresion() = runTest {
+        // Caso A: reemplazo síncrono reentrante durante la publicación (ruta manual y automática).
+        run {
+            val events = Collections.synchronizedList(mutableListOf<InAppTelemetryEvent>())
+            val ann = announcement("gate-auto")
+            val coordinator = InAppMessageCoordinator(
+                store = FakeInAppMessageStore(
+                    initial = InAppPersistedState(lastSeenVersionCode = 5, lastWhatsNewVersionCode = 5),
+                ),
+                installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+                currentVersionCodeProvider = { 5 },
+                configProvider = { InAppMessagingConfig(announcement = ann) },
+                nowMs = { t0 },
+                isReviewAvailable = { false },
+                onEvent = { events += it },
+            )
+            val observed = Collections.synchronizedList(mutableListOf<InAppShowing?>())
+            var triggeredManualReplacement = false
+            var triggeredAutoReplacement = false
+            lateinit var firstManual: InAppShowing
+            lateinit var replacementAfterManual: InAppShowing
+            lateinit var firstAuto: InAppShowing
+            lateinit var replacementAfterAuto: InAppShowing
+
+            val collector = launch(Dispatchers.Unconfined) {
+                coordinator.activeShowing.collect { showing ->
+                    observed += showing
+                    if (showing != null && showing.presentation is InAppPresentation.WhatsNew && !triggeredManualReplacement) {
+                        triggeredManualReplacement = true
+                        firstManual = showing
+                        coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+                        replacementAfterManual = coordinator.activeShowing.value!!
+                        coordinator.confirmImpression(replacementAfterManual)
+                    } else if (showing != null && showing.presentation is InAppPresentation.Announcement && !triggeredAutoReplacement) {
+                        triggeredAutoReplacement = true
+                        firstAuto = showing
+                        coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+                        replacementAfterAuto = coordinator.activeShowing.value!!
+                        coordinator.confirmImpression(replacementAfterAuto)
+                    }
+                }
+            }
+
+            coordinator.requestManual(ManualInAppRequest.WhatsNew)
+            assertEquals(replacementAfterManual, coordinator.activeShowing.value)
+            assertEquals(listOf(null, firstManual, replacementAfterManual), observed.toList())
+            assertEquals(listOf(InAppTelemetryEvent.IN_APP_SHOWN), events.toList())
+            assertFalse(coordinator.tryConfirmAction(firstManual))
+            assertFalse(coordinator.dismiss(firstManual))
+            coordinator.confirmImpression(firstManual)
+            coordinator.confirmImpression(replacementAfterManual)
+            assertEquals(replacementAfterManual, coordinator.activeShowing.value)
+            assertEquals(listOf(InAppTelemetryEvent.IN_APP_SHOWN), events.toList())
+            assertTrue(coordinator.dismiss(replacementAfterManual))
+            assertNull(coordinator.activeShowing.value)
+
+            events.clear()
+            observed.clear()
+            coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+            assertEquals(replacementAfterAuto, coordinator.activeShowing.value)
+            assertEquals(listOf(firstAuto, replacementAfterAuto), observed.toList())
+            assertEquals(listOf(InAppTelemetryEvent.IN_APP_SHOWN), events.toList())
+            assertFalse(coordinator.dismiss(firstAuto))
+            coordinator.confirmImpression(firstAuto)
+            assertTrue(coordinator.dismiss(replacementAfterAuto))
+            assertNull(coordinator.activeShowing.value)
+            assertEquals(listOf(InAppTelemetryEvent.IN_APP_SHOWN, InAppTelemetryEvent.IN_APP_DISMISSED), events.toList())
+
+            collector.cancel()
+        }
+
+        // Caso B: cierre síncrono reentrante durante la publicación (dismiss(showing) y dismissActive()).
+        run {
+            val events = Collections.synchronizedList(mutableListOf<InAppTelemetryEvent>())
+            val ann = announcement("gate-close")
+            val coordinator = InAppMessageCoordinator(
+                store = FakeInAppMessageStore(
+                    initial = InAppPersistedState(lastSeenVersionCode = 5, lastWhatsNewVersionCode = 5),
+                ),
+                installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+                currentVersionCodeProvider = { 5 },
+                configProvider = { InAppMessagingConfig(announcement = ann) },
+                nowMs = { t0 },
+                isReviewAvailable = { false },
+                onEvent = { events += it },
+            )
+            val observed = Collections.synchronizedList(mutableListOf<InAppShowing?>())
+            var manualShowing: InAppShowing? = null
+            var autoShowing: InAppShowing? = null
+            val collector = launch(Dispatchers.Unconfined) {
+                coordinator.activeShowing.collect { showing ->
+                    observed += showing
+                    when (showing?.presentation) {
+                        is InAppPresentation.WhatsNew -> {
+                            manualShowing = showing
+                            coordinator.dismiss(showing)
+                        }
+                        is InAppPresentation.Announcement -> {
+                            autoShowing = showing
+                            coordinator.dismissActive()
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+
+            coordinator.requestManual(ManualInAppRequest.WhatsNew)
+            val closedManual = manualShowing!!
+            assertNull(coordinator.activeShowing.value)
+            assertEquals(listOf(null, closedManual, null), observed.toList())
+            coordinator.confirmImpression(closedManual)
+            assertEquals(listOf(InAppTelemetryEvent.IN_APP_DISMISSED), events.toList())
+
+            events.clear()
+            observed.clear()
+            coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+            val closedAuto = autoShowing!!
+            assertNull(coordinator.activeShowing.value)
+            assertEquals(listOf(closedAuto, null), observed.toList())
+            coordinator.confirmImpression(closedAuto)
+            assertEquals(listOf(InAppTelemetryEvent.IN_APP_DISMISSED), events.toList())
+
+            collector.cancel()
+        }
+
+        // Caso C: intercalado controlado multihilo con barreras (sin sleeps) para reemplazo y cierre.
+        repeat(STALE_GATE_ROUNDS) { round ->
+            // C1: dos publicaciones manuales concurrentes -> ninguna apertura reemplazada reaparece.
+            run {
+                val events = Collections.synchronizedList(mutableListOf<InAppTelemetryEvent>())
+                val gateEntered = CountDownLatch(1)
+                val releaseBoth = CountDownLatch(1)
+                val coordinator = InAppMessageCoordinator(
+                    store = FakeInAppMessageStore(),
+                    installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+                    currentVersionCodeProvider = {
+                        if (Thread.currentThread().name == STALE_PUBLISHER_THREAD) {
+                            gateEntered.countDown()
+                            releaseBoth.await()
+                        }
+                        5
+                    },
+                    configProvider = { InAppMessagingConfig() },
+                    nowMs = { t0 },
+                    isReviewAvailable = { false },
+                    onEvent = { events += it },
+                )
+                val observed = Collections.synchronizedList(mutableListOf<InAppShowing?>())
+                val collector = launch(Dispatchers.Unconfined) {
+                    coordinator.activeShowing.collect { observed += it }
+                }
+
+                val threadA = thread(name = STALE_PUBLISHER_THREAD) {
+                    coordinator.requestManual(ManualInAppRequest.WhatsNew)
+                }
+                val threadB = thread(name = REPLACER_THREAD) {
+                    gateEntered.await()
+                    releaseBoth.countDown()
+                    coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+                }
+                threadA.join()
+                threadB.join()
+                collector.cancel()
+
+                val history = observed.toList()
+                val nonNullIds = history.filterNotNull().map { it.id }
+                assertEquals(
+                    "STALE_WRITE_GATE ronda $round: un id reemplazado no puede reaparecer ($history)",
+                    nonNullIds.toSet().size,
+                    nonNullIds.size,
+                )
+                val winner = coordinator.activeShowing.value!!
+                assertEquals("ronda $round", winner, history.last())
+                history.filterNotNull().filter { it != winner }.forEach { loser ->
+                    coordinator.confirmImpression(loser)
+                    assertFalse("ronda $round", coordinator.dismiss(loser))
+                }
+                coordinator.confirmImpression(winner)
+                coordinator.confirmImpression(winner)
+                assertEquals("ronda $round", listOf(InAppTelemetryEvent.IN_APP_SHOWN), events.toList())
+            }
+
+            // C2: apertura concurrente frente a dismissActive() -> nunca resucita una apertura cerrada.
+            run {
+                val events = Collections.synchronizedList(mutableListOf<InAppTelemetryEvent>())
+                val gateEntered = CountDownLatch(1)
+                val releaseBoth = CountDownLatch(1)
+                val coordinator = InAppMessageCoordinator(
+                    store = FakeInAppMessageStore(),
+                    installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+                    currentVersionCodeProvider = {
+                        if (Thread.currentThread().name == STALE_PUBLISHER_THREAD) {
+                            gateEntered.countDown()
+                            releaseBoth.await()
+                        }
+                        5
+                    },
+                    configProvider = { InAppMessagingConfig() },
+                    nowMs = { t0 },
+                    isReviewAvailable = { false },
+                    onEvent = { events += it },
+                )
+                val observed = Collections.synchronizedList(mutableListOf<InAppShowing?>())
+                val collector = launch(Dispatchers.Unconfined) {
+                    coordinator.activeShowing.collect { observed += it }
+                }
+
+                val opener = thread(name = STALE_PUBLISHER_THREAD) {
+                    coordinator.requestManual(ManualInAppRequest.WhatsNew)
+                }
+                val closer = thread(name = CLOSER_THREAD) {
+                    gateEntered.await()
+                    releaseBoth.countDown()
+                    coordinator.dismissActive()
+                }
+                opener.join()
+                closer.join()
+                collector.cancel()
+
+                val history = observed.toList()
+                val nonNullIds = history.filterNotNull().map { it.id }
+                assertEquals(
+                    "STALE_WRITE_GATE cierre ronda $round: una apertura cerrada no puede resucitar ($history)",
+                    nonNullIds.toSet().size,
+                    nonNullIds.size,
+                )
+                assertEquals("ronda $round", coordinator.activeShowing.value, history.last())
+                if (coordinator.activeShowing.value == null) {
+                    history.filterNotNull().forEach { stale ->
+                        coordinator.confirmImpression(stale)
+                    }
+                    assertEquals("ronda $round", 0, events.count { it == InAppTelemetryEvent.IN_APP_SHOWN })
+                }
+            }
+        }
+
+        // Caso D: confirmación síncrona en colector combinada con reemplazo encadenado y cierre final.
+        run {
+            val events = Collections.synchronizedList(mutableListOf<InAppTelemetryEvent>())
+            val ann = announcement("gate-sync-chain")
+            val coordinator = InAppMessageCoordinator(
+                store = FakeInAppMessageStore(
+                    initial = InAppPersistedState(lastSeenVersionCode = 5, lastWhatsNewVersionCode = 5),
+                ),
+                installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+                currentVersionCodeProvider = { 5 },
+                configProvider = { InAppMessagingConfig(announcement = ann) },
+                nowMs = { t0 },
+                isReviewAvailable = { false },
+                onEvent = { events += it },
+            )
+            val observed = Collections.synchronizedList(mutableListOf<InAppShowing?>())
+            val collector = launch(Dispatchers.Unconfined) {
+                coordinator.activeShowing.collect { showing ->
+                    observed += showing
+                    if (showing != null) {
+                        coordinator.confirmImpression(showing)
+                    }
+                }
+            }
+
+            coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+            val s1 = coordinator.activeShowing.value!!
+            coordinator.requestManual(ManualInAppRequest.WhatsNew)
+            val s2 = coordinator.activeShowing.value!!
+            coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+            val s3 = coordinator.activeShowing.value!!
+            assertTrue(coordinator.dismiss(s3))
+            collector.cancel()
+
+            assertEquals(listOf(null, s1, s2, s3, null), observed.toList())
+            assertEquals(3, events.count { it == InAppTelemetryEvent.IN_APP_SHOWN })
+            assertEquals(1, events.count { it == InAppTelemetryEvent.IN_APP_DISMISSED })
+
+            // Reintentos obsoletos sobre cualquiera de las tres aperturas no alteran estado ni telemetría.
+            listOf(s1, s2, s3).forEach { stale ->
+                coordinator.confirmImpression(stale)
+                assertFalse(coordinator.tryConfirmAction(stale))
+                assertFalse(coordinator.dismiss(stale))
+            }
+            assertNull(coordinator.activeShowing.value)
+            assertEquals(3, events.count { it == InAppTelemetryEvent.IN_APP_SHOWN })
+            assertEquals(1, events.count { it == InAppTelemetryEvent.IN_APP_DISMISSED })
+        }
+    }
+
     private companion object {
         const val STRESS_ITERATIONS = 2_000
         const val STRESS_CALLS_PER_THREAD = 64
+        const val STALE_GATE_ROUNDS = 200
         const val STALE_THREAD = "inapp-confirmacion-obsoleta"
         const val REPLACER_THREAD = "inapp-reemplazo"
+        const val STALE_PUBLISHER_THREAD = "inapp-stale-write-gate-a"
+        const val CLOSER_THREAD = "inapp-stale-write-gate-cierre"
     }
 }

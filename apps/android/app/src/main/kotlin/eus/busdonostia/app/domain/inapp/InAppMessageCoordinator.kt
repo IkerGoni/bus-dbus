@@ -32,13 +32,17 @@ class InAppMessageCoordinator(
     private val showingSequence = MutableStateFlow(0L)
 
     /**
-     * Única fuente de verdad de la apertura activa: identidad e impresión confirmada viajan juntas y
-     * solo cambian mediante transiciones atómicas (asignación o CAS) sobre este estado.
+     * Única fuente observable de verdad de la apertura activa: todas las aperturas, reemplazos y
+     * cierres se aplican atómicamente sobre este [MutableStateFlow] sin proyección secundaria.
      */
-    private val activeState = MutableStateFlow<ActiveInAppState?>(null)
-
-    /** Proyección pública de [activeState]; solo se publica tras confirmar la transición unificada. */
     private val _activeShowing = MutableStateFlow<InAppShowing?>(null)
+
+    /**
+     * Identificadores de apertura cuya impresión ya fue confirmada. Cada apertura posee un `id`
+     * único y nunca reutilizable, por lo que confirmar no reemite [activeShowing] ni una apertura
+     * obsoleta puede corromper la confirmación de su reemplazo.
+     */
+    private val confirmedShowingIds = MutableStateFlow<Set<Long>>(emptySet())
     private val _stateVersion = MutableStateFlow(0L)
     private val _sessionGeneration = MutableStateFlow(1L)
 
@@ -91,7 +95,7 @@ class InAppMessageCoordinator(
                     nowMs = nowMs(),
                     hostUi = initialHostUi,
                     automaticShownInSession = lastAutomaticShownGeneration == generation,
-                    activePresentation = activeState.value?.showing?.presentation,
+                    activePresentation = _activeShowing.value?.presentation,
                     reviewGatewayAvailable = isReviewAvailable(),
                 ),
             ) ?: return@withLock
@@ -112,7 +116,7 @@ class InAppMessageCoordinator(
                     val revalidatedHostUi = currentHostUi()
                     val revalidatedConfig = configProvider()
                     val revalidatedNow = nowMs()
-                    if (revalidatedHostUi.blocksAutomaticInApp() || activeState.value != null) {
+                    if (revalidatedHostUi.blocksAutomaticInApp() || _activeShowing.value != null) {
                         return@withLock
                     }
                     val presentation = InAppPresentation.Announcement(candidate.config)
@@ -128,7 +132,7 @@ class InAppMessageCoordinator(
                     val revalidatedHostUi = currentHostUi()
                     val revalidatedConfig = configProvider()
                     val revalidatedNow = nowMs()
-                    if (revalidatedHostUi.blocksAutomaticInApp() || activeState.value != null) {
+                    if (revalidatedHostUi.blocksAutomaticInApp() || _activeShowing.value != null) {
                         return@withLock
                     }
                     val presentation = InAppPresentation.WhatsNew(candidate.versionCode, manual = false)
@@ -154,7 +158,7 @@ class InAppMessageCoordinator(
             val preReserveConfig = configProvider()
             if (
                 preReserveHostUi.blocksAutomaticInApp() ||
-                activeState.value != null ||
+                _activeShowing.value != null ||
                 !preReserveConfig.review.enabled ||
                 !isReviewAvailable()
             ) {
@@ -174,7 +178,7 @@ class InAppMessageCoordinator(
             val revalidatedConfig = configProvider()
             if (
                 revalidatedHostUi.blocksAutomaticInApp() ||
-                activeState.value != null ||
+                _activeShowing.value != null ||
                 !revalidatedConfig.review.enabled ||
                 !isReviewAvailable()
             ) {
@@ -217,9 +221,10 @@ class InAppMessageCoordinator(
     }
 
     /**
-     * Confirma la impresión una única vez mientras la apertura siga vigente y visible. La comprobación
-     * de identidad y el marcado `impressionConfirmed` son un único CAS sobre el estado unificado: un
-     * callback obsoleto nunca puede alterar la impresión de la apertura que lo reemplazó.
+     * Confirma la impresión una única vez mientras la apertura siga vigente y visible. Cada
+     * apertura se registra únicamente por su `id` irrepetible y se revalida su permanencia como
+     * apertura activa tras el CAS: un callback obsoleto nunca puede alterar ni duplicar la
+     * impresión de la apertura que lo reemplazó.
      */
     fun confirmImpression(showing: InAppShowing) {
         if (!isActive(showing)) return
@@ -234,10 +239,15 @@ class InAppMessageCoordinator(
             return
         }
         while (true) {
-            val current = activeState.value ?: return
-            if (current.showing != showing || current.impressionConfirmed) return
-            if (activeState.compareAndSet(current, current.copy(impressionConfirmed = true))) {
-                onEvent(InAppTelemetryEvent.IN_APP_SHOWN)
+            if (!isActive(showing)) return
+            val currentConfirmed = confirmedShowingIds.value
+            if (showing.id in currentConfirmed) return
+            if (confirmedShowingIds.compareAndSet(currentConfirmed, currentConfirmed + showing.id)) {
+                if (isActive(showing)) {
+                    onEvent(InAppTelemetryEvent.IN_APP_SHOWN)
+                } else {
+                    confirmedShowingIds.update { it - showing.id }
+                }
                 return
             }
         }
@@ -245,7 +255,7 @@ class InAppMessageCoordinator(
 
     /** Revalida cualquier diálogo activo si cambia la configuración, el reloj o los bloqueadores UI. */
     fun revalidateActive(hostUi: HostUiContext? = null) {
-        val current = activeState.value?.showing ?: return
+        val current = _activeShowing.value ?: return
         if (!current.presentation.isManual && hostUi?.shouldDiscardActiveAutomaticInApp() == true) {
             clearIfMatching(current)
             return
@@ -264,7 +274,7 @@ class InAppMessageCoordinator(
     /** Descarta cualquier diálogo automático abierto si el host entra en estado suprimido. */
     fun dismissAutomaticIfSuppressed(hostUi: HostUiContext) {
         if (!hostUi.shouldDiscardActiveAutomaticInApp()) return
-        val current = activeState.value?.showing ?: return
+        val current = _activeShowing.value ?: return
         if (!current.presentation.isManual) {
             clearIfMatching(current)
         }
@@ -272,7 +282,7 @@ class InAppMessageCoordinator(
 
     /** Descarta cualquier diálogo automático en curso ante una entrada externa por notificación o deep link. */
     fun dismissAutomaticIfExternalEntry() {
-        val current = activeState.value?.showing ?: return
+        val current = _activeShowing.value ?: return
         if (!current.presentation.isManual) {
             clearIfMatching(current)
         }
@@ -310,9 +320,9 @@ class InAppMessageCoordinator(
 
     /** Cierra la apertura activa consumiéndola y registrando su descarte. */
     fun dismissActive() {
-        val removed = activeState.getAndUpdate { null }
+        val removed = _activeShowing.getAndUpdate { null }
         if (removed != null) {
-            publishActiveShowing()
+            confirmedShowingIds.update { it - removed.id }
             onEvent(InAppTelemetryEvent.IN_APP_DISMISSED)
         }
     }
@@ -326,11 +336,11 @@ class InAppMessageCoordinator(
             )
             ManualInAppRequest.RecommendPrompt -> InAppPresentation.RecommendPrompt
         }
-        activeState.value = ActiveInAppState(
-            showing = InAppShowing(id = nextShowingId(), presentation = presentation),
-            impressionConfirmed = false,
-        )
-        publishActiveShowing()
+        val showing = InAppShowing(id = nextShowingId(), presentation = presentation)
+        val previous = _activeShowing.getAndUpdate { showing }
+        if (previous != null) {
+            confirmedShowingIds.update { it - previous.id }
+        }
     }
 
     /** Registra señales tipadas de uso sin abrir diálogos directamente. */
@@ -363,39 +373,22 @@ class InAppMessageCoordinator(
 
     private fun tryActivateAutomatic(presentation: InAppPresentation, generation: Long): Boolean {
         val showing = InAppShowing(id = nextShowingId(), presentation = presentation)
-        if (!activeState.compareAndSet(null, ActiveInAppState(showing = showing, impressionConfirmed = false))) {
+        if (!_activeShowing.compareAndSet(null, showing)) {
             return false
         }
         lastAutomaticShownGeneration = generation
-        publishActiveShowing()
         return true
     }
 
-    private fun isActive(showing: InAppShowing): Boolean = activeState.value?.showing == showing
+    private fun isActive(showing: InAppShowing): Boolean = _activeShowing.value == showing
 
-    /** Retira la apertura solo si sigue siendo exactamente [showing], en un único CAS sobre el estado. */
+    /** Retira la apertura solo si sigue siendo exactamente [showing], en un único CAS sobre el estado observable. */
     private fun clearIfMatching(showing: InAppShowing): Boolean {
-        while (true) {
-            val current = activeState.value ?: return false
-            if (current.showing != showing) return false
-            if (activeState.compareAndSet(current, null)) {
-                publishActiveShowing()
-                return true
-            }
+        if (!_activeShowing.compareAndSet(showing, null)) {
+            return false
         }
-    }
-
-    /**
-     * Proyecta el estado unificado ya confirmado sobre [activeShowing]. Se relee tras publicar para
-     * converger aunque otra transición (o un colector síncrono reentrante) cambie el estado entre medias;
-     * confirmar la impresión no altera la apertura y por tanto nunca reemite.
-     */
-    private fun publishActiveShowing() {
-        while (true) {
-            val committed = activeState.value?.showing
-            _activeShowing.value = committed
-            if (activeState.value?.showing == committed) return
-        }
+        confirmedShowingIds.update { it - showing.id }
+        return true
     }
 
     private suspend fun recoverPendingReviewLocked(persisted: InAppPersistedState): InAppPersistedState {
@@ -512,10 +505,4 @@ class InAppMessageCoordinator(
     } catch (_: Exception) {
         null
     }
-
-    /** Apertura activa e impresión confirmada como un único valor inmutable. */
-    private data class ActiveInAppState(
-        val showing: InAppShowing,
-        val impressionConfirmed: Boolean,
-    )
 }
