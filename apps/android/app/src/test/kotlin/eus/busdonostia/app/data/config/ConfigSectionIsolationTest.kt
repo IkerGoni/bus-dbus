@@ -241,4 +241,48 @@ class ConfigSectionIsolationTest {
         assertFalse(isAnnouncementActive(campaign, currentVersionCode = 5, nowMs = 1_700_000_060_000L))
         assertEquals(emptyList<String>(), cfgWithCampaign.validate())
     }
+
+    @Test
+    fun seasonalConAnioExtremoOTimezoneDistintaDeMadridCaeADefaultSinCrashYConservaTransporte() {
+        val extremeEndYear = Json.parseToJsonElement(
+            """
+            {
+              "enabled": true,
+              "effectId": "snow",
+              "startDate": "2026-12-25",
+              "endDate": "+999999999-12-31",
+              "timeZoneId": "Europe/Madrid"
+            }
+            """.trimIndent(),
+        )
+        val utcTimezone = Json.parseToJsonElement(
+            """
+            {
+              "enabled": true,
+              "effectId": "snow",
+              "startDate": "2026-12-25",
+              "endDate": "2026-12-26",
+              "timeZoneId": "UTC"
+            }
+            """.trimIndent(),
+        )
+
+        listOf(extremeEndYear, utcTimezone).forEach { invalidSeasonal ->
+            val candidate = JsonObject(
+                rootObject() +
+                    ("pollIntervalSec" to JsonPrimitive(48)) +
+                    ("seasonal" to invalidSeasonal),
+            )
+            val sectionWarnings = mutableListOf<String>()
+            val parsed = ApiConfig.parseSectionAware(
+                text = candidate.toString(),
+                fallback = bundled,
+                onSectionWarning = { msg, _ -> sectionWarnings += msg },
+            )
+            assertNotNull(parsed)
+            assertEquals(48, parsed!!.pollIntervalSec)
+            assertEquals(bundled.seasonal, parsed.seasonal)
+            assertEquals(1, sectionWarnings.size)
+        }
+    }
 }

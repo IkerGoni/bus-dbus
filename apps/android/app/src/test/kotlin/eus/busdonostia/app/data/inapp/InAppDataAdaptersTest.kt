@@ -87,6 +87,70 @@ class InAppDataAdaptersTest {
     }
 
     @Test
+    fun marcadorConsumidoEnDiscoNuncaSePodaAlReservarOtroYBloqueaSiSeExtiendeLaVentana() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsName = "inapp_nopune_test_${System.nanoTime()}"
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val initialEnd = 1_760_010_000_000L
+        var currentCfg = InAppMessagingConfigFixture.singleAnnouncement(id = "camp-reopen", revision = 1, endEpochMs = initialEnd)
+        var now = 1_760_000_000_000L
+        val hostUi = HostUiContext(
+            route = HostUiContext.HOME_ROUTE,
+            onboardingCompleted = true,
+            isWindowFocused = true,
+            isActivityResumed = true,
+            permissionDialogActive = false,
+            alertEditorOpen = false,
+            homeSearchActive = false,
+            modalSheetOpen = false,
+            pendingExternalEntry = false,
+        )
+
+        val store = SharedPreferencesInAppMessageStore(
+            prefsProvider = { context.getSharedPreferences(prefsName, Context.MODE_PRIVATE) },
+            ioDispatcher = dispatcher,
+        )
+        val coord = InAppMessageCoordinator(
+            store = store,
+            installMetadataReader = { eus.busdonostia.app.domain.inapp.InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { currentCfg },
+            nowMs = { now },
+            isReviewAvailable = { false },
+        )
+
+        // 1. Consuma camp-reopen rev=1
+        coord.evaluateAutomatic({ hostUi }) { ReviewLaunchResult.Unavailable }
+        assertTrue(coord.activePresentation.value is InAppPresentation.Announcement)
+        coord.dismissActive()
+
+        // 2. Supera su endEpochMs original y reserva otra campaña distinta (antes habría podado camp-reopen)
+        now = initialEnd + 50_000L
+        currentCfg = InAppMessagingConfigFixture.singleAnnouncement(id = "camp-other", revision = 1, endEpochMs = now + 100_000L)
+        coord.onNewForegroundSession()
+        coord.evaluateAutomatic({ hostUi }) { ReviewLaunchResult.Unavailable }
+        assertTrue(coord.activePresentation.value is InAppPresentation.Announcement)
+        coord.dismissActive()
+
+        // 3. Config remota extiende la ventana de camp-reopen rev=1: reabriendo app desde disco sigue bloqueada
+        currentCfg = InAppMessagingConfigFixture.singleAnnouncement(id = "camp-reopen", revision = 1, endEpochMs = now + 500_000L)
+        val reloadedStore = SharedPreferencesInAppMessageStore(
+            prefsProvider = { context.getSharedPreferences(prefsName, Context.MODE_PRIVATE) },
+            ioDispatcher = dispatcher,
+        )
+        val reloadedCoord = InAppMessageCoordinator(
+            store = reloadedStore,
+            installMetadataReader = { eus.busdonostia.app.domain.inapp.InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { currentCfg },
+            nowMs = { now },
+            isReviewAvailable = { false },
+        )
+        reloadedCoord.evaluateAutomatic({ hostUi }) { ReviewLaunchResult.Unavailable }
+        assertNull(reloadedCoord.activePresentation.value)
+    }
+
+    @Test
     fun donostiaCalendarAgrupaPorDiaDeMadridInclusoEnMedianocheYCambioDeDia() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("inapp_days_${System.nanoTime()}", Context.MODE_PRIVATE)

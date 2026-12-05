@@ -7,6 +7,10 @@ import eus.busdonostia.app.domain.LocalizedCopyEntry
 import eus.busdonostia.app.domain.LocalizedInAppCopy
 import eus.busdonostia.app.domain.ReviewPromptConfig
 import eus.busdonostia.app.domain.WhatsNewConfig
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,14 +62,17 @@ class InAppEngineTest {
 
     private class FakeInAppMessageStore(
         initial: InAppPersistedState = InAppPersistedState(),
-        var failReads: Boolean = false,
         var failWrites: Boolean = false,
+        var failCandidateReservations: Boolean = false,
         var throwOnWrite: Boolean = false,
     ) : InAppMessageStore {
         var state: InAppPersistedState = initial
+        var reserveAnnouncementCalls: Int = 0
+        var reserveWhatsNewCalls: Int = 0
         var reserveReviewCalls: Int = 0
+        var restoreReviewCalls: Int = 0
 
-        override suspend fun read(): InAppPersistedState? = if (failReads) null else state
+        override suspend fun read(): InAppPersistedState? = state
 
         override suspend fun recordInstallMetadata(
             lastSeenVersionCode: Int,
@@ -82,18 +89,24 @@ class InAppEngineTest {
             return true
         }
 
-        override suspend fun reserveAnnouncement(marker: ConsumedAnnouncementMarker, nowMs: Long): Boolean {
+        override suspend fun reserveAnnouncement(marker: ConsumedAnnouncementMarker): Boolean {
+            reserveAnnouncementCalls++
             if (throwOnWrite) error("disk io error")
-            if (failWrites) return false
-            val pruned = pruneExpiredConsumed(state.consumedAnnouncements, nowMs)
-            val updated = if (pruned.any { it.id == marker.id && it.revision == marker.revision }) pruned else pruned + marker
+            if (failWrites || failCandidateReservations) return false
+            val existing = state.consumedAnnouncements
+            val updated = if (existing.any { it.id == marker.id && it.revision == marker.revision }) {
+                existing
+            } else {
+                existing + marker
+            }
             state = state.copy(consumedAnnouncements = updated)
             return true
         }
 
         override suspend fun reserveWhatsNew(versionCode: Int): Boolean {
+            reserveWhatsNewCalls++
             if (throwOnWrite) error("disk io error")
-            if (failWrites) return false
+            if (failWrites || failCandidateReservations) return false
             state = state.copy(
                 lastSeenVersionCode = state.lastSeenVersionCode ?: versionCode,
                 lastWhatsNewVersionCode = versionCode,
@@ -110,16 +123,77 @@ class InAppEngineTest {
         }
 
         override suspend fun reserveReviewAttempt(nowMs: Long): Boolean {
+            reserveReviewCalls++
+            if (throwOnWrite) error("disk io error")
+            if (failWrites || failCandidateReservations) return false
+            state = state.copy(lastReviewAttemptMs = nowMs)
+            return true
+        }
+
+        override suspend fun restoreReviewAttempt(previousMs: Long?): Boolean {
+            restoreReviewCalls++
             if (throwOnWrite) error("disk io error")
             if (failWrites) return false
-            reserveReviewCalls++
-            state = state.copy(lastReviewAttemptMs = nowMs)
+            state = state.copy(lastReviewAttemptMs = previousMs)
             return true
         }
     }
 
     @Test
-    fun disparadoresSimultaneosRespetanPrioridadYCupoUnoPorSesion() = runTest {
+    fun disparadoresSimultaneosYConcurrenciaRealRespetanPrioridadYCupoUnoPorSesion() = runTest {
+        // Parte A: concurrencia real con barrera dentro de la reserva (3 corrutinas compiten por el mutex)
+        val backingStore = FakeInAppMessageStore(
+            initial = InAppPersistedState(lastSeenVersionCode = 5, lastWhatsNewVersionCode = 5),
+        )
+        val reserveEntered = CompletableDeferred<Unit>()
+        val releaseReserve = CompletableDeferred<Unit>()
+        var reserveCalls = 0
+        val gatedStore = object : InAppMessageStore by backingStore {
+            override suspend fun reserveAnnouncement(marker: ConsumedAnnouncementMarker): Boolean {
+                reserveCalls++
+                reserveEntered.complete(Unit)
+                releaseReserve.await()
+                return backingStore.reserveAnnouncement(marker)
+            }
+        }
+        val annConcurrent = announcement("concurrent-a", dest = InAppActionDestination.ALERTS)
+        var reviewsInConcurrent = 0
+        val concurrentCoord = InAppMessageCoordinator(
+            store = gatedStore,
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = {
+                InAppMessagingConfig(
+                    whatsNew = WhatsNewConfig(enabled = false),
+                    announcement = annConcurrent,
+                    review = ReviewPromptConfig(enabled = true, minDistinctDays = 1),
+                )
+            },
+            nowMs = { t0 },
+            isReviewAvailable = { true },
+        )
+        coroutineScope {
+            val j1 = async(start = CoroutineStart.UNDISPATCHED) {
+                concurrentCoord.evaluateAutomatic(::normalHostUi) { reviewsInConcurrent++; ReviewLaunchResult.Launched }
+            }
+            reserveEntered.await()
+            val j2 = async(start = CoroutineStart.UNDISPATCHED) {
+                concurrentCoord.evaluateAutomatic(::normalHostUi) { reviewsInConcurrent++; ReviewLaunchResult.Launched }
+            }
+            val j3 = async(start = CoroutineStart.UNDISPATCHED) {
+                concurrentCoord.evaluateAutomatic(::normalHostUi) { reviewsInConcurrent++; ReviewLaunchResult.Launched }
+            }
+            assertEquals(1, reserveCalls)
+            releaseReserve.complete(Unit)
+            j1.await()
+            j2.await()
+            j3.await()
+        }
+        assertEquals(1, reserveCalls)
+        assertEquals(0, reviewsInConcurrent)
+        assertEquals(InAppPresentation.Announcement(annConcurrent), concurrentCoord.activePresentation.value)
+
+        // Parte B: prioridad determinista ANNOUNCEMENT > WHATS_NEW > REVIEW entre sesiones
         val store = FakeInAppMessageStore(
             initial = InAppPersistedState(
                 lastSeenVersionCode = 4,
@@ -134,40 +208,34 @@ class InAppEngineTest {
             announcements = listOf(secondAnn),
             review = ReviewPromptConfig(enabled = true, minDistinctDays = 3, cooldownDays = 120),
         )
-        var now = t0
         var reviewsLaunched = 0
         val coordinator = InAppMessageCoordinator(
             store = store,
             installMetadataReader = { InstallMetadataSnapshot(versionCode = 5, firstInstallTimeMs = 100L, lastUpdateTimeMs = 200L) },
             currentVersionCodeProvider = { 5 },
             configProvider = { cfg },
-            nowMs = { now },
+            nowMs = { t0 },
             isReviewAvailable = { true },
         )
 
-        // Sesión 1: gana el comunicado con desempate determinista por id ("a-notice" < "b-notice").
         coordinator.evaluateAutomatic(::normalHostUi) { reviewsLaunched++; ReviewLaunchResult.Launched }
         assertEquals(InAppPresentation.Announcement(secondAnn), coordinator.activePresentation.value)
 
-        // Aunque se cierre en la misma sesión, el cupo de 1 automático por sesión bloquea b-notice / WhatsNew / Review.
         coordinator.dismissActive()
         coordinator.evaluateAutomatic(::normalHostUi) { reviewsLaunched++; ReviewLaunchResult.Launched }
         assertNull(coordinator.activePresentation.value)
         assertEquals(0, reviewsLaunched)
 
-        // Sesión 2 (background -> foreground): 2º comunicado añadido solo por datos ("b-notice").
         coordinator.onNewForegroundSession()
         coordinator.evaluateAutomatic(::normalHostUi) { reviewsLaunched++; ReviewLaunchResult.Launched }
         assertEquals(InAppPresentation.Announcement(firstAnn), coordinator.activePresentation.value)
         coordinator.dismissActive()
 
-        // Sesión 3: ya no quedan comunicados -> sale Novedades pendiente de la actualización.
         coordinator.onNewForegroundSession()
         coordinator.evaluateAutomatic(::normalHostUi) { reviewsLaunched++; ReviewLaunchResult.Launched }
         assertEquals(InAppPresentation.WhatsNew(versionCode = 5, manual = false), coordinator.activePresentation.value)
         coordinator.dismissActive()
 
-        // Sesión 4: ya no quedan comunicados ni novedades -> lanza Review.
         coordinator.onNewForegroundSession()
         coordinator.evaluateAutomatic(::normalHostUi) { reviewsLaunched++; ReviewLaunchResult.Launched }
         assertNull(coordinator.activePresentation.value)
@@ -175,51 +243,99 @@ class InAppEngineTest {
     }
 
     @Test
-    fun falloDePersistenciaSuprimeAutomaticoSinRomperLaApp() = runTest {
-        val failingStore = FakeInAppMessageStore(
-            initial = InAppPersistedState(lastSeenVersionCode = 4),
-            failWrites = true,
+    fun falloDeReservaTrasInicializarMetadatosSuprimeCandidatoSinMostrarNiLanzarReview() = runTest {
+        // 1. Inicializar metadatos correctamente primero, y luego fallar específicamente en cada reserva
+        val store = FakeInAppMessageStore(
+            initial = InAppPersistedState(
+                lastSeenVersionCode = 4,
+                activeArrivalDayKeys = setOf("2026-12-01", "2026-12-02", "2026-12-03"),
+            ),
         )
-        val cfg = InAppMessagingConfig(
+        var currentCfg = InAppMessagingConfig(
             whatsNew = WhatsNewConfig(enabled = true),
             announcement = announcement("a1"),
+            review = ReviewPromptConfig(enabled = true, minDistinctDays = 3, cooldownDays = 120),
         )
+        var launchCalls = 0
+        val events = mutableListOf<InAppTelemetryEvent>()
         val coordinator = InAppMessageCoordinator(
-            store = failingStore,
+            store = store,
             installMetadataReader = { InstallMetadataSnapshot(5, 100L, 200L) },
             currentVersionCodeProvider = { 5 },
-            configProvider = { cfg },
+            configProvider = { currentCfg },
             nowMs = { t0 },
-            isReviewAvailable = { false },
+            isReviewAvailable = { true },
+            onEvent = events::add,
         )
 
-        coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+        assertTrue(coordinator.ensureInitialized())
+        store.failCandidateReservations = true
+
+        // A) Fallo al reservar Announcement
+        coordinator.evaluateAutomatic(::normalHostUi) { launchCalls++; ReviewLaunchResult.Launched }
+        assertEquals(1, store.reserveAnnouncementCalls)
         assertNull(coordinator.activePresentation.value)
 
-        // Incluso lanzando excepción al persistir, la app sigue operativa (manuales desde Ajustes funcionan).
-        failingStore.throwOnWrite = true
-        coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+        // B) Fallo al reservar WhatsNew (anuncio apagado, metadatos ya inicializados)
+        currentCfg = currentCfg.copy(announcement = null)
+        coordinator.evaluateAutomatic(::normalHostUi) { launchCalls++; ReviewLaunchResult.Launched }
+        assertEquals(1, store.reserveWhatsNewCalls)
         assertNull(coordinator.activePresentation.value)
+
+        // C) Fallo al reservar Review (excepción en write tras inicializar): no llama launchReview ni emite telemetría
+        currentCfg = currentCfg.copy(whatsNew = WhatsNewConfig(enabled = false))
+        store.throwOnWrite = true
+        coordinator.evaluateAutomatic(::normalHostUi) { launchCalls++; ReviewLaunchResult.Launched }
+        assertEquals(1, store.reserveReviewCalls)
+        assertEquals(0, launchCalls)
+        assertTrue(events.isEmpty())
+
         coordinator.requestManual(ManualInAppRequest.WhatsNew)
         assertEquals(InAppPresentation.WhatsNew(versionCode = 5, manual = true), coordinator.activePresentation.value)
     }
 
     @Test
-    fun podaNuncaEliminaComunicadosVigentesYSoloPodaCaducados() = runTest {
-        val activeMarker = ConsumedAnnouncementMarker(id = "vigente", revision = 1, endEpochMs = t0 + 50_000L)
-        val expiredMarker = ConsumedAnnouncementMarker(id = "caducado", revision = 1, endEpochMs = t0)
+    fun anuncioConsumidoNoVuelveASalirAunqueOtraReservaSupereCaducidadYSeExtiendaVentana() = runTest {
+        val oldAnn = announcement("reextended", revision = 1, startMs = t0 - 10_000L, endMs = t0 + 1_000L)
+        val otherAnn = announcement("other", revision = 1, startMs = t0 - 1_000L, endMs = t0 + 100_000L)
         val store = FakeInAppMessageStore(
-            initial = InAppPersistedState(
-                lastSeenVersionCode = 5,
-                lastWhatsNewVersionCode = 5,
-                consumedAnnouncements = listOf(activeMarker, expiredMarker),
-            ),
+            initial = InAppPersistedState(lastSeenVersionCode = 5, lastWhatsNewVersionCode = 5),
         )
-        val newAnn = announcement("nuevo", startMs = t0 - 1_000L, endMs = t0 + 20_000L)
-        assertTrue(store.reserveAnnouncement(ConsumedAnnouncementMarker(newAnn.id, newAnn.revision, newAnn.endEpochMs), t0))
+        var now = t0
+        var cfg = InAppMessagingConfig(announcement = oldAnn)
+        val coordinator = InAppMessageCoordinator(
+            store = store,
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { cfg },
+            nowMs = { now },
+            isReviewAvailable = { false },
+        )
 
-        assertTrue(activeMarker in store.state.consumedAnnouncements)
-        assertFalse(expiredMarker in store.state.consumedAnnouncements)
+        // Consumir revision 1
+        coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+        assertEquals(InAppPresentation.Announcement(oldAnn), coordinator.activePresentation.value)
+        coordinator.dismissActive()
+
+        // Avanzar pasado endMs antiguo y reservar otra campaña (sin podar el historial)
+        now = t0 + 5_000L
+        cfg = InAppMessagingConfig(announcement = otherAnn)
+        coordinator.onNewForegroundSession()
+        coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+        coordinator.dismissActive()
+
+        // Extender la ventana de la campaña antigua con el mismo (id, revision=1): sigue inelegible
+        cfg = InAppMessagingConfig(announcement = oldAnn.copy(endEpochMs = now + 50_000L))
+        coordinator.onNewForegroundSession()
+        coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+        assertNull(coordinator.activePresentation.value)
+
+        // Subir a revision=2 sí vuelve a ser elegible
+        val rev2 = oldAnn.copy(revision = 2, endEpochMs = now + 50_000L)
+        cfg = InAppMessagingConfig(announcement = rev2)
+        coordinator.onNewForegroundSession()
+        coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+        assertEquals(InAppPresentation.Announcement(rev2), coordinator.activePresentation.value)
     }
 
     @Test
@@ -234,8 +350,8 @@ class InAppEngineTest {
 
         // Caso A: el config cambia a enabled=false justo durante el paso de reserva antes de mostrar.
         val disablingStore = object : InAppMessageStore by store {
-            override suspend fun reserveAnnouncement(marker: ConsumedAnnouncementMarker, nowMs: Long): Boolean {
-                val ok = store.reserveAnnouncement(marker, nowMs)
+            override suspend fun reserveAnnouncement(marker: ConsumedAnnouncementMarker): Boolean {
+                val ok = store.reserveAnnouncement(marker)
                 currentCfg = currentCfg.copy(announcement = activeAnn.copy(enabled = false))
                 return ok
             }
@@ -358,26 +474,44 @@ class InAppEngineTest {
         assertNull(store.state.lastReviewAttemptMs)
         assertFalse(InAppTelemetryEvent.REVIEW_ATTEMPTED in events)
 
-        // Gateway disponible -> reserva y lanza review; cuota omitida o error no rompen la app
+        // Gateway disponible pero launchReview devuelve Unavailable -> NO quema cooldown ni emite REVIEW_ATTEMPTED
         gatewayAvailable = true
-        reviewOutcome = ReviewLaunchResult.QuotaSkipped
+        reviewOutcome = ReviewLaunchResult.Unavailable
         coordinator.onNewForegroundSession()
         coordinator.evaluateAutomatic(::normalHostUi) { reviewOutcome }
         assertEquals(1, store.reserveReviewCalls)
+        assertEquals(1, store.restoreReviewCalls)
+        assertNull(store.state.lastReviewAttemptMs)
+        assertFalse(InAppTelemetryEvent.REVIEW_ATTEMPTED in events)
+
+        // Si ya había un intento previo expirado y el nuevo launch devuelve Unavailable, restaura el previo exacto
+        val previousExpiredMs = t0 - 130L * MILLIS_PER_DAY
+        store.state = store.state.copy(lastReviewAttemptMs = previousExpiredMs)
+        coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+        assertEquals(previousExpiredMs, store.state.lastReviewAttemptMs)
+        assertFalse(InAppTelemetryEvent.REVIEW_ATTEMPTED in events)
+
+        // Gateway disponible y lanza/quota -> persiste intento y emite REVIEW_ATTEMPTED
+        store.state = store.state.copy(lastReviewAttemptMs = null)
+        reviewOutcome = ReviewLaunchResult.QuotaSkipped
+        coordinator.onNewForegroundSession()
+        coordinator.evaluateAutomatic(::normalHostUi) { reviewOutcome }
         assertEquals(t0, store.state.lastReviewAttemptMs)
         assertEquals(1, events.count { it == InAppTelemetryEvent.REVIEW_ATTEMPTED })
 
         // Antes de 120 días -> bloqueado por cooldown
+        val callsBeforeCooldownCheck = store.reserveReviewCalls
         now = t0 + 119L * MILLIS_PER_DAY
         coordinator.onNewForegroundSession()
         coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Launched }
-        assertEquals(1, store.reserveReviewCalls)
+        assertEquals(callsBeforeCooldownCheck, store.reserveReviewCalls)
 
-        // A los 120 días exactos -> vuelve a ser elegible (y captura excepción/error del gateway)
+        // A los 120 días exactos -> lanzado con éxito conserva nueva marca y emite REVIEW_ATTEMPTED
         now = t0 + 120L * MILLIS_PER_DAY
         coordinator.onNewForegroundSession()
-        coordinator.evaluateAutomatic(::normalHostUi) { error("play review crash") }
-        assertEquals(2, store.reserveReviewCalls)
+        coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Launched }
+        assertEquals(callsBeforeCooldownCheck + 1, store.reserveReviewCalls)
+        assertEquals(now, store.state.lastReviewAttemptMs)
         assertEquals(2, events.count { it == InAppTelemetryEvent.REVIEW_ATTEMPTED })
     }
 

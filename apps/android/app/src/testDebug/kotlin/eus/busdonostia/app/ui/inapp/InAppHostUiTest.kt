@@ -8,9 +8,11 @@ import android.net.Uri
 import android.os.LocaleList
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertCountEquals
@@ -20,10 +22,12 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -34,9 +38,11 @@ import eus.busdonostia.app.BuildConfig
 import eus.busdonostia.app.BusDonostiaApp
 import eus.busdonostia.app.R
 import eus.busdonostia.app.data.config.ApiConfig
+import eus.busdonostia.app.data.config.ConfigSource
 import eus.busdonostia.app.data.inapp.InAppReviewGateway
 import eus.busdonostia.app.domain.AnnouncementConfig
 import eus.busdonostia.app.domain.Arrival
+import eus.busdonostia.app.domain.ArrivalRow
 import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.Catalog
@@ -60,6 +66,7 @@ import eus.busdonostia.app.domain.inapp.HostUiContext
 import eus.busdonostia.app.domain.inapp.InAppMessageCoordinator
 import eus.busdonostia.app.domain.inapp.InAppMessageStore
 import eus.busdonostia.app.domain.inapp.InAppPersistedState
+import eus.busdonostia.app.domain.inapp.InAppPresentation
 import eus.busdonostia.app.domain.inapp.InAppTelemetryEvent
 import eus.busdonostia.app.domain.inapp.InAppUserSignal
 import eus.busdonostia.app.domain.inapp.InstallMetadataReader
@@ -67,15 +74,19 @@ import eus.busdonostia.app.domain.inapp.InstallMetadataSnapshot
 import eus.busdonostia.app.domain.inapp.ManualInAppRequest
 import eus.busdonostia.app.domain.inapp.ReviewLaunchResult
 import eus.busdonostia.app.domain.inapp.liveAvailableFetchedAtMs
-import eus.busdonostia.app.domain.inapp.pruneExpiredConsumed
 import eus.busdonostia.app.engine.EXTRA_FROM_NOTIFICATION
 import eus.busdonostia.app.resolveEntrySource
 import eus.busdonostia.app.ui.AppShell
 import eus.busdonostia.app.ui.Destination
 import eus.busdonostia.app.ui.DetailRoutes
 import eus.busdonostia.app.ui.components.LocalReducedMotion
+import eus.busdonostia.app.ui.components.SharedOrigins
+import eus.busdonostia.app.ui.home.FavoriteStopCard
+import eus.busdonostia.app.ui.home.HomeContent
 import eus.busdonostia.app.ui.home.HomeScreen
+import eus.busdonostia.app.ui.home.HomeUiState
 import eus.busdonostia.app.ui.home.homeUiState
+import eus.busdonostia.app.ui.stops.StopRow
 import eus.busdonostia.app.ui.settings.SettingsContent
 import eus.busdonostia.app.ui.settings.SettingsUiState
 import eus.busdonostia.app.ui.system.FEEDBACK_ISSUE_URL
@@ -83,10 +94,14 @@ import eus.busdonostia.app.ui.system.feedbackIntent
 import eus.busdonostia.app.ui.system.playStoreIntent
 import eus.busdonostia.app.ui.system.playStoreUrl
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -130,9 +145,13 @@ class InAppHostUiTest {
             return true
         }
 
-        override suspend fun reserveAnnouncement(marker: ConsumedAnnouncementMarker, nowMs: Long): Boolean {
-            val pruned = pruneExpiredConsumed(state.consumedAnnouncements, nowMs)
-            val updated = if (pruned.any { it.id == marker.id && it.revision == marker.revision }) pruned else pruned + marker
+        override suspend fun reserveAnnouncement(marker: ConsumedAnnouncementMarker): Boolean {
+            val existing = state.consumedAnnouncements
+            val updated = if (existing.any { it.id == marker.id && it.revision == marker.revision }) {
+                existing
+            } else {
+                existing + marker
+            }
             state = state.copy(consumedAnnouncements = updated)
             return true
         }
@@ -153,6 +172,11 @@ class InAppHostUiTest {
 
         override suspend fun reserveReviewAttempt(nowMs: Long): Boolean {
             state = state.copy(lastReviewAttemptMs = nowMs)
+            return true
+        }
+
+        override suspend fun restoreReviewAttempt(previousMs: Long?): Boolean {
+            state = state.copy(lastReviewAttemptMs = previousMs)
             return true
         }
     }
@@ -405,6 +429,56 @@ class InAppHostUiTest {
     }
 
     @Test
+    fun busquedaConQueryNoVaciaEImeOcultoActivaBloqueadorYSoloDesbloqueaAlLimpiar() {
+        val blocker = HostUiBlockerController()
+        lateinit var hostView: View
+
+        compose.setContent {
+            hostView = LocalView.current
+            val navController = rememberNavController()
+            BusDonostiaTheme {
+                CompositionLocalProvider(
+                    LocalReducedMotion provides true,
+                    LocalHostUiBlocker provides blocker,
+                ) {
+                    AppShell(
+                        navController = navController,
+                        entrySource = EntrySource.NORMAL,
+                        onboardingCompleted = true,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.runOnIdle {
+            val ime = WindowInsetsCompat.Type.ime()
+            val visibleInsets = WindowInsetsCompat.Builder()
+                .setInsets(ime, Insets.of(0, 0, 0, 280))
+                .setVisible(ime, true)
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(hostView, visibleInsets)
+        }
+        compose.onNode(hasSetTextAction()).performTextInput("28")
+        compose.runOnIdle {
+            val ime = WindowInsetsCompat.Type.ime()
+            val hiddenInsets = WindowInsetsCompat.Builder()
+                .setInsets(ime, Insets.NONE)
+                .setVisible(ime, false)
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(hostView, hiddenInsets)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("app-shell-bottom-dock").assertIsDisplayed()
+        assertTrue(blocker.homeSearchActive)
+
+        // Al vaciar la query pulsando el botón de limpiar (sin re-enfocar el campo), cesa el bloqueo.
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.search_clear)).performClick()
+        compose.waitForIdle()
+        assertFalse(blocker.homeSearchActive)
+    }
+
+    @Test
     fun appShellConHostUiLibreMuestraComunicadoYSuEntradaExternaLoBloqueaHastaReset() {
         val app = ApplicationProvider.getApplicationContext<BusDonostiaApp>()
         val container = app.container
@@ -417,6 +491,9 @@ class InAppHostUiTest {
                 ),
             ),
         )
+        runBlocking<Unit> {
+            container.configRepository.configSource.first { it != ConfigSource.DEFAULTS }
+        }
         container.configRepository.initializeFromDisk { testConfig }
         var entrySource by mutableStateOf(EntrySource.NOTIFICATION)
 
@@ -724,6 +801,7 @@ class InAppHostUiTest {
         runBlocking<Unit> {
             withTimeout(10_000) {
                 container.catalog.first { it != null }
+                container.configRepository.configSource.first { it != ConfigSource.DEFAULTS }
                 container.database.favorites().delete(favoriteId(FavoriteType.STOP, "1", null))
                 container.database.favorites().delete(favoriteId(FavoriteType.STOP, "2", null))
                 container.toggleFavorite(FavoriteType.STOP, "1", null, 100L)
@@ -758,5 +836,198 @@ class InAppHostUiTest {
             }
             container.configRepository.initializeFromDisk { ApiConfig.default() }
         }
+    }
+
+    @Test
+    fun anuncioAbiertoCaducadoSeCierraAlExpirarRelojYBloqueaAccionSiCaducoAntesDelToque() {
+        val store = FakeStore()
+        var clock = t0
+        var config by mutableStateOf(
+            InAppMessagingConfig(
+                whatsNew = WhatsNewConfig(enabled = false),
+                announcement = announcementConfig("expiring-1").announcement!!.copy(
+                    startEpochMs = t0 - 1_000L,
+                    endEpochMs = t0 + 10_000L,
+                ),
+            ),
+        )
+        val coordinator = InAppMessageCoordinator(
+            store = store,
+            installMetadataReader = InstallMetadataReader { InstallMetadataSnapshot(5, t0, t0) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { config },
+            nowMs = { clock },
+            isReviewAvailable = { false },
+        )
+        var expiryGate = CompletableDeferred<Unit>()
+        val navigated = mutableListOf<InAppActionDestination>()
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    InAppMessageHost(
+                        coordinator = coordinator,
+                        sessionId = 1L,
+                        hostUi = normalHostUi(),
+                        inAppConfig = config,
+                        onNavigate = navigated::add,
+                        nowMs = { clock },
+                        waitUntilExpiry = { expiryGate.await() },
+                    )
+                }
+            }
+        }
+
+        // Caso A: al alcanzar endEpochMs mientras el diálogo sigue abierto, se cierra automáticamente.
+        compose.onNodeWithTag("inapp-announcement-dialog").assertIsDisplayed()
+        clock = t0 + 10_000L
+        expiryGate.complete(Unit)
+        compose.onAllNodesWithTag("inapp-announcement-dialog").assertCountEquals(0)
+
+        // Caso B: el reloj supera endEpochMs justo antes de pulsar el CTA; cierra sin navegar.
+        clock = t0
+        expiryGate = CompletableDeferred()
+        config = InAppMessagingConfig(
+            whatsNew = WhatsNewConfig(enabled = false),
+            announcement = announcementConfig("expiring-2", dest = InAppActionDestination.ALERTS).announcement!!.copy(
+                startEpochMs = t0 - 1_000L,
+                endEpochMs = t0 + 10_000L,
+            ),
+        )
+        coordinator.onNewForegroundSession()
+        compose.onNodeWithTag("inapp-announcement-dialog").assertIsDisplayed()
+
+        clock = t0 + 10_000L
+        compose.onNodeWithText(compose.activity.getString(R.string.inapp_action_alerts)).performClick()
+        compose.onAllNodesWithTag("inapp-announcement-dialog").assertCountEquals(0)
+        assertTrue(navigated.isEmpty())
+    }
+
+    @Test
+    fun hostConReviewUnavailableAlLanzarNoPersisteCooldownNiEmiteTelemetry() = runBlocking {
+        val store = FakeStore()
+        val events = mutableListOf<InAppTelemetryEvent>()
+        val reviewGateway = FakeInAppReviewGateway(available = true, result = ReviewLaunchResult.Unavailable)
+        val config = InAppMessagingConfig(
+            whatsNew = WhatsNewConfig(enabled = false),
+            review = ReviewPromptConfig(enabled = true, minDistinctDays = 3, cooldownDays = 120),
+        )
+        val coordinator = InAppMessageCoordinator(
+            store = store,
+            installMetadataReader = InstallMetadataReader { InstallMetadataSnapshot(5, t0 - 10_000L, t0 - 10_000L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { config },
+            nowMs = { t0 },
+            isReviewAvailable = { reviewGateway.isAvailable() },
+            onEvent = events::add,
+        )
+        coordinator.onSignal(InAppUserSignal.ArrivalsVisible("2026-12-01"))
+        coordinator.onSignal(InAppUserSignal.ArrivalsVisible("2026-12-02"))
+        coordinator.onSignal(InAppUserSignal.ArrivalsVisible("2026-12-03"))
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    InAppMessageHost(
+                        coordinator = coordinator,
+                        sessionId = 1L,
+                        hostUi = normalHostUi(),
+                        inAppConfig = config,
+                        onNavigate = {},
+                        reviewGateway = reviewGateway,
+                    )
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        assertEquals(1, reviewGateway.launchCalls)
+        assertNull(store.state.lastReviewAttemptMs)
+        assertFalse(InAppTelemetryEvent.REVIEW_ATTEMPTED in events)
+    }
+
+    @Test
+    fun homeSoloAcreditaLlegadasEnViewportYNoCuandoFavoritoExpandidoQuedaFueraDePantalla() {
+        val cards = (0 until 12).map { idx ->
+            FavoriteStopCard(
+                row = StopRow(
+                    stopId = "stop-$idx",
+                    name = "Parada $idx",
+                    lineIds = listOf("28"),
+                    starred = true,
+                ),
+                view = ArrivalsView.Empty(null),
+                arrivals = emptyList(),
+                rows = emptyList(),
+            )
+        }
+        val firstCardKey = cards.first().key
+        var uiState by mutableStateOf(
+            HomeUiState(
+                catalogReady = true,
+                alertsLoaded = true,
+                favorites = cards,
+            ),
+        )
+        val listState = LazyListState()
+        val recorded = mutableListOf<Long>()
+        lateinit var scope: CoroutineScope
+
+        compose.setContent {
+            scope = rememberCoroutineScope()
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    HomeContent(
+                        state = uiState,
+                        onNavigate = {},
+                        onOpenStop = { _, _, _ -> },
+                        onOpenLine = {},
+                        onOpenSettings = {},
+                        onQueryChange = {},
+                        expandedKey = firstCardKey,
+                        onToggleFavorite = {},
+                        onRefresh = {},
+                        onOpenAlertEditor = {},
+                        listState = listState,
+                        onVisibleLiveArrivals = recorded::add,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertTrue(recorded.isEmpty())
+
+        // Desplazamos la lista hasta abajo: la tarjeta favorita expandida queda fuera del viewport
+        compose.runOnUiThread {
+            scope.launch { listState.scrollToItem(12) }
+        }
+        compose.waitForIdle()
+        assertTrue(listState.layoutInfo.visibleItemsInfo.none { it.key == firstCardKey })
+
+        // Respuesta nueva (p. ej. tras medianoche) mientras el favorito expandido está fuera de pantalla: NO acredita
+        val arrivalAfterMidnight = Arrival("28", "32", "Ospitaleak", 3, "00:05", ArrivalSource.LIVE, 999_001L, null)
+        uiState = uiState.copy(
+            favorites = cards.mapIndexed { idx, card ->
+                if (idx != 0) {
+                    card
+                } else {
+                    card.copy(
+                        view = ArrivalsView.Live(listOf(arrivalAfterMidnight), null, 999_001L),
+                        arrivals = listOf(arrivalAfterMidnight),
+                        rows = listOf(ArrivalRow("row-0", arrivalAfterMidnight, 3)),
+                    )
+                }
+            },
+        )
+        compose.waitForIdle()
+        assertTrue(recorded.isEmpty())
+
+        // Al volver al viewport siendo visible y en RESUMED, ahora sí acredita la llegada real
+        compose.runOnUiThread {
+            scope.launch { listState.scrollToItem(0) }
+        }
+        compose.waitForIdle()
+        assertTrue(listState.layoutInfo.visibleItemsInfo.any { it.key == firstCardKey })
+        assertEquals(listOf(999_001L), recorded)
     }
 }

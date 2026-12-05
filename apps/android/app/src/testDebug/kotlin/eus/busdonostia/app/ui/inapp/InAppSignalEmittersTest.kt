@@ -68,7 +68,7 @@ class InAppSignalEmittersTest {
             return true
         }
 
-        override suspend fun reserveAnnouncement(marker: ConsumedAnnouncementMarker, nowMs: Long): Boolean = true
+        override suspend fun reserveAnnouncement(marker: ConsumedAnnouncementMarker): Boolean = true
         override suspend fun reserveWhatsNew(versionCode: Int): Boolean = true
         override suspend fun recordArrivalDay(localDateKey: String): Boolean {
             state = state.copy(activeArrivalDayKeys = state.activeArrivalDayKeys + localDateKey)
@@ -76,6 +76,7 @@ class InAppSignalEmittersTest {
         }
 
         override suspend fun reserveReviewAttempt(nowMs: Long): Boolean = true
+        override suspend fun restoreReviewAttempt(previousMs: Long?): Boolean = true
     }
 
     private fun staticHttp(json: String): OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
