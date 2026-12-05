@@ -38,11 +38,13 @@ class InAppMessageCoordinator(
     private val _activeShowing = MutableStateFlow<InAppShowing?>(null)
 
     /**
-     * Identificadores de apertura cuya impresión ya fue confirmada. Cada apertura posee un `id`
-     * único y nunca reutilizable, por lo que confirmar no reemite [activeShowing] ni una apertura
-     * obsoleta puede corromper la confirmación de su reemplazo.
+     * Identificadores de aperturas abiertas cuya impresión aún no se ha confirmado. Cada apertura
+     * se registra antes de publicarse en [_activeShowing] y se retira atómicamente al confirmarse
+     * su impresión (exactamente una vez), reemplazarse o cerrarse. Quien gana el CAS de
+     * confirmación emite `IN_APP_SHOWN` incondicionalmente sin reemitir [activeShowing] ni interferir
+     * con aperturas posteriores.
      */
-    private val confirmedShowingIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val unconfirmedOpenIds = MutableStateFlow<Set<Long>>(emptySet())
     private val _stateVersion = MutableStateFlow(0L)
     private val _sessionGeneration = MutableStateFlow(1L)
 
@@ -222,9 +224,10 @@ class InAppMessageCoordinator(
 
     /**
      * Confirma la impresión una única vez mientras la apertura siga vigente y visible. Cada
-     * apertura se registra únicamente por su `id` irrepetible y se revalida su permanencia como
-     * apertura activa tras el CAS: un callback obsoleto nunca puede alterar ni duplicar la
-     * impresión de la apertura que lo reemplazó.
+     * apertura se registra como pendiente por su `id` irrepetible antes de publicarse y se consume
+     * atómicamente mediante un único CAS: quien gana el CAS emite `IN_APP_SHOWN` una sola vez sin
+     * que un cierre o reemplazo posterior pierda la confirmación ni un callback obsoleto afecte a
+     * la apertura que la reemplazó.
      */
     fun confirmImpression(showing: InAppShowing) {
         if (!isActive(showing)) return
@@ -240,14 +243,10 @@ class InAppMessageCoordinator(
         }
         while (true) {
             if (!isActive(showing)) return
-            val currentConfirmed = confirmedShowingIds.value
-            if (showing.id in currentConfirmed) return
-            if (confirmedShowingIds.compareAndSet(currentConfirmed, currentConfirmed + showing.id)) {
-                if (isActive(showing)) {
-                    onEvent(InAppTelemetryEvent.IN_APP_SHOWN)
-                } else {
-                    confirmedShowingIds.update { it - showing.id }
-                }
+            val open = unconfirmedOpenIds.value
+            if (showing.id !in open) return
+            if (unconfirmedOpenIds.compareAndSet(open, open - showing.id)) {
+                onEvent(InAppTelemetryEvent.IN_APP_SHOWN)
                 return
             }
         }
@@ -322,7 +321,7 @@ class InAppMessageCoordinator(
     fun dismissActive() {
         val removed = _activeShowing.getAndUpdate { null }
         if (removed != null) {
-            confirmedShowingIds.update { it - removed.id }
+            unconfirmedOpenIds.update { it - removed.id }
             onEvent(InAppTelemetryEvent.IN_APP_DISMISSED)
         }
     }
@@ -337,9 +336,10 @@ class InAppMessageCoordinator(
             ManualInAppRequest.RecommendPrompt -> InAppPresentation.RecommendPrompt
         }
         val showing = InAppShowing(id = nextShowingId(), presentation = presentation)
+        unconfirmedOpenIds.update { it + showing.id }
         val previous = _activeShowing.getAndUpdate { showing }
         if (previous != null) {
-            confirmedShowingIds.update { it - previous.id }
+            unconfirmedOpenIds.update { it - previous.id }
         }
     }
 
@@ -373,7 +373,9 @@ class InAppMessageCoordinator(
 
     private fun tryActivateAutomatic(presentation: InAppPresentation, generation: Long): Boolean {
         val showing = InAppShowing(id = nextShowingId(), presentation = presentation)
+        unconfirmedOpenIds.update { it + showing.id }
         if (!_activeShowing.compareAndSet(null, showing)) {
+            unconfirmedOpenIds.update { it - showing.id }
             return false
         }
         lastAutomaticShownGeneration = generation
@@ -387,7 +389,7 @@ class InAppMessageCoordinator(
         if (!_activeShowing.compareAndSet(showing, null)) {
             return false
         }
-        confirmedShowingIds.update { it - showing.id }
+        unconfirmedOpenIds.update { it - showing.id }
         return true
     }
 

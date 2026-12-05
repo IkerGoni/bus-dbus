@@ -23,10 +23,17 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
 import java.util.Collections
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 
 class InAppEngineTest {
     private val t0 = 1_760_000_000_000L
@@ -1228,12 +1235,174 @@ class InAppEngineTest {
         }
     }
 
+    private class DeterministicInterleaveGate(
+        private val workerName: String,
+    ) {
+        private val entered = CountDownLatch(1)
+        private val release = CountDownLatch(1)
+        private val paused = AtomicBoolean(false)
+        private val workerThread = AtomicReference<Thread?>()
+        private val workerFailure = AtomicReference<Throwable?>()
+
+        fun onWorkerA(): Boolean = Thread.currentThread() === workerThread.get()
+
+        fun pauseOnce() {
+            if (!paused.compareAndSet(false, true)) return
+            entered.countDown()
+            assertTrue(
+                "Timeout esperando a que B libere la barrera ($workerName)",
+                release.await(GATE_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+            )
+        }
+
+        fun run(workerA: () -> Unit, workerB: () -> Unit) {
+            val threadA = thread(start = false, name = workerName, isDaemon = true) {
+                try {
+                    workerA()
+                } catch (failure: Throwable) {
+                    workerFailure.set(failure)
+                } finally {
+                    entered.countDown()
+                }
+            }
+            workerThread.set(threadA)
+            threadA.start()
+            try {
+                assertTrue(
+                    "Timeout esperando a que A alcance el punto de intercalado ($workerName)",
+                    entered.await(GATE_TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                )
+                workerFailure.get()?.let { throw it }
+                assertTrue(
+                    "El hilo A ($workerName) terminó sin alcanzar el punto de intercalado",
+                    paused.get(),
+                )
+                workerB()
+            } finally {
+                release.countDown()
+                threadA.join(TimeUnit.SECONDS.toMillis(GATE_TIMEOUT_SECONDS))
+            }
+            assertFalse("El hilo A ($workerName) quedó bloqueado tras liberar la barrera", threadA.isAlive)
+            workerFailure.get()?.let { throw it }
+        }
+    }
+
+    private fun interceptMutableStateFlows(
+        coordinator: InAppMessageCoordinator,
+        predicate: (String) -> Boolean,
+        around: (fieldName: String, method: Method, args: Array<out Any?>, invoke: () -> Any?) -> Any?,
+    ): Int {
+        var wrappedCount = 0
+        coordinator.javaClass.declaredFields.forEach { field ->
+            if (!MutableStateFlow::class.java.isAssignableFrom(field.type) || !predicate(field.name)) return@forEach
+            field.isAccessible = true
+            val original = field.get(coordinator)
+            val proxy = Proxy.newProxyInstance(
+                MutableStateFlow::class.java.classLoader,
+                arrayOf(MutableStateFlow::class.java),
+            ) { _, method, args ->
+                val arguments = args ?: emptyArray()
+                around(field.name, method, arguments) { method.invoke(original, *arguments) }
+            }
+            field.set(coordinator, proxy)
+            wrappedCount++
+        }
+        return wrappedCount
+    }
+
     @Test
     fun staleWriteGateReemplazoYCierreNoPermitenSobrescrituraObsoletaNiRegresionDeImpresion() = runTest {
-        // Caso A: reemplazo síncrono reentrante durante la publicación (ruta manual y automática).
+        // Parte 1: STALE_WRITE_GATE determinista en las 4 combinaciones (manual/auto × reemplazo/cierre).
+        // Intercepta el StateFlow observable mediante proxy de prueba (sin hooks en producción ni sleeps):
+        // - En una proyección secundaria (setValue), pausa A tras leer #1 y antes de sobrescribir.
+        // - En fuente única observable (compareAndSet), pausa A tras publicar #1 y verifica que tras
+        //   el reemplazo o cierre de B, A nunca reescribe #1.
+        for (automatic in listOf(false, true)) {
+            for (replace in listOf(false, true)) {
+                val events = Collections.synchronizedList(mutableListOf<InAppTelemetryEvent>())
+                val ann = announcement("gate-proj-$automatic-$replace")
+                val coordinator = InAppMessageCoordinator(
+                    store = FakeInAppMessageStore(
+                        initial = InAppPersistedState(lastSeenVersionCode = 5, lastWhatsNewVersionCode = 5),
+                    ),
+                    installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+                    currentVersionCodeProvider = { 5 },
+                    configProvider = { InAppMessagingConfig(announcement = ann) },
+                    nowMs = { t0 },
+                    isReviewAvailable = { false },
+                    onEvent = { events += it },
+                )
+                val gate = DeterministicInterleaveGate(STALE_PUBLISHER_THREAD)
+                val wrapped = interceptMutableStateFlows(
+                    coordinator = coordinator,
+                    predicate = { it == "_activeShowing" },
+                ) { _, method, args, invoke ->
+                    val proposesFirst = (args.lastOrNull() as? InAppShowing)?.id == 1L
+                    if (method.name == "setValue" && proposesFirst && gate.onWorkerA()) {
+                        gate.pauseOnce()
+                    }
+                    val result = invoke()
+                    if (method.name == "compareAndSet" && proposesFirst && gate.onWorkerA() && result == true) {
+                        gate.pauseOnce()
+                    }
+                    result
+                }
+                assertEquals(1, wrapped)
+
+                val history = ConcurrentLinkedQueue<String>()
+                val collector = launch(Dispatchers.Unconfined) {
+                    coordinator.activeShowing.collect { history.add(it?.id?.toString() ?: "null") }
+                }
+                lateinit var winner: String
+                try {
+                    gate.run(
+                        workerA = {
+                            if (automatic) {
+                                runBlocking {
+                                    coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+                                }
+                            } else {
+                                coordinator.requestManual(ManualInAppRequest.WhatsNew)
+                            }
+                        },
+                        workerB = {
+                            if (replace) {
+                                coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+                            } else {
+                                coordinator.dismissActive()
+                            }
+                            winner = coordinator.activeShowing.value?.id?.toString() ?: "null"
+                            assertEquals(
+                                "STALE_WRITE_GATE (automatic=$automatic replace=$replace): estado tras B",
+                                if (replace) "2" else "null",
+                                winner,
+                            )
+                            history.add(CHECKPOINT_B_RETURN)
+                        },
+                    )
+                } finally {
+                    collector.cancel()
+                }
+
+                val fullHistory = history.toList()
+                val lateEmissions = fullHistory.dropWhile { it != CHECKPOINT_B_RETURN }.drop(1)
+                assertFalse(
+                    "STALE_WRITE_GATE (automatic=$automatic replace=$replace): sobrescritura obsoleta con #1 tras B (historial=$fullHistory)",
+                    "1" in lateEmissions,
+                )
+                assertEquals(
+                    "STALE_WRITE_GATE (automatic=$automatic replace=$replace): estado final tras reanudar A (historial=$fullHistory)",
+                    winner,
+                    coordinator.activeShowing.value?.id?.toString() ?: "null",
+                )
+            }
+        }
+
+        // Parte 2: reemplazo y cierre síncrono reentrante durante la publicación (manual y automática)
+        // más confirmación síncrona encadenada en colector sin reemisiones espurias.
         run {
             val events = Collections.synchronizedList(mutableListOf<InAppTelemetryEvent>())
-            val ann = announcement("gate-auto")
+            val ann = announcement("gate-reentrant-replace")
             val coordinator = InAppMessageCoordinator(
                 store = FakeInAppMessageStore(
                     initial = InAppPersistedState(lastSeenVersionCode = 5, lastWhatsNewVersionCode = 5),
@@ -1300,10 +1469,9 @@ class InAppEngineTest {
             collector.cancel()
         }
 
-        // Caso B: cierre síncrono reentrante durante la publicación (dismiss(showing) y dismissActive()).
         run {
             val events = Collections.synchronizedList(mutableListOf<InAppTelemetryEvent>())
-            val ann = announcement("gate-close")
+            val ann = announcement("gate-reentrant-close")
             val coordinator = InAppMessageCoordinator(
                 store = FakeInAppMessageStore(
                     initial = InAppPersistedState(lastSeenVersionCode = 5, lastWhatsNewVersionCode = 5),
@@ -1354,118 +1522,6 @@ class InAppEngineTest {
             collector.cancel()
         }
 
-        // Caso C: intercalado controlado multihilo con barreras (sin sleeps) para reemplazo y cierre.
-        repeat(STALE_GATE_ROUNDS) { round ->
-            // C1: dos publicaciones manuales concurrentes -> ninguna apertura reemplazada reaparece.
-            run {
-                val events = Collections.synchronizedList(mutableListOf<InAppTelemetryEvent>())
-                val gateEntered = CountDownLatch(1)
-                val releaseBoth = CountDownLatch(1)
-                val coordinator = InAppMessageCoordinator(
-                    store = FakeInAppMessageStore(),
-                    installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
-                    currentVersionCodeProvider = {
-                        if (Thread.currentThread().name == STALE_PUBLISHER_THREAD) {
-                            gateEntered.countDown()
-                            releaseBoth.await()
-                        }
-                        5
-                    },
-                    configProvider = { InAppMessagingConfig() },
-                    nowMs = { t0 },
-                    isReviewAvailable = { false },
-                    onEvent = { events += it },
-                )
-                val observed = Collections.synchronizedList(mutableListOf<InAppShowing?>())
-                val collector = launch(Dispatchers.Unconfined) {
-                    coordinator.activeShowing.collect { observed += it }
-                }
-
-                val threadA = thread(name = STALE_PUBLISHER_THREAD) {
-                    coordinator.requestManual(ManualInAppRequest.WhatsNew)
-                }
-                val threadB = thread(name = REPLACER_THREAD) {
-                    gateEntered.await()
-                    releaseBoth.countDown()
-                    coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
-                }
-                threadA.join()
-                threadB.join()
-                collector.cancel()
-
-                val history = observed.toList()
-                val nonNullIds = history.filterNotNull().map { it.id }
-                assertEquals(
-                    "STALE_WRITE_GATE ronda $round: un id reemplazado no puede reaparecer ($history)",
-                    nonNullIds.toSet().size,
-                    nonNullIds.size,
-                )
-                val winner = coordinator.activeShowing.value!!
-                assertEquals("ronda $round", winner, history.last())
-                history.filterNotNull().filter { it != winner }.forEach { loser ->
-                    coordinator.confirmImpression(loser)
-                    assertFalse("ronda $round", coordinator.dismiss(loser))
-                }
-                coordinator.confirmImpression(winner)
-                coordinator.confirmImpression(winner)
-                assertEquals("ronda $round", listOf(InAppTelemetryEvent.IN_APP_SHOWN), events.toList())
-            }
-
-            // C2: apertura concurrente frente a dismissActive() -> nunca resucita una apertura cerrada.
-            run {
-                val events = Collections.synchronizedList(mutableListOf<InAppTelemetryEvent>())
-                val gateEntered = CountDownLatch(1)
-                val releaseBoth = CountDownLatch(1)
-                val coordinator = InAppMessageCoordinator(
-                    store = FakeInAppMessageStore(),
-                    installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
-                    currentVersionCodeProvider = {
-                        if (Thread.currentThread().name == STALE_PUBLISHER_THREAD) {
-                            gateEntered.countDown()
-                            releaseBoth.await()
-                        }
-                        5
-                    },
-                    configProvider = { InAppMessagingConfig() },
-                    nowMs = { t0 },
-                    isReviewAvailable = { false },
-                    onEvent = { events += it },
-                )
-                val observed = Collections.synchronizedList(mutableListOf<InAppShowing?>())
-                val collector = launch(Dispatchers.Unconfined) {
-                    coordinator.activeShowing.collect { observed += it }
-                }
-
-                val opener = thread(name = STALE_PUBLISHER_THREAD) {
-                    coordinator.requestManual(ManualInAppRequest.WhatsNew)
-                }
-                val closer = thread(name = CLOSER_THREAD) {
-                    gateEntered.await()
-                    releaseBoth.countDown()
-                    coordinator.dismissActive()
-                }
-                opener.join()
-                closer.join()
-                collector.cancel()
-
-                val history = observed.toList()
-                val nonNullIds = history.filterNotNull().map { it.id }
-                assertEquals(
-                    "STALE_WRITE_GATE cierre ronda $round: una apertura cerrada no puede resucitar ($history)",
-                    nonNullIds.toSet().size,
-                    nonNullIds.size,
-                )
-                assertEquals("ronda $round", coordinator.activeShowing.value, history.last())
-                if (coordinator.activeShowing.value == null) {
-                    history.filterNotNull().forEach { stale ->
-                        coordinator.confirmImpression(stale)
-                    }
-                    assertEquals("ronda $round", 0, events.count { it == InAppTelemetryEvent.IN_APP_SHOWN })
-                }
-            }
-        }
-
-        // Caso D: confirmación síncrona en colector combinada con reemplazo encadenado y cierre final.
         run {
             val events = Collections.synchronizedList(mutableListOf<InAppTelemetryEvent>())
             val ann = announcement("gate-sync-chain")
@@ -1503,7 +1559,6 @@ class InAppEngineTest {
             assertEquals(3, events.count { it == InAppTelemetryEvent.IN_APP_SHOWN })
             assertEquals(1, events.count { it == InAppTelemetryEvent.IN_APP_DISMISSED })
 
-            // Reintentos obsoletos sobre cualquiera de las tres aperturas no alteran estado ni telemetría.
             listOf(s1, s2, s3).forEach { stale ->
                 coordinator.confirmImpression(stale)
                 assertFalse(coordinator.tryConfirmAction(stale))
@@ -1515,13 +1570,100 @@ class InAppEngineTest {
         }
     }
 
+    @Test
+    fun confirmacionDeImpresionNoSePierdeAnteSegundaConfirmacionYCierreOReemplazoTrasCas() = runTest {
+        // Regresión determinista (manual/auto × reemplazo/cierre) sin sleeps:
+        // A gana el CAS de impresión y se pausa antes de emitir IN_APP_SHOWN; mientras #1 sigue
+        // activa y vigente, una segunda confirmImpression(#1) completa y luego B cierra o reemplaza #1.
+        // Al reanudar A debe haberse registrado exactamente 1 IN_APP_SHOWN para #1 (nunca 0 ni 2)
+        // y sin corromper la confirmación posterior de #2 si hubo reemplazo.
+        for (automatic in listOf(false, true)) {
+            for (replace in listOf(false, true)) {
+                val events = ConcurrentLinkedQueue<InAppTelemetryEvent>()
+                val ann = announcement("gate-impr-$automatic-$replace")
+                val coordinator = InAppMessageCoordinator(
+                    store = FakeInAppMessageStore(
+                        initial = InAppPersistedState(lastSeenVersionCode = 5, lastWhatsNewVersionCode = 5),
+                    ),
+                    installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+                    currentVersionCodeProvider = { 5 },
+                    configProvider = { InAppMessagingConfig(announcement = ann) },
+                    nowMs = { t0 },
+                    isReviewAvailable = { false },
+                    onEvent = { events.add(it) },
+                )
+                if (automatic) {
+                    coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+                } else {
+                    coordinator.requestManual(ManualInAppRequest.WhatsNew)
+                }
+                val showing1 = requireNotNull(coordinator.activeShowing.value)
+                val gate = DeterministicInterleaveGate(IMPRESSION_CAS_THREAD)
+                val wrapped = interceptMutableStateFlows(
+                    coordinator = coordinator,
+                    predicate = { it !in NON_IMPRESSION_FLOW_FIELDS },
+                ) { _, method, _, invoke ->
+                    val result = invoke()
+                    if (method.name == "compareAndSet" && gate.onWorkerA() && result == true) {
+                        gate.pauseOnce()
+                    }
+                    result
+                }
+                assertTrue("Debe interceptar el flujo de confirmación de impresión", wrapped >= 1)
+
+                var showing2: InAppShowing? = null
+                gate.run(
+                    workerA = { coordinator.confirmImpression(showing1) },
+                    workerB = {
+                        assertEquals(showing1, coordinator.activeShowing.value)
+                        coordinator.confirmImpression(showing1)
+                        assertEquals(showing1, coordinator.activeShowing.value)
+                        if (replace) {
+                            coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+                            showing2 = coordinator.activeShowing.value
+                        } else {
+                            assertTrue(coordinator.dismiss(showing1))
+                        }
+                    },
+                )
+
+                assertEquals(
+                    "IMPRESSION_GATE (automatic=$automatic replace=$replace): la impresión confirmada de #1 no puede perderse (events=$events)",
+                    1,
+                    events.count { it == InAppTelemetryEvent.IN_APP_SHOWN },
+                )
+
+                // Callbacks obsoletos de #1 nunca duplican ni corrompen #2.
+                coordinator.confirmImpression(showing1)
+                assertEquals(1, events.count { it == InAppTelemetryEvent.IN_APP_SHOWN })
+                if (replace) {
+                    val replacement = requireNotNull(showing2)
+                    assertEquals(replacement, coordinator.activeShowing.value)
+                    coordinator.confirmImpression(replacement)
+                    coordinator.confirmImpression(replacement)
+                    assertEquals(2, events.count { it == InAppTelemetryEvent.IN_APP_SHOWN })
+                } else {
+                    assertNull(coordinator.activeShowing.value)
+                    assertEquals(1, events.count { it == InAppTelemetryEvent.IN_APP_DISMISSED })
+                }
+            }
+        }
+    }
+
     private companion object {
         const val STRESS_ITERATIONS = 2_000
         const val STRESS_CALLS_PER_THREAD = 64
-        const val STALE_GATE_ROUNDS = 200
+        const val GATE_TIMEOUT_SECONDS = 10L
+        const val CHECKPOINT_B_RETURN = "B-return"
         const val STALE_THREAD = "inapp-confirmacion-obsoleta"
         const val REPLACER_THREAD = "inapp-reemplazo"
         const val STALE_PUBLISHER_THREAD = "inapp-stale-write-gate-a"
-        const val CLOSER_THREAD = "inapp-stale-write-gate-cierre"
+        const val IMPRESSION_CAS_THREAD = "inapp-impression-gate-a"
+        val NON_IMPRESSION_FLOW_FIELDS = setOf(
+            "showingSequence",
+            "_activeShowing",
+            "_stateVersion",
+            "_sessionGeneration",
+        )
     }
 }
