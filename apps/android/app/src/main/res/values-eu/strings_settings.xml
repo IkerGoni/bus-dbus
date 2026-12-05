@@ -43,4 +43,6 @@
     <string name="onboarding_privacy">Konturik eta zerbitzari propiorik gabe: zure gogokoak eta abisuak telefono honetan geratzen dira.</string>
     <string name="onboarding_allow">Baimendu jakinarazpenak eta hasi</string>
     <string name="onboarding_skip">Hasi jakinarazpenik gabe</string>
+    <string name="settings_share_app">Partekatu Badator!</string>
+    <string name="settings_share_app_message">Begiratu Donostiako autobusen iritsierak Badator!-ekin: %1$s</string>
 </resources>

@@ -21,6 +21,8 @@ data class StatusColors(
     val onAlarmContainer: Color,
     val favorite: Color,
     val border: Color,
+    val brandBadge: Color,
+    val onBrandBadge: Color,
 )
 
 val LightStatusColors = StatusColors(
@@ -37,6 +39,8 @@ val LightStatusColors = StatusColors(
     onAlarmContainer = Color(0xFF991B1B),
     favorite = Color(0xFFD97706),
     border = Color(0xFFE2E8F0),
+    brandBadge = Color(0xFFF86231),
+    onBrandBadge = Color(0xFFFFFFFF),
 )
 
 val DarkStatusColors = StatusColors(
@@ -53,6 +57,8 @@ val DarkStatusColors = StatusColors(
     onAlarmContainer = Color(0xFFFECACA),
     favorite = Color(0xFFFBBF24),
     border = Color(0xFF263449),
+    brandBadge = Color(0xFFFC722E),
+    onBrandBadge = Color(0xFFFFFFFF),
 )
 
 val LightScheme: ColorScheme = lightColorScheme(

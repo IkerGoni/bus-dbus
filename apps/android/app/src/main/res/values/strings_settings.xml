@@ -34,6 +34,8 @@
     <string name="settings_credit_osm">Coordenadas de paradas © OpenStreetMap y sus contribuidores (ODbL)</string>
     <string name="settings_credit_fonts">Fuentes tipográficas: Plus Jakarta Sans y JetBrains Mono (SIL Open Font License 1.1)</string>
     <string name="settings_privacy_policy">Política de privacidad</string>
+    <string name="settings_share_app">Compartir Badator!</string>
+    <string name="settings_share_app_message">Consulta las llegadas del bus en Donostia con Badator!: %1$s</string>
 
     <!-- A08 · Onboarding -->
     <string name="onboarding_title">Badator!</string>

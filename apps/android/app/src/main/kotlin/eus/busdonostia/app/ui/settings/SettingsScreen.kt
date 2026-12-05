@@ -1,5 +1,6 @@
 package eus.busdonostia.app.ui.settings
 
+import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -94,6 +95,11 @@ fun SettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val container = remember { (context.applicationContext as BusDonostiaApp).container }
     val appLanguage = currentAppLanguage(LocalConfiguration.current.locales[0].language)
+    val shareTitle = stringResource(R.string.settings_share_app)
+    val shareText = stringResource(
+        R.string.settings_share_app_message,
+        "https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}",
+    )
     val theme by container.settings.theme.collectAsStateWithLifecycle()
     val lastFetchMs by container.settings.lastLiveFetchMs.collectAsStateWithLifecycle()
     val batteryLateTrigger by container.settings.batteryLateTriggerDetected.collectAsStateWithLifecycle()
@@ -125,6 +131,12 @@ fun SettingsScreen(onBack: () -> Unit) {
         onBatteryGuide = { showBatteryGuide = true },
         onLicenses = { showLicenses = true },
         onPrivacy = { context.openExternalUrl(privacyPolicyIntent(appLanguage)) },
+        onShare = {
+            val intent = Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, shareText)
+            context.openExternalUrl(Intent.createChooser(intent, shareTitle))
+        },
     )
     if (showBatteryGuide) BatteryGuideSheet(onDismiss = { showBatteryGuide = false })
     if (showLicenses) LicenciasSheet(onDismiss = { showLicenses = false })
@@ -152,6 +164,7 @@ internal fun SettingsContent(
     onBatteryGuide: () -> Unit = {},
     onLicenses: () -> Unit = {},
     onPrivacy: () -> Unit = {},
+    onShare: () -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
 
@@ -229,6 +242,7 @@ internal fun SettingsContent(
                     )
                     CatalogData(state)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    ActionButton(stringResource(R.string.settings_share_app), onShare)
                     ActionButton(stringResource(R.string.settings_licenses), onLicenses)
                     ActionButton(stringResource(R.string.settings_privacy_policy), onPrivacy)
                 }
