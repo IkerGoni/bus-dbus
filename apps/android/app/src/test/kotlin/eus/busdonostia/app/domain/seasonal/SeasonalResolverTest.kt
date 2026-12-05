@@ -114,6 +114,7 @@ class SeasonalResolverTest {
         assertEquals(0f, zero.seasonalVerticalTravelFraction)
         assertEquals(0f, zero.seasonalDriftPrimaryFraction)
         assertEquals(0f, zero.seasonalDriftSecondaryFraction)
-        assertEquals(0f, zero.seasonalParticleMaxAlpha)
+        assertEquals(1f, zero.seasonalParticleMaxAlpha)
+        assertEquals(0f, zero.seasonalEnvelopeMidpointFraction)
     }
 }

@@ -13,7 +13,6 @@ import eus.busdonostia.app.domain.ArrivalSource
 import eus.busdonostia.app.domain.UNKNOWN_DESTINATION
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -112,8 +111,7 @@ class AlertSaveLifecycleTest {
                 }
             }
         } finally {
-            container.appScope.coroutineContext.job.cancelAndJoin()
-            container.database.close()
+            cancelContainer(container)
         }
     }
 
@@ -169,8 +167,7 @@ class AlertSaveLifecycleTest {
                 }
             }
         } finally {
-            container.appScope.coroutineContext.job.cancelAndJoin()
-            container.database.close()
+            cancelContainer(container)
         }
     }
 
@@ -231,8 +228,7 @@ class AlertSaveLifecycleTest {
                 }
             }
         } finally {
-            container.appScope.coroutineContext.job.cancelAndJoin()
-            container.database.close()
+            cancelContainer(container)
         }
     }
 
@@ -300,8 +296,7 @@ class AlertSaveLifecycleTest {
                 }
             }
         } finally {
-            container.appScope.coroutineContext.job.cancelAndJoin()
-            container.database.close()
+            cancelContainer(container)
         }
     }
 
@@ -343,6 +338,15 @@ class AlertSaveLifecycleTest {
         }
     }
 
+    private suspend fun cancelContainer(container: AppContainer) {
+        container.appScope.cancel()
+        while (!container.appScope.coroutineContext.job.isCompleted) {
+            shadowOf(Looper.getMainLooper()).idle()
+            delay(5)
+        }
+        container.database.close()
+    }
+
     private fun withCommittedAlert(
         checkCommitted: suspend (AlertEditViewModel, AppContainer, String) -> Unit,
     ) = runBlocking {
@@ -378,8 +382,7 @@ class AlertSaveLifecycleTest {
                 }
             }
         } finally {
-            container.appScope.coroutineContext.job.cancelAndJoin()
-            container.database.close()
+            cancelContainer(container)
         }
     }
 }

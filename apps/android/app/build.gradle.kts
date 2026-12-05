@@ -463,10 +463,10 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             seasonalHorizontalInsetFraction = 0f,
                             seasonalStartYMinFraction = 0f,
                             seasonalStartYSpreadFraction = 0f,
-                            seasonalParticleMaxAlpha = 0f,
+                            seasonalParticleMaxAlpha = 1f,
                             seasonalParticleMinRadiusScale = 1f,
                             seasonalParticleMaxRadiusScale = 1f,
-                            seasonalEnvelopeMidpointFraction = Seasonal.ENVELOPE_MIDPOINT_FRACTION,
+                            seasonalEnvelopeMidpointFraction = 0f,
                         )
                     }
                 }
