@@ -8,10 +8,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import eus.busdonostia.app.ui.theme.DesignTokens
@@ -30,7 +32,7 @@ fun OnboardingBeaconIllustration(
     val primary = MaterialTheme.colorScheme.primary
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
     val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
-    val live = LocalStatusColors.current.live
+    val statusColors = LocalStatusColors.current
     val surface = MaterialTheme.colorScheme.surface
     Box(
         modifier = modifier
@@ -38,18 +40,42 @@ fun OnboardingBeaconIllustration(
             .drawWithCache {
                 val w = this.size.width
                 val h = this.size.height
-                val stroke = w * 0.045f
                 val busW = w * 0.44f
                 val busH = h * 0.48f
                 val busLeft = (w - busW) / 2f
                 val busTop = h * 0.30f
-                val arcPath = Path().apply {
-                    moveTo(w * 0.28f, h * 0.22f)
-                    quadraticTo(w * 0.50f, h * 0.08f, w * 0.72f, h * 0.22f)
-                }
-                val outerArc = Path().apply {
-                    moveTo(w * 0.20f, h * 0.14f)
-                    quadraticTo(w * 0.50f, -h * 0.02f, w * 0.80f, h * 0.14f)
+                // Distintivo de marca: círculo naranja + campana blanca (glifo del icono oficial),
+                // emergiendo del techo del autobús donde antes había ondas genéricas.
+                val badgeR = w * 0.165f
+                val badgeCx = w * 0.72f
+                val badgeCy = h * 0.175f
+                val bellStroke = badgeR * 0.16f
+                val bellPath = Path().apply {
+                    // Copa de la campana
+                    moveTo(badgeCx - bellStroke * 1.9f, badgeCy + bellStroke * 2.1f)
+                    lineTo(badgeCx - bellStroke * 1.25f, badgeCy - bellStroke * 1.2f)
+                    cubicTo(
+                        badgeCx - bellStroke * 1.0f,
+                        badgeCy - bellStroke * 2.6f,
+                        badgeCx + bellStroke * 1.0f,
+                        badgeCy - bellStroke * 2.6f,
+                        badgeCx + bellStroke * 1.25f,
+                        badgeCy - bellStroke * 1.2f,
+                    )
+                    lineTo(badgeCx + bellStroke * 1.9f, badgeCy + bellStroke * 2.1f)
+                    close()
+                    // Badajo (semicírculo inferior)
+                    addArc(
+                        oval = Rect(
+                            left = badgeCx - bellStroke * 1.05f,
+                            top = badgeCy + bellStroke * 2.1f,
+                            right = badgeCx + bellStroke * 1.05f,
+                            bottom = badgeCy + bellStroke * 3.5f,
+                        ),
+                        startAngleDegrees = 0f,
+                        sweepAngleDegrees = 180f,
+                    )
+                    close()
                 }
                 onDrawBehind {
                     drawCircle(
@@ -57,16 +83,16 @@ fun OnboardingBeaconIllustration(
                         radius = w * 0.46f,
                         center = Offset(w / 2f, h * 0.54f),
                     )
-                    // Ondas de señal en tiempo real
-                    drawPath(
-                        path = arcPath,
-                        color = live,
-                        style = Stroke(width = stroke * 0.85f, cap = StrokeCap.Round),
+                    // Distintivo de marca (icono oficial) sobre el techo del autobús
+                    drawCircle(
+                        color = statusColors.brandBadge,
+                        radius = badgeR,
+                        center = Offset(badgeCx, badgeCy),
                     )
                     drawPath(
-                        path = outerArc,
-                        color = live.copy(alpha = 0.45f),
-                        style = Stroke(width = stroke * 0.75f, cap = StrokeCap.Round),
+                        path = bellPath,
+                        color = statusColors.onBrandBadge,
+                        style = Fill,
                     )
                     // Silueta limpia de autobús frontal
                     drawRoundRect(
