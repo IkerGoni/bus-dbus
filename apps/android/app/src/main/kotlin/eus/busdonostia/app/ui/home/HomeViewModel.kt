@@ -93,6 +93,7 @@ data class HomeUiState(
     val clockDriftDetected: Boolean = false,
     val freshnessConfig: FreshnessConfig = FreshnessConfig(),
     val arrivalDisplayConfig: ArrivalDisplayConfig = ArrivalDisplayConfig(),
+    val homeExpandedFavoritesMax: Int = UiLimitsConfig().homeExpandedFavoritesMax,
 ) {
     val loading: Boolean get() = catalogReady == null || !alertsLoaded
     val isEmpty: Boolean get() = !loading && nextAlert == null && favorites.isEmpty()
@@ -186,6 +187,7 @@ internal fun homeUiState(
         clockDriftDetected = clockDriftDetected,
         freshnessConfig = freshnessConfig,
         arrivalDisplayConfig = arrivalDisplayConfig,
+        homeExpandedFavoritesMax = uiLimitsConfig.homeExpandedFavoritesMax,
     )
 }
 

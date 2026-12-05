@@ -136,9 +136,9 @@ fun HomeScreen(
     val expandedCard = state.favorites.firstOrNull { it.key == expandedKey }
     val expandedStopId = expandedCard?.row?.stopId?.takeIf { state.query.isBlank() }
     val favorites = state.favorites
-    LaunchedEffect(expansionInitialized, favorites.size) {
+    LaunchedEffect(expansionInitialized, favorites.size, state.homeExpandedFavoritesMax) {
         if (!expansionInitialized && favorites.isNotEmpty()) {
-            if (favorites.size <= DEFAULT_EXPANDED_FAVORITES_MAX) expandedKey = favorites.first().key
+            if (favorites.size <= state.homeExpandedFavoritesMax) expandedKey = favorites.first().key
             expansionInitialized = true
         }
     }
@@ -814,8 +814,6 @@ private fun FavoriteDepartureGroup(
         }
     }
 }
-
-private const val DEFAULT_EXPANDED_FAVORITES_MAX = 3
 
 @Preview(showBackground = true)
 @Preview(showBackground = true, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
