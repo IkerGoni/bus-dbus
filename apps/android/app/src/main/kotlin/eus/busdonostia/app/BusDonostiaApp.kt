@@ -11,6 +11,9 @@ import eus.busdonostia.app.data.config.ConfigRepository
 import eus.busdonostia.app.data.db.AppDatabase
 import eus.busdonostia.app.data.db.toDomain
 import eus.busdonostia.app.data.db.toggle
+import eus.busdonostia.app.data.diagnostics.QaDiagnosticsTracker
+import eus.busdonostia.app.data.diagnostics.createQaDiagnosticsTracker
+import eus.busdonostia.app.data.diagnostics.toQaMilestone
 import eus.busdonostia.app.data.inapp.AndroidAppInstallMetadataProvider
 import eus.busdonostia.app.data.inapp.DonostiaCalendar
 import eus.busdonostia.app.data.inapp.ForegroundSessionTracker
@@ -36,6 +39,7 @@ import eus.busdonostia.app.domain.inapp.InAppMessageStore
 import eus.busdonostia.app.domain.inapp.InAppTelemetryEvent
 import eus.busdonostia.app.domain.inapp.InAppUserSignal
 import eus.busdonostia.app.domain.inapp.InstallMetadataReader
+import eus.busdonostia.app.domain.seasonal.SeasonalPlaybackTracker
 import eus.busdonostia.app.engine.MonitoringStarter
 import eus.busdonostia.app.engine.MonitoringStore
 import eus.busdonostia.app.engine.createNotificationChannels
@@ -176,6 +180,12 @@ class AppContainer internal constructor(
     private val resolvedInstallMetadata: InstallMetadataReader =
         installMetadataReader ?: AndroidAppInstallMetadataProvider(app)
 
+    val qaDiagnostics: QaDiagnosticsTracker = createQaDiagnosticsTracker()
+
+    val seasonalPlaybackTracker = SeasonalPlaybackTracker()
+
+    fun currentTimeMs(): Long = nowMs()
+
     val inAppCoordinator = InAppMessageCoordinator(
         store = resolvedInAppStore,
         installMetadataReader = resolvedInstallMetadata,
@@ -183,7 +193,10 @@ class AppContainer internal constructor(
         configProvider = { configRepository.inAppMessagingConfig.value },
         nowMs = nowMs,
         isReviewAvailable = { reviewGateway.isAvailable() },
-        onEvent = onInAppTelemetry,
+        onEvent = { event ->
+            qaDiagnostics.record(event.toQaMilestone())
+            onInAppTelemetry(event)
+        },
     )
 
     val sessionTracker = ForegroundSessionTracker(

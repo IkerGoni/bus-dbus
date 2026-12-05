@@ -44,6 +44,7 @@ class HostUiBlockerController {
 }
 
 val LocalHostUiBlocker = staticCompositionLocalOf<HostUiBlockerController?> { null }
+val LocalSeasonalSuppressed = staticCompositionLocalOf { false }
 
 /** Registra un bloqueador en [LocalHostUiBlocker] y garantiza su limpieza al salir de composición. */
 @Composable

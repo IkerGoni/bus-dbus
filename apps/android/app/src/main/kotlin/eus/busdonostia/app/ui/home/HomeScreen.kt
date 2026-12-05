@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -87,8 +88,6 @@ import eus.busdonostia.app.ui.alerts.AlertEditorRequest
 import eus.busdonostia.app.ui.alerts.AlertSummaryCard
 import eus.busdonostia.app.ui.alerts.SettingsActionIcon
 import eus.busdonostia.app.ui.appViewModel
-import eus.busdonostia.app.ui.inapp.DisposableBlockerEffect
-import eus.busdonostia.app.ui.inapp.HostUiBlockerController
 import eus.busdonostia.app.ui.components.ArrivalDisplayFormatter
 import eus.busdonostia.app.ui.components.ArrivalEtaCell
 import eus.busdonostia.app.ui.components.BorderedCard
@@ -111,8 +110,12 @@ import eus.busdonostia.app.ui.components.clockOf
 import eus.busdonostia.app.ui.components.motionAnimateItem
 import eus.busdonostia.app.ui.components.optionalSharedElement
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
+import eus.busdonostia.app.ui.inapp.DisposableBlockerEffect
+import eus.busdonostia.app.ui.inapp.HostUiBlockerController
+import eus.busdonostia.app.ui.inapp.LocalSeasonalSuppressed
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
+import eus.busdonostia.app.ui.seasonal.SeasonalHeaderEffect
 import eus.busdonostia.app.ui.stops.StopRow
 import eus.busdonostia.app.ui.stopdetail.alertFilterDestination
 import eus.busdonostia.app.ui.stopdetail.alertMatchesRowDestination
@@ -159,7 +162,9 @@ fun HomeScreen(
     val suggestNearby = state.catalogReady == true && state.alertsLoaded && favorites.isEmpty() && state.query.isBlank()
     val closest = rememberClosestStop(enabled = suggestNearby, resolve = vm::closestStop)
     val context = LocalContext.current
+    val container = remember(context) { (context.applicationContext as? BusDonostiaApp)?.container }
     var searchFocused by remember { mutableStateOf(false) }
+    val seasonalSuppressed = LocalSeasonalSuppressed.current || state.query.isNotEmpty() || searchFocused
     DisposableBlockerEffect(
         key = "search:home",
         active = state.query.isNotEmpty() || searchFocused,
@@ -174,7 +179,7 @@ fun HomeScreen(
     LaunchedEffect(visibleLiveFetchedAtMs, lifecycleOwner) {
         val fetchedAtMs = visibleLiveFetchedAtMs ?: return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            (context.applicationContext as? BusDonostiaApp)?.container?.recordVisibleArrivals(fetchedAtMs)
+            container?.recordVisibleArrivals(fetchedAtMs)
         }
     }
     var system by remember { mutableStateOf(readSystemStatus(context)) }
@@ -234,6 +239,20 @@ fun HomeScreen(
         showSettingsIndicator = shouldShowSettingsIndicator(system, state.clockDriftDetected),
         expandedWalkMinutes = expandedWalkMinutes,
         onSearchFocusChange = { searchFocused = it },
+        seasonalHeaderEffect = {
+            if (container != null) {
+                val seasonalConfig by container.configRepository.seasonalConfig.collectAsStateWithLifecycle()
+                val sessionId by container.sessionTracker.sessionId.collectAsStateWithLifecycle()
+                SeasonalHeaderEffect(
+                    config = seasonalConfig,
+                    sessionId = sessionId,
+                    suppressed = seasonalSuppressed,
+                    playbackTracker = container.seasonalPlaybackTracker,
+                    nowMs = container::currentTimeMs,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+        },
     )
 }
 
@@ -256,17 +275,21 @@ internal fun HomeContent(
     expandedWalkMinutes: Int? = null,
     closest: CatalogStop? = null,
     onSearchFocusChange: (Boolean) -> Unit = {},
+    seasonalHeaderEffect: @Composable BoxScope.() -> Unit = {},
 ) {
     val bottomDockInset = LocalBottomDockInset.current
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             ScreenChrome {
-                ScreenHeader(title = stringResource(R.string.app_name)) {
-                    SettingsActionIcon(
-                        showIndicator = showSettingsIndicator,
-                        onClick = onOpenSettings,
-                    )
+                Box(Modifier.fillMaxWidth()) {
+                    seasonalHeaderEffect()
+                    ScreenHeader(title = stringResource(R.string.app_name)) {
+                        SettingsActionIcon(
+                            showIndicator = showSettingsIndicator,
+                            onClick = onOpenSettings,
+                        )
+                    }
                 }
                 SearchPill(
                     query = state.query,

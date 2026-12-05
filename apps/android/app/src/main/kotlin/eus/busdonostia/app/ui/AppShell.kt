@@ -128,6 +128,7 @@ import eus.busdonostia.app.domain.inapp.HostUiContext
 import eus.busdonostia.app.ui.inapp.HostUiBlockerController
 import eus.busdonostia.app.ui.inapp.InAppMessageHost
 import eus.busdonostia.app.ui.inapp.LocalHostUiBlocker
+import eus.busdonostia.app.ui.inapp.LocalSeasonalSuppressed
 import eus.busdonostia.app.ui.alerts.AlertEditorRequest
 import eus.busdonostia.app.ui.alerts.AlertEditorRequestSaver
 import eus.busdonostia.app.ui.alerts.AlertEditorSheet
@@ -580,13 +581,17 @@ fun AppShell(
     )
     val sessionId by container.sessionTracker.sessionId.collectAsStateWithLifecycle()
     val inAppConfig by container.configRepository.inAppMessagingConfig.collectAsStateWithLifecycle()
+    val activeInAppPresentation by container.inAppCoordinator.activePresentation.collectAsStateWithLifecycle()
     val transitions = appNavTransitions(
         tabRoutes = tabRoutes,
         motion = motion,
         reducedMotion = reducedMotion,
     )
 
-    CompositionLocalProvider(LocalHostUiBlocker provides hostUiBlocker) {
+    CompositionLocalProvider(
+        LocalHostUiBlocker provides hostUiBlocker,
+        LocalSeasonalSuppressed provides (hostUi.blocksSeasonalAnimation() || activeInAppPresentation != null),
+    ) {
         AppShellScaffoldLayout(
         route = route,
         visibleRoutes = visibleEntries.map { it.destination.route },

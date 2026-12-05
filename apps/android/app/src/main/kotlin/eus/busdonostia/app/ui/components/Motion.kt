@@ -1,5 +1,6 @@
 package eus.busdonostia.app.ui.components
 
+import android.content.Context
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -28,7 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -39,6 +42,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.MotionTokens
 
@@ -77,21 +81,28 @@ fun AnimatedMinutesText(
     TabularEtaCounter(minutes, modifier, style, color, format = { formattedText })
 }
 
+internal fun readSystemReducedMotion(context: Context): Boolean =
+    Settings.Global.getFloat(
+        context.contentResolver,
+        Settings.Global.ANIMATOR_DURATION_SCALE,
+        1f,
+    ) == 0f
+
 /**
- * Lee `Settings.Global.ANIMATOR_DURATION_SCALE == 0f` (API real de Android para "Quitar animaciones").
- * En `@Preview` / Robolectric (`LocalInspectionMode.current`) devuelve `true` para no bloquear `waitForIdle()`.
+ * Lee `Settings.Global.ANIMATOR_DURATION_SCALE == 0f` (API real de Android para "Quitar animaciones")
+ * y lo actualiza en cada `ON_RESUME` tras volver de Ajustes del sistema.
+ * En `@Preview` / inspección (`LocalInspectionMode.current`) devuelve `true` para no bloquear tests.
  */
 @Composable
 fun rememberSystemReducedMotion(): Boolean {
     if (LocalInspectionMode.current) return true
     val context = LocalContext.current
-    return remember(context) {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f,
-        ) == 0f
+    var reducedMotion by remember(context) { mutableStateOf(readSystemReducedMotion(context)) }
+    LifecycleResumeEffect(context) {
+        reducedMotion = readSystemReducedMotion(context)
+        onPauseOrDispose { }
     }
+    return reducedMotion
 }
 
 /**
