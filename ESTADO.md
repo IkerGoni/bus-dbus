@@ -1,6 +1,6 @@
 # Estado — bus-dbus
 
-Actualizado: 2026-11-30 · Última sesión: remediación de auditoría v1.3 en `integration/badator-v13` (aprobada con 0 hallazgos en re-auditoría ciega R5) y consolidación M1 (observaciones reportadas el 2026-11-29)
+Actualizado: 2026-12-05 · Última sesión: candidato `v1.3.1` (`versionCode 5`) y ficha de Google Play ES/EU/EN preparados para la salida a producción (rama local `android/v131-release`, sin subir)
 
 ## Objetivo actual
 
@@ -12,6 +12,12 @@ Histórico de sesiones anteriores: `git log` y
 [`docs/auditoria/2026-11-estado-publicacion.md`](docs/auditoria/2026-11-estado-publicacion.md).
 
 ## Hecho en esta sesión
+
+- **Candidato `v1.3.1` para producción (2026-12-05, rama local `android/v131-release`, sin integrar ni subir):**
+  - Iconos de marca, bienvenida con icono oficial y acción «Compartir Badator!» en Ajustes; `versionCode 5`, `versionName 1.3.1`.
+  - `./gradlew check assembleDebug bundleRelease` en verde con tests y lint relanzados (`504` debug / `336` release, `0` fallos; `lintDebug` `0` errores). AAB firmado con la clave de subida y verificado con bundletool (`5` / `1.3.1`).
+  - Ficha ES/EU/EN en [`docs/play-console/ficha-badator-1.3.1.json`](docs/play-console/ficha-badator-1.3.1.json); paquete en `build/outputs/play-store/v1.3.1/metadata/` (textos, icono 512, gráfico 1024×500 y 5 capturas por idioma con datos reales de Dbus, 1106×2211). `gplay metadata validate` válido y `gplay preflight` con `0` errores.
+  - Alcance del milestone M3 (`v1.4`) en [`docs/08-engineering-plan/M3-v1.4-crecimiento-y-confianza.md`](docs/08-engineering-plan/M3-v1.4-crecimiento-y-confianza.md).
 
 - **Remediación de auditoría Android v1.3 en `integration/badator-v13` ([`docs/auditoria/2026-11-v13-remediacion.md`](docs/auditoria/2026-11-v13-remediacion.md)):**
   - Cerrados los 9 hallazgos confirmados (`M1` tema oscuro raíz + hojas, `M2` clearances IME y scroll de errores en `AlertEditScreen`, `M3` formato `>= 60 min`, `validatedClockTime` con `FreshnessConfig` en `Europe/Madrid` y layout hero sin recorte, `M4` cota peatonal con `GeoConfig` y píldora solo distancia, `m1` `FavoriteStar` + `maxLines = 2`, `m2` catálogo offline con colores ARGB oficiales en `39/39` líneas, `m3` slider discreto sin chips duplicados, `n1` divisores simétricos + `bodySmall` OSM y retirada de `arrivalDividerInset`, `n2` tokens radar y `headerWashAlpha` en `design-tokens.json`).
@@ -38,6 +44,8 @@ Histórico de sesiones anteriores: `git log` y
   - **`BOT_TOKEN` del bot archivado ([ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md)):** revocación reportada el 2026-11-29, sin comprobación independiente ni verificación del borrado local; es distinta del token histórico expuesto en `bot-code.zip`, que ya quedó revocado y rotado en la [auditoría del 2026-11-23](docs/07-android-mvp/auditoria-secretos.md).
 
 ## Pendiente (para Iker)
+
+0. **Salida a producción `v1.3.1`:** confirmar en Play Console los 14 días con 12 testers y solicitar acceso a producción; revisar las capturas y la ficha; autorizar explícitamente la subida (`10-release-gplay.mjs --track production`) y la actualización de la ficha. Revisión nativa del euskera: `home_open_stop` usa «geralekua» y el resto de la app «geltoki».
 
 1. **Confirmar revocación y borrado local del `BOT_TOKEN` vigente tras el archivo ([ADR 010](docs/03-architecture/adrs/010-archivo-bot-telegram.md)):** distinguir del token histórico expuesto en `bot-code.zip` (ya revocado en la [auditoría del 2026-11-23](docs/07-android-mvp/auditoria-secretos.md)); aunque el 2026-11-29 se reportó la revocación del token que quedaba vigente, falta confirmación comprobada en `@BotFather` y borrado del secreto local guardado fuera del repo.
 2. **M1 — Prueba cerrada en Google Play (`alpha`) y verificación en dispositivo real:** completar y confirmar en Play Console los 14 días con al menos 12 testers activos *(solo consta la observación reportada por Iker el 2026-11-29 de `2/14 días con >12 testers`)*, revisar el euskera de la ficha, comprobar las políticas de privacidad (ES/EU/EN) y completar la validación general en condiciones reales del modo alarma *(la prueba reportada por Iker el 2026-11-29 queda acotada a su escenario)*.
