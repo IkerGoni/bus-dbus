@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -28,8 +29,9 @@ class InAppMessageCoordinator(
     private val onEvent: (InAppTelemetryEvent) -> Unit = {},
 ) {
     private val mutex = Mutex()
-    private val _activePresentation = MutableStateFlow<InAppPresentation?>(null)
-    private val confirmedImpression = MutableStateFlow<InAppPresentation?>(null)
+    private val showingSequence = MutableStateFlow(0L)
+    private val _activeShowing = MutableStateFlow<InAppShowing?>(null)
+    private val confirmedImpressionId = MutableStateFlow<Long?>(null)
     private val _stateVersion = MutableStateFlow(0L)
     private val _sessionGeneration = MutableStateFlow(1L)
 
@@ -42,7 +44,7 @@ class InAppMessageCoordinator(
 
     val stateVersion: StateFlow<Long> = _stateVersion.asStateFlow()
     val sessionGeneration: StateFlow<Long> = _sessionGeneration.asStateFlow()
-    val activePresentation: StateFlow<InAppPresentation?> = _activePresentation.asStateFlow()
+    val activeShowing: StateFlow<InAppShowing?> = _activeShowing.asStateFlow()
 
     /** Inicia una nueva sesión real de primer plano (background -> foreground) sin bloquear Main. */
     fun onNewForegroundSession() {
@@ -82,7 +84,7 @@ class InAppMessageCoordinator(
                     nowMs = nowMs(),
                     hostUi = initialHostUi,
                     automaticShownInSession = lastAutomaticShownGeneration == generation,
-                    activePresentation = _activePresentation.value,
+                    activePresentation = _activeShowing.value?.presentation,
                     reviewGatewayAvailable = isReviewAvailable(),
                 ),
             ) ?: return@withLock
@@ -103,18 +105,14 @@ class InAppMessageCoordinator(
                     val revalidatedHostUi = currentHostUi()
                     val revalidatedConfig = configProvider()
                     val revalidatedNow = nowMs()
-                    if (revalidatedHostUi.blocksAutomaticInApp() || _activePresentation.value != null) {
+                    if (revalidatedHostUi.blocksAutomaticInApp() || _activeShowing.value != null) {
                         return@withLock
                     }
                     val presentation = InAppPresentation.Announcement(candidate.config)
                     if (!isPresentationStillValid(presentation, revalidatedConfig, cachedVersionCode, revalidatedNow)) {
                         return@withLock
                     }
-                    confirmedImpression.compareAndSet(presentation, null)
-                    if (!_activePresentation.compareAndSet(null, presentation)) {
-                        return@withLock
-                    }
-                    lastAutomaticShownGeneration = generation
+                    tryActivateAutomatic(presentation, generation)
                 }
                 is AutomaticCandidate.WhatsNew -> {
                     val reserved = safeStoreWrite { store.reserveWhatsNew(candidate.versionCode) }
@@ -123,18 +121,14 @@ class InAppMessageCoordinator(
                     val revalidatedHostUi = currentHostUi()
                     val revalidatedConfig = configProvider()
                     val revalidatedNow = nowMs()
-                    if (revalidatedHostUi.blocksAutomaticInApp() || _activePresentation.value != null) {
+                    if (revalidatedHostUi.blocksAutomaticInApp() || _activeShowing.value != null) {
                         return@withLock
                     }
                     val presentation = InAppPresentation.WhatsNew(candidate.versionCode, manual = false)
                     if (!isPresentationStillValid(presentation, revalidatedConfig, cachedVersionCode, revalidatedNow)) {
                         return@withLock
                     }
-                    confirmedImpression.compareAndSet(presentation, null)
-                    if (!_activePresentation.compareAndSet(null, presentation)) {
-                        return@withLock
-                    }
-                    lastAutomaticShownGeneration = generation
+                    tryActivateAutomatic(presentation, generation)
                 }
                 AutomaticCandidate.Review -> {
                     reviewInFlight = true
@@ -153,13 +147,14 @@ class InAppMessageCoordinator(
             val preReserveConfig = configProvider()
             if (
                 preReserveHostUi.blocksAutomaticInApp() ||
-                _activePresentation.value != null ||
+                _activeShowing.value != null ||
                 !preReserveConfig.review.enabled ||
                 !isReviewAvailable()
             ) {
                 return
             }
 
+            currentCoroutineContext().ensureActive()
             val reserveNow = nowMs()
             reservationAttempted = true
             val reserved = mutex.withLock {
@@ -172,13 +167,14 @@ class InAppMessageCoordinator(
             val revalidatedConfig = configProvider()
             if (
                 revalidatedHostUi.blocksAutomaticInApp() ||
-                _activePresentation.value != null ||
+                _activeShowing.value != null ||
                 !revalidatedConfig.review.enabled ||
                 !isReviewAvailable()
             ) {
                 return
             }
 
+            currentCoroutineContext().ensureActive()
             val outcome = try {
                 launchReview()
             } catch (e: CancellationException) {
@@ -213,24 +209,25 @@ class InAppMessageCoordinator(
         }
     }
 
-    /** Confirma la impresión una única vez mientras la presentación siga vigente y visible. */
-    fun confirmImpression(presentation: InAppPresentation) {
+    /** Confirma la impresión una única vez mientras la apertura siga vigente y visible. */
+    fun confirmImpression(showing: InAppShowing) {
+        if (_activeShowing.value != showing) return
         val valid = isPresentationStillValid(
-            presentation = presentation,
+            presentation = showing.presentation,
             config = configProvider(),
             currentVersionCode = currentVersionCodeProvider(),
             nowMs = nowMs(),
         )
         if (!valid) {
-            clearIfMatching(presentation)
+            clearIfMatching(showing)
             return
         }
         while (true) {
-            if (_activePresentation.value != presentation) return
-            val currentConfirmed = confirmedImpression.value
-            if (currentConfirmed == presentation) return
-            if (confirmedImpression.compareAndSet(currentConfirmed, presentation)) {
-                if (_activePresentation.value == presentation) {
+            if (_activeShowing.value != showing) return
+            val currentConfirmedId = confirmedImpressionId.value
+            if (currentConfirmedId == showing.id) return
+            if (confirmedImpressionId.compareAndSet(currentConfirmedId, showing.id)) {
+                if (_activeShowing.value == showing) {
                     onEvent(InAppTelemetryEvent.IN_APP_SHOWN)
                 }
                 return
@@ -240,13 +237,13 @@ class InAppMessageCoordinator(
 
     /** Revalida cualquier diálogo activo si cambia la configuración, el reloj o los bloqueadores UI. */
     fun revalidateActive(hostUi: HostUiContext? = null) {
-        val current = _activePresentation.value ?: return
-        if (!current.isManual && hostUi?.shouldDiscardActiveAutomaticInApp() == true) {
+        val current = _activeShowing.value ?: return
+        if (!current.presentation.isManual && hostUi?.shouldDiscardActiveAutomaticInApp() == true) {
             clearIfMatching(current)
             return
         }
         val valid = isPresentationStillValid(
-            presentation = current,
+            presentation = current.presentation,
             config = configProvider(),
             currentVersionCode = currentVersionCodeProvider(),
             nowMs = nowMs(),
@@ -259,61 +256,56 @@ class InAppMessageCoordinator(
     /** Descarta cualquier diálogo automático abierto si el host entra en estado suprimido. */
     fun dismissAutomaticIfSuppressed(hostUi: HostUiContext) {
         if (!hostUi.shouldDiscardActiveAutomaticInApp()) return
-        val current = _activePresentation.value ?: return
-        if (!current.isManual) {
+        val current = _activeShowing.value ?: return
+        if (!current.presentation.isManual) {
             clearIfMatching(current)
         }
     }
 
     /** Descarta cualquier diálogo automático en curso ante una entrada externa por notificación o deep link. */
     fun dismissAutomaticIfExternalEntry() {
-        val current = _activePresentation.value ?: return
-        if (!current.isManual) {
+        val current = _activeShowing.value ?: return
+        if (!current.presentation.isManual) {
             clearIfMatching(current)
         }
     }
 
     /**
-     * Valida vigencia e identidad exacta de la presentación antes de ejecutar su CTA.
-     * Rechaza callbacks duplicados o obsoletos tras reemplazo o cierre externo.
+     * Valida vigencia e identidad única de apertura antes de ejecutar su CTA.
+     * Rechaza callbacks duplicados u obsoletos tras reemplazo, reapertura o cierre externo.
      */
-    fun tryConfirmAction(presentation: InAppPresentation): Boolean {
-        if (_activePresentation.value != presentation) {
+    fun tryConfirmAction(showing: InAppShowing): Boolean {
+        if (_activeShowing.value != showing) {
             return false
         }
         val valid = isPresentationStillValid(
-            presentation = presentation,
+            presentation = showing.presentation,
             config = configProvider(),
             currentVersionCode = currentVersionCodeProvider(),
             nowMs = nowMs(),
         )
         if (!valid) {
-            clearIfMatching(presentation)
+            dismiss(showing)
             return false
         }
-        if (!_activePresentation.compareAndSet(presentation, null)) {
+        return dismiss(showing)
+    }
+
+    /** Cierra únicamente si la apertura activa sigue siendo exactamente [showing]. */
+    fun dismiss(showing: InAppShowing): Boolean {
+        if (!_activeShowing.compareAndSet(showing, null)) {
             return false
         }
-        confirmedImpression.compareAndSet(presentation, null)
+        confirmedImpressionId.compareAndSet(showing.id, null)
         onEvent(InAppTelemetryEvent.IN_APP_DISMISSED)
         return true
     }
 
-    /** Cierra únicamente si la presentación activa sigue siendo exactamente [presentation]. */
-    fun dismiss(presentation: InAppPresentation): Boolean {
-        if (!_activePresentation.compareAndSet(presentation, null)) {
-            return false
-        }
-        confirmedImpression.compareAndSet(presentation, null)
-        onEvent(InAppTelemetryEvent.IN_APP_DISMISSED)
-        return true
-    }
-
-    /** Cierra la presentación activa consumiéndola y registrando su descarte. */
+    /** Cierra la apertura activa consumiéndola y registrando su descarte. */
     fun dismissActive() {
-        val removed = _activePresentation.getAndUpdate { null }
+        val removed = _activeShowing.getAndUpdate { null }
         if (removed != null) {
-            confirmedImpression.compareAndSet(removed, null)
+            confirmedImpressionId.compareAndSet(removed.id, null)
             onEvent(InAppTelemetryEvent.IN_APP_DISMISSED)
         }
     }
@@ -327,8 +319,8 @@ class InAppMessageCoordinator(
             )
             ManualInAppRequest.RecommendPrompt -> InAppPresentation.RecommendPrompt
         }
-        confirmedImpression.value = null
-        _activePresentation.value = presentation
+        confirmedImpressionId.value = null
+        _activeShowing.value = InAppShowing(id = nextShowingId(), presentation = presentation)
     }
 
     /** Registra señales tipadas de uso sin abrir diálogos directamente. */
@@ -357,9 +349,21 @@ class InAppMessageCoordinator(
         onEvent(InAppTelemetryEvent.SHARE_SHEET_OPENED)
     }
 
-    private fun clearIfMatching(presentation: InAppPresentation) {
-        _activePresentation.compareAndSet(presentation, null)
-        confirmedImpression.compareAndSet(presentation, null)
+    private fun nextShowingId(): Long = showingSequence.updateAndGet { it + 1L }
+
+    private fun tryActivateAutomatic(presentation: InAppPresentation, generation: Long): Boolean {
+        val showing = InAppShowing(id = nextShowingId(), presentation = presentation)
+        if (!_activeShowing.compareAndSet(null, showing)) {
+            return false
+        }
+        confirmedImpressionId.compareAndSet(showing.id, null)
+        lastAutomaticShownGeneration = generation
+        return true
+    }
+
+    private fun clearIfMatching(showing: InAppShowing) {
+        _activeShowing.compareAndSet(showing, null)
+        confirmedImpressionId.compareAndSet(showing.id, null)
     }
 
     private suspend fun recoverPendingReviewLocked(persisted: InAppPersistedState): InAppPersistedState {

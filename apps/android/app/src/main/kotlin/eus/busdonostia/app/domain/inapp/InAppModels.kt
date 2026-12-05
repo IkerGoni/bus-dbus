@@ -124,6 +124,12 @@ sealed interface InAppPresentation {
     }
 }
 
+/** Envoltorio con identidad única por apertura para proteger callbacks frente a reaperturas. */
+data class InAppShowing(
+    val id: Long,
+    val presentation: InAppPresentation,
+)
+
 /** Candidato automático elegible dentro de una sesión de primer plano. */
 sealed interface AutomaticCandidate {
     data class Announcement(val config: AnnouncementConfig) : AutomaticCandidate

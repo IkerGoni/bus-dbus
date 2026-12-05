@@ -581,7 +581,7 @@ fun AppShell(
     )
     val sessionId by container.sessionTracker.sessionId.collectAsStateWithLifecycle()
     val inAppConfig by container.configRepository.inAppMessagingConfig.collectAsStateWithLifecycle()
-    val activeInAppPresentation by container.inAppCoordinator.activePresentation.collectAsStateWithLifecycle()
+    val activeInAppShowing by container.inAppCoordinator.activeShowing.collectAsStateWithLifecycle()
     val transitions = appNavTransitions(
         tabRoutes = tabRoutes,
         motion = motion,
@@ -590,7 +590,7 @@ fun AppShell(
 
     CompositionLocalProvider(
         LocalHostUiBlocker provides hostUiBlocker,
-        LocalSeasonalSuppressed provides (hostUi.blocksSeasonalAnimation() || activeInAppPresentation != null),
+        LocalSeasonalSuppressed provides (hostUi.blocksSeasonalAnimation() || activeInAppShowing != null),
     ) {
         AppShellScaffoldLayout(
         route = route,

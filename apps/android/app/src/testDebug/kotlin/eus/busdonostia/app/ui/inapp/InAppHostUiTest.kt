@@ -102,6 +102,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -1038,5 +1039,63 @@ class InAppHostUiTest {
         compose.waitForIdle()
         assertTrue(listState.layoutInfo.visibleItemsInfo.any { it.key == firstCardKey })
         assertEquals(listOf(999_001L), recorded)
+    }
+
+    @Test
+    fun reaperturaDeRecommendPromptMantieneDialogoNuevoAnteCallbackObsoleto() {
+        val store = FakeStore()
+        val events = mutableListOf<InAppTelemetryEvent>()
+        val launchedIntents = mutableListOf<Intent>()
+        val coordinator = InAppMessageCoordinator(
+            store = store,
+            installMetadataReader = InstallMetadataReader { InstallMetadataSnapshot(5, t0, t0) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { InAppMessagingConfig() },
+            nowMs = { t0 },
+            isReviewAvailable = { false },
+            onEvent = events::add,
+        )
+
+        compose.setContent {
+            BusDonostiaTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    InAppMessageHost(
+                        coordinator = coordinator,
+                        sessionId = 1L,
+                        hostUi = normalHostUi(DetailRoutes.SETTINGS),
+                        inAppConfig = InAppMessagingConfig(),
+                        onNavigate = {},
+                        openExternalIntent = { intent ->
+                            launchedIntents += intent
+                            true
+                        },
+                    )
+                }
+            }
+        }
+
+        coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+        val showing1 = coordinator.activeShowing.value!!
+        compose.onNodeWithTag("inapp-recommend-dialog").assertIsDisplayed()
+        assertTrue(coordinator.dismiss(showing1))
+        compose.onAllNodesWithTag("inapp-recommend-dialog").assertCountEquals(0)
+
+        coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+        val showing2 = coordinator.activeShowing.value!!
+        assertNotEquals(showing1.id, showing2.id)
+        compose.onNodeWithTag("inapp-recommend-dialog").assertIsDisplayed()
+
+        // Callbacks obsoletos de apertura #1 no cierran ni consumen apertura #2
+        assertFalse(coordinator.dismiss(showing1))
+        assertFalse(coordinator.tryConfirmAction(showing1))
+        compose.onNodeWithTag("inapp-recommend-dialog").assertIsDisplayed()
+        assertEquals(showing2, coordinator.activeShowing.value)
+
+        // Acción de compartir sobre #2 funciona una sola vez y cierra #2
+        compose.onNodeWithText(compose.activity.getString(R.string.inapp_recommend_share)).performClick()
+        compose.onAllNodesWithTag("inapp-recommend-dialog").assertCountEquals(0)
+        assertEquals(1, launchedIntents.size)
+        assertEquals(1, events.count { it == InAppTelemetryEvent.SHARE_SHEET_OPENED })
+        assertNull(coordinator.activeShowing.value)
     }
 }

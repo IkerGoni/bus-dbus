@@ -67,7 +67,7 @@ fun InAppMessageHost(
     val currentNowMs by rememberUpdatedState(nowMs)
     val stateVersion by coordinator.stateVersion.collectAsStateWithLifecycle()
     val sessionGeneration by coordinator.sessionGeneration.collectAsStateWithLifecycle()
-    val presentation by coordinator.activePresentation.collectAsStateWithLifecycle()
+    val activeShowing by coordinator.activeShowing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity by rememberUpdatedState(LocalActivity.current ?: context.findActivityOrNull())
     val currentOpenExternal by rememberUpdatedState(
@@ -78,20 +78,20 @@ fun InAppMessageHost(
         coordinator.ensureInitialized()
     }
 
-    LaunchedEffect(inAppConfig, presentation) {
-        if (presentation != null) {
+    LaunchedEffect(inAppConfig, activeShowing?.id) {
+        if (activeShowing != null) {
             coordinator.revalidateActive(currentHostUi)
         }
     }
 
-    val currentPresentation = presentation
-    LaunchedEffect(currentPresentation, hostUi) {
-        if (currentPresentation != null && !currentPresentation.isManual && hostUi.shouldDiscardActiveAutomaticInApp()) {
+    val currentShowing = activeShowing
+    LaunchedEffect(currentShowing?.id, hostUi) {
+        if (currentShowing != null && !currentShowing.presentation.isManual && hostUi.shouldDiscardActiveAutomaticInApp()) {
             coordinator.dismissAutomaticIfSuppressed(hostUi)
         }
     }
 
-    val activeAnnouncement = presentation as? InAppPresentation.Announcement
+    val activeAnnouncement = currentShowing?.presentation as? InAppPresentation.Announcement
     val effectiveAnnouncementEndMs = if (activeAnnouncement != null) {
         inAppConfig.allAnnouncements()
             .firstOrNull {
@@ -101,7 +101,7 @@ fun InAppMessageHost(
         null
     }
 
-    LaunchedEffect(activeAnnouncement, effectiveAnnouncementEndMs) {
+    LaunchedEffect(currentShowing?.id, effectiveAnnouncementEndMs) {
         val endMs = effectiveAnnouncementEndMs ?: return@LaunchedEffect
         val remainingMs = endMs - currentNowMs()
         if (remainingMs <= 0L) {
@@ -133,26 +133,26 @@ fun InAppMessageHost(
         }
     }
 
-    val visiblePresentation = currentPresentation?.takeIf {
-        it.isManual || !hostUi.suppressesActiveAutomaticInApp()
+    val visibleShowing = currentShowing?.takeIf {
+        it.presentation.isManual || !hostUi.suppressesActiveAutomaticInApp()
     }
-    if (visiblePresentation != null && hostUi.isActivityResumed && hostUi.isWindowFocused) {
-        LaunchedEffect(visiblePresentation) {
-            coordinator.confirmImpression(visiblePresentation)
+    if (visibleShowing != null && hostUi.isActivityResumed && hostUi.isWindowFocused) {
+        LaunchedEffect(visibleShowing.id) {
+            coordinator.confirmImpression(visibleShowing)
         }
     }
 
-    if (visiblePresentation != null) {
+    if (visibleShowing != null) {
         InAppPresentationDialog(
-            presentation = visiblePresentation,
-            onDismiss = { coordinator.dismiss(visiblePresentation) },
+            presentation = visibleShowing.presentation,
+            onDismiss = { coordinator.dismiss(visibleShowing) },
             onAction = { destination ->
-                if (coordinator.tryConfirmAction(visiblePresentation)) {
+                if (coordinator.tryConfirmAction(visibleShowing)) {
                     currentOnNavigate(destination)
                 }
             },
             onShare = { title, message ->
-                if (coordinator.dismiss(visiblePresentation)) {
+                if (coordinator.dismiss(visibleShowing)) {
                     val opened = currentOpenExternal(shareAppChooserIntent(title, message))
                     if (opened) {
                         coordinator.onShareSheetOpened()

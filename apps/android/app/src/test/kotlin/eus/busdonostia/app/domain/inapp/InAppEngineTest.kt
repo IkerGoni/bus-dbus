@@ -10,12 +10,14 @@ import eus.busdonostia.app.domain.WhatsNewConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -207,7 +209,7 @@ class InAppEngineTest {
         }
         assertEquals(1, reserveCalls)
         assertEquals(0, reviewsInConcurrent)
-        assertEquals(InAppPresentation.Announcement(annConcurrent), concurrentCoord.activePresentation.value)
+        assertEquals(InAppPresentation.Announcement(annConcurrent), concurrentCoord.activeShowing.value?.presentation)
 
         // Parte B: prioridad determinista ANNOUNCEMENT > WHATS_NEW > REVIEW entre sesiones
         val store = FakeInAppMessageStore(
@@ -235,26 +237,26 @@ class InAppEngineTest {
         )
 
         coordinator.evaluateAutomatic(::normalHostUi) { reviewsLaunched++; ReviewLaunchResult.Launched }
-        assertEquals(InAppPresentation.Announcement(secondAnn), coordinator.activePresentation.value)
+        assertEquals(InAppPresentation.Announcement(secondAnn), coordinator.activeShowing.value?.presentation)
 
         coordinator.dismissActive()
         coordinator.evaluateAutomatic(::normalHostUi) { reviewsLaunched++; ReviewLaunchResult.Launched }
-        assertNull(coordinator.activePresentation.value)
+        assertNull(coordinator.activeShowing.value)
         assertEquals(0, reviewsLaunched)
 
         coordinator.onNewForegroundSession()
         coordinator.evaluateAutomatic(::normalHostUi) { reviewsLaunched++; ReviewLaunchResult.Launched }
-        assertEquals(InAppPresentation.Announcement(firstAnn), coordinator.activePresentation.value)
+        assertEquals(InAppPresentation.Announcement(firstAnn), coordinator.activeShowing.value?.presentation)
         coordinator.dismissActive()
 
         coordinator.onNewForegroundSession()
         coordinator.evaluateAutomatic(::normalHostUi) { reviewsLaunched++; ReviewLaunchResult.Launched }
-        assertEquals(InAppPresentation.WhatsNew(versionCode = 5, manual = false), coordinator.activePresentation.value)
+        assertEquals(InAppPresentation.WhatsNew(versionCode = 5, manual = false), coordinator.activeShowing.value?.presentation)
         coordinator.dismissActive()
 
         coordinator.onNewForegroundSession()
         coordinator.evaluateAutomatic(::normalHostUi) { reviewsLaunched++; ReviewLaunchResult.Launched }
-        assertNull(coordinator.activePresentation.value)
+        assertNull(coordinator.activeShowing.value)
         assertEquals(1, reviewsLaunched)
     }
 
@@ -290,13 +292,13 @@ class InAppEngineTest {
         // A) Fallo al reservar Announcement
         coordinator.evaluateAutomatic(::normalHostUi) { launchCalls++; ReviewLaunchResult.Launched }
         assertEquals(1, store.reserveAnnouncementCalls)
-        assertNull(coordinator.activePresentation.value)
+        assertNull(coordinator.activeShowing.value)
 
         // B) Fallo al reservar WhatsNew (anuncio apagado, metadatos ya inicializados)
         currentCfg = currentCfg.copy(announcement = null)
         coordinator.evaluateAutomatic(::normalHostUi) { launchCalls++; ReviewLaunchResult.Launched }
         assertEquals(1, store.reserveWhatsNewCalls)
-        assertNull(coordinator.activePresentation.value)
+        assertNull(coordinator.activeShowing.value)
 
         // C) Fallo al reservar Review (excepción en write tras inicializar): no llama launchReview ni emite telemetría
         currentCfg = currentCfg.copy(whatsNew = WhatsNewConfig(enabled = false))
@@ -307,7 +309,7 @@ class InAppEngineTest {
         assertTrue(events.isEmpty())
 
         coordinator.requestManual(ManualInAppRequest.WhatsNew)
-        assertEquals(InAppPresentation.WhatsNew(versionCode = 5, manual = true), coordinator.activePresentation.value)
+        assertEquals(InAppPresentation.WhatsNew(versionCode = 5, manual = true), coordinator.activeShowing.value?.presentation)
     }
 
     @Test
@@ -330,7 +332,7 @@ class InAppEngineTest {
 
         // Consumir revision 1
         coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
-        assertEquals(InAppPresentation.Announcement(oldAnn), coordinator.activePresentation.value)
+        assertEquals(InAppPresentation.Announcement(oldAnn), coordinator.activeShowing.value?.presentation)
         coordinator.dismissActive()
 
         // Avanzar pasado endMs antiguo y reservar otra campaña (sin podar el historial)
@@ -344,14 +346,14 @@ class InAppEngineTest {
         cfg = InAppMessagingConfig(announcement = oldAnn.copy(endEpochMs = now + 50_000L))
         coordinator.onNewForegroundSession()
         coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
-        assertNull(coordinator.activePresentation.value)
+        assertNull(coordinator.activeShowing.value)
 
         // Subir a revision=2 sí vuelve a ser elegible
         val rev2 = oldAnn.copy(revision = 2, endEpochMs = now + 50_000L)
         cfg = InAppMessagingConfig(announcement = rev2)
         coordinator.onNewForegroundSession()
         coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
-        assertEquals(InAppPresentation.Announcement(rev2), coordinator.activePresentation.value)
+        assertEquals(InAppPresentation.Announcement(rev2), coordinator.activeShowing.value?.presentation)
     }
 
     @Test
@@ -382,7 +384,7 @@ class InAppEngineTest {
             onEvent = { events += it },
         )
         coord.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
-        assertNull(coord.activePresentation.value)
+        assertNull(coord.activeShowing.value)
         assertTrue(events.isEmpty())
 
         // Caso B: el reloj supera endEpochMs antes de confirmImpression -> se limpia y no registra IN_APP_SHOWN.
@@ -398,10 +400,10 @@ class InAppEngineTest {
             onEvent = { events += it },
         )
         coord2.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
-        val shown = coord2.activePresentation.value!!
+        val shown = coord2.activeShowing.value!!
         now = t0 + 10_000L // expira antes de confirmar impresión
         coord2.confirmImpression(shown)
-        assertNull(coord2.activePresentation.value)
+        assertNull(coord2.activeShowing.value)
         assertFalse(InAppTelemetryEvent.IN_APP_SHOWN in events)
     }
 
@@ -452,7 +454,7 @@ class InAppEngineTest {
             isReviewAvailable = { false },
         )
         coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
-        assertNull(coordinator.activePresentation.value)
+        assertNull(coordinator.activeShowing.value)
         assertEquals(5, store.state.lastSeenVersionCode)
     }
 
@@ -553,16 +555,16 @@ class InAppEngineTest {
             isReviewAvailable = { false },
         )
         coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
-        assertEquals(InAppPresentation.Announcement(ann), coordinator.activePresentation.value)
+        assertEquals(InAppPresentation.Announcement(ann), coordinator.activeShowing.value?.presentation)
         coordinator.dismissActive()
 
         // Ruta != HOME y cupo automático gastado: peticiones manuales funcionan sin restricciones
         coordinator.requestManual(ManualInAppRequest.WhatsNew)
-        assertEquals(InAppPresentation.WhatsNew(versionCode = 5, manual = true), coordinator.activePresentation.value)
+        assertEquals(InAppPresentation.WhatsNew(versionCode = 5, manual = true), coordinator.activeShowing.value?.presentation)
         coordinator.dismissActive()
 
         coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
-        assertEquals(InAppPresentation.RecommendPrompt, coordinator.activePresentation.value)
+        assertEquals(InAppPresentation.RecommendPrompt, coordinator.activeShowing.value?.presentation)
     }
 
     @Test
@@ -579,7 +581,7 @@ class InAppEngineTest {
             onEvent = { events += it },
         )
         coordinator.requestManual(ManualInAppRequest.WhatsNew)
-        val shown = coordinator.activePresentation.value!!
+        val shown = coordinator.activeShowing.value!!
         coordinator.confirmImpression(shown)
         coordinator.confirmImpression(shown) // rotación/cambio de idioma
         assertEquals(1, events.count { it == InAppTelemetryEvent.IN_APP_SHOWN })
@@ -848,20 +850,20 @@ class InAppEngineTest {
 
         // 1. Entrada externa cierra automático -> callback guardado de CTA devuelve false
         coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
-        val savedAnn = coordinator.activePresentation.value!!
+        val savedAnn = coordinator.activeShowing.value!!
         coordinator.dismissAutomaticIfExternalEntry()
-        assertNull(coordinator.activePresentation.value)
+        assertNull(coordinator.activeShowing.value)
         assertFalse(coordinator.tryConfirmAction(savedAnn))
         assertTrue(events.isEmpty())
 
         // 2. Doble toque sobre CTA solo acepta el primero y emite 1 descarte
         coordinator.requestManual(ManualInAppRequest.WhatsNew)
-        val whatsNew = coordinator.activePresentation.value!!
+        val whatsNew = coordinator.activeShowing.value!!
         assertTrue(coordinator.tryConfirmAction(whatsNew))
         assertFalse(coordinator.tryConfirmAction(whatsNew))
         assertEquals(listOf(InAppTelemetryEvent.IN_APP_DISMISSED), events)
 
-        // 3. Si caduca antes del CTA, tryConfirmAction limpia mediante CAS y devuelve false
+        // 3. Si caduca antes del CTA, tryConfirmAction limpia mediante CAS, emite descarte y devuelve false
         events.clear()
         val expCfg = InAppMessagingConfig(announcement = ann)
         val expCoord = InAppMessageCoordinator(
@@ -876,27 +878,205 @@ class InAppEngineTest {
             onEvent = events::add,
         )
         expCoord.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
-        val activeAnn = expCoord.activePresentation.value!!
+        val activeAnn = expCoord.activeShowing.value!!
         now = t0 + 10_000L
         assertFalse(expCoord.tryConfirmAction(activeAnn))
-        assertNull(expCoord.activePresentation.value)
-        assertTrue(events.isEmpty())
+        assertNull(expCoord.activeShowing.value)
+        assertEquals(listOf(InAppTelemetryEvent.IN_APP_DISMISSED), events)
 
         // 4. Reemplazo por presentación nueva: ni tryConfirmAction ni dismiss con la antigua afectan a la nueva
+        events.clear()
         coordinator.requestManual(ManualInAppRequest.WhatsNew)
-        val oldPresentation = coordinator.activePresentation.value!!
+        val oldShowing = coordinator.activeShowing.value!!
         coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
-        val replacement = coordinator.activePresentation.value!!
-        assertEquals(InAppPresentation.RecommendPrompt, replacement)
+        val replacement = coordinator.activeShowing.value!!
+        assertEquals(InAppPresentation.RecommendPrompt, replacement.presentation)
 
-        assertFalse(coordinator.tryConfirmAction(oldPresentation))
-        assertFalse(coordinator.dismiss(oldPresentation))
-        assertEquals(replacement, coordinator.activePresentation.value)
+        assertFalse(coordinator.tryConfirmAction(oldShowing))
+        assertFalse(coordinator.dismiss(oldShowing))
+        assertEquals(replacement, coordinator.activeShowing.value)
         assertTrue(events.isEmpty())
 
         assertTrue(coordinator.dismiss(replacement))
         assertFalse(coordinator.dismiss(replacement))
-        assertNull(coordinator.activePresentation.value)
+        assertNull(coordinator.activeShowing.value)
+        assertEquals(listOf(InAppTelemetryEvent.IN_APP_DISMISSED), events)
+    }
+
+    @Test
+    fun cancelacionDuranteRevalidacionPostReservaNoLanzaReviewNiConsumeCooldown() = runTest {
+        val eligibleState = InAppPersistedState(
+            lastSeenVersionCode = 5,
+            lastWhatsNewVersionCode = 5,
+            activeArrivalDayKeys = setOf("2026-12-01", "2026-12-02", "2026-12-03"),
+        )
+        val enabledCfg = InAppMessagingConfig(
+            whatsNew = WhatsNewConfig(enabled = false),
+            review = ReviewPromptConfig(enabled = true, minDistinctDays = 3, cooldownDays = 120),
+        )
+
+        suspend fun assertPostReserveCancelCleansUp(cancelStep: String) {
+            val store = FakeInAppMessageStore(initial = eligibleState)
+            val events = mutableListOf<InAppTelemetryEvent>()
+            var launches = 0
+            var armed = true
+            lateinit var runningJob: Job
+
+            val coordinator = InAppMessageCoordinator(
+                store = store,
+                installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+                currentVersionCodeProvider = { 5 },
+                configProvider = {
+                    if (armed && cancelStep == "configProvider" && store.reserveReviewCalls > 0) {
+                        runningJob.cancel()
+                    }
+                    enabledCfg
+                },
+                nowMs = { t0 },
+                isReviewAvailable = {
+                    if (armed && cancelStep == "isReviewAvailable" && store.reserveReviewCalls > 0) {
+                        runningJob.cancel()
+                    }
+                    true
+                },
+                onEvent = events::add,
+            )
+
+            runningJob = launch(start = CoroutineStart.LAZY) {
+                coordinator.evaluateAutomatic(
+                    currentHostUi = {
+                        if (armed && cancelStep == "currentHostUi" && store.reserveReviewCalls > 0) {
+                            runningJob.cancel()
+                        }
+                        normalHostUi()
+                    },
+                ) {
+                    launches++
+                    ReviewLaunchResult.Launched
+                }
+            }
+            runningJob.start()
+            runningJob.join()
+
+            assertEquals("Failed on step $cancelStep", 0, launches)
+            assertEquals("Failed on step $cancelStep", 1, store.reserveReviewCalls)
+            assertEquals("Failed on step $cancelStep", 1, store.clearPendingReviewCalls)
+            assertNull("Failed on step $cancelStep", store.state.lastReviewAttemptMs)
+            assertNull("Failed on step $cancelStep", store.state.pendingReviewAttemptMs)
+            assertTrue("Failed on step $cancelStep", events.isEmpty())
+
+            // Llamada posterior sin cancelación sí puede lanzar y confirmar cooldown
+            armed = false
+            coordinator.evaluateAutomatic(::normalHostUi) {
+                launches++
+                ReviewLaunchResult.Launched
+            }
+            assertEquals(1, launches)
+            assertEquals(t0, store.state.lastReviewAttemptMs)
+            assertNull(store.state.pendingReviewAttemptMs)
+            assertEquals(listOf(InAppTelemetryEvent.REVIEW_ATTEMPTED), events)
+        }
+
+        assertPostReserveCancelCleansUp("currentHostUi")
+        assertPostReserveCancelCleansUp("configProvider")
+        assertPostReserveCancelCleansUp("isReviewAvailable")
+    }
+
+    @Test
+    fun reaperturaDeMismoContenidoWhatsNewRechazaCallbacksDeAperturaAnterior() {
+        val events = mutableListOf<InAppTelemetryEvent>()
+        val coordinator = InAppMessageCoordinator(
+            store = FakeInAppMessageStore(),
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { InAppMessagingConfig() },
+            nowMs = { t0 },
+            isReviewAvailable = { false },
+            onEvent = events::add,
+        )
+
+        coordinator.requestManual(ManualInAppRequest.WhatsNew)
+        val showing1 = coordinator.activeShowing.value!!
+        assertTrue(coordinator.dismiss(showing1))
+        assertEquals(listOf(InAppTelemetryEvent.IN_APP_DISMISSED), events)
+        events.clear()
+
+        coordinator.requestManual(ManualInAppRequest.WhatsNew)
+        val showing2 = coordinator.activeShowing.value!!
+        assertNotEquals(showing1.id, showing2.id)
+        assertEquals(showing1.presentation, showing2.presentation)
+
+        assertFalse(coordinator.tryConfirmAction(showing1))
+        assertFalse(coordinator.dismiss(showing1))
+        assertEquals(showing2, coordinator.activeShowing.value)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun reaperturaDeSingletonRecommendPromptRechazaCallbacksEImpresionObsoletos() {
+        val events = mutableListOf<InAppTelemetryEvent>()
+        val coordinator = InAppMessageCoordinator(
+            store = FakeInAppMessageStore(),
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { InAppMessagingConfig() },
+            nowMs = { t0 },
+            isReviewAvailable = { false },
+            onEvent = events::add,
+        )
+
+        coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+        val showing1 = coordinator.activeShowing.value!!
+        coordinator.confirmImpression(showing1)
+        assertTrue(coordinator.dismiss(showing1))
+        events.clear()
+
+        coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+        val showing2 = coordinator.activeShowing.value!!
+        assertNotEquals(showing1.id, showing2.id)
+
+        assertFalse(coordinator.dismiss(showing1))
+        assertFalse(coordinator.tryConfirmAction(showing1))
+        coordinator.confirmImpression(showing1)
+        assertEquals(showing2, coordinator.activeShowing.value)
+        assertTrue(events.isEmpty())
+
+        coordinator.confirmImpression(showing2)
+        assertEquals(listOf(InAppTelemetryEvent.IN_APP_SHOWN), events)
+    }
+
+    @Test
+    fun reemplazoABARechazaCallbacksDeAperturasPreviasYConservaLaTercera() {
+        val events = mutableListOf<InAppTelemetryEvent>()
+        val coordinator = InAppMessageCoordinator(
+            store = FakeInAppMessageStore(),
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { InAppMessagingConfig() },
+            nowMs = { t0 },
+            isReviewAvailable = { false },
+            onEvent = events::add,
+        )
+
+        coordinator.requestManual(ManualInAppRequest.WhatsNew)
+        val showing1 = coordinator.activeShowing.value!!
+        coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+        val showing2 = coordinator.activeShowing.value!!
+        coordinator.requestManual(ManualInAppRequest.WhatsNew)
+        val showing3 = coordinator.activeShowing.value!!
+
+        assertTrue(showing1.id < showing2.id && showing2.id < showing3.id)
+        assertEquals(showing1.presentation, showing3.presentation)
+
+        assertFalse(coordinator.tryConfirmAction(showing1))
+        assertFalse(coordinator.dismiss(showing1))
+        assertFalse(coordinator.tryConfirmAction(showing2))
+        assertFalse(coordinator.dismiss(showing2))
+        assertEquals(showing3, coordinator.activeShowing.value)
+        assertTrue(events.isEmpty())
+
+        assertTrue(coordinator.dismiss(showing3))
+        assertNull(coordinator.activeShowing.value)
         assertEquals(listOf(InAppTelemetryEvent.IN_APP_DISMISSED), events)
     }
 }

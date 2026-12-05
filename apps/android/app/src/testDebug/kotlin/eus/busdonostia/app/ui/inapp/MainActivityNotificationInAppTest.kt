@@ -137,7 +137,7 @@ class MainActivityNotificationInAppTest {
 
     private fun focusWindowAndAwaitAnnouncement() {
         compose.waitUntil(timeoutMillis = 5_000) {
-            app.container.inAppCoordinator.activePresentation.value is InAppPresentation.Announcement
+            app.container.inAppCoordinator.activeShowing.value?.presentation is InAppPresentation.Announcement
         }
         compose.onNodeWithTag("inapp-announcement-dialog").assertIsDisplayed()
     }
@@ -167,7 +167,7 @@ class MainActivityNotificationInAppTest {
         val realIntent = buildRealArrivalNotificationIntent(stopId = "1", lineId = "28")
 
         withMainActivity(realIntent) {
-            assertNull(app.container.inAppCoordinator.activePresentation.value)
+            assertNull(app.container.inAppCoordinator.activeShowing.value)
             compose.onAllNodesWithTag("inapp-announcement-dialog").assertCountEquals(0)
             compose.onNodeWithText("Boulevard 9").assertIsDisplayed()
         }
@@ -184,12 +184,12 @@ class MainActivityNotificationInAppTest {
         }
 
         // El diálogo automático permanecía activo en el estado de proceso antes de la recreación por notificación.
-        assertTrue(app.container.inAppCoordinator.activePresentation.value is InAppPresentation.Announcement)
+        assertTrue(app.container.inAppCoordinator.activeShowing.value?.presentation is InAppPresentation.Announcement)
 
         // Simula pulsar una notificación caliente con FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK.
         val realIntent = buildRealArrivalNotificationIntent(stopId = "1", lineId = "28")
         withMainActivity(realIntent) {
-            assertNull(app.container.inAppCoordinator.activePresentation.value)
+            assertNull(app.container.inAppCoordinator.activeShowing.value)
             compose.onAllNodesWithTag("inapp-announcement-dialog").assertCountEquals(0)
             compose.onNodeWithText("Boulevard 9").assertIsDisplayed()
         }
@@ -208,7 +208,7 @@ class MainActivityNotificationInAppTest {
             controller.newIntent(realIntent)
             compose.waitForIdle()
 
-            assertNull(app.container.inAppCoordinator.activePresentation.value)
+            assertNull(app.container.inAppCoordinator.activeShowing.value)
             compose.onAllNodesWithTag("inapp-announcement-dialog").assertCountEquals(0)
             compose.onNodeWithText("Boulevard 9").assertIsDisplayed()
         }
@@ -226,7 +226,7 @@ class MainActivityNotificationInAppTest {
             controller.recreate()
             controller.grantWindowFocus()
 
-            assertTrue(app.container.inAppCoordinator.activePresentation.value is InAppPresentation.Announcement)
+            assertTrue(app.container.inAppCoordinator.activeShowing.value?.presentation is InAppPresentation.Announcement)
             compose.onNodeWithTag("inapp-announcement-dialog").assertIsDisplayed()
 
             // Cerrar y abrir Ajustes -> Novedades manual permanece visible sobre ruta SETTINGS
@@ -277,7 +277,7 @@ class MainActivityNotificationInAppTest {
             app.container.configRepository.initializeFromDisk { testAnnouncementConfig(campaignId) }
             controller.grantWindowFocus()
             compose.waitForIdle()
-            assertNull(app.container.inAppCoordinator.activePresentation.value)
+            assertNull(app.container.inAppCoordinator.activeShowing.value)
             compose.onAllNodesWithTag("inapp-announcement-dialog").assertCountEquals(0)
 
             // Al limpiar la búsqueda se desbloquea el anuncio automático.

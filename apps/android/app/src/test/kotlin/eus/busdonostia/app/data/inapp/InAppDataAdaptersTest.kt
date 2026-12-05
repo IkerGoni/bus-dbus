@@ -67,7 +67,7 @@ class InAppDataAdaptersTest {
             isReviewAvailable = { false },
         )
         coord1.evaluateAutomatic({ hostUi }) { ReviewLaunchResult.Unavailable }
-        assertTrue(coord1.activePresentation.value is InAppPresentation.Announcement)
+        assertTrue(coord1.activeShowing.value?.presentation is InAppPresentation.Announcement)
 
         // Simula muerte de proceso: nuevo store y nuevo coordinador sobre el mismo disco.
         val store2 = SharedPreferencesInAppMessageStore(
@@ -83,7 +83,7 @@ class InAppDataAdaptersTest {
             isReviewAvailable = { false },
         )
         coord2.evaluateAutomatic({ hostUi }) { ReviewLaunchResult.Unavailable }
-        assertNull(coord2.activePresentation.value)
+        assertNull(coord2.activeShowing.value)
         assertEquals(
             listOf(ConsumedAnnouncementMarker("camp-1", 1, 2_000_000_000_000L)),
             store2.read()!!.consumedAnnouncements,
@@ -125,7 +125,7 @@ class InAppDataAdaptersTest {
 
         // 1. Consuma camp-reopen rev=1
         coord.evaluateAutomatic({ hostUi }) { ReviewLaunchResult.Unavailable }
-        assertTrue(coord.activePresentation.value is InAppPresentation.Announcement)
+        assertTrue(coord.activeShowing.value?.presentation is InAppPresentation.Announcement)
         coord.dismissActive()
 
         // 2. Supera su endEpochMs original y reserva otra campaña distinta (antes habría podado camp-reopen)
@@ -133,7 +133,7 @@ class InAppDataAdaptersTest {
         currentCfg = InAppMessagingConfigFixture.singleAnnouncement(id = "camp-other", revision = 1, endEpochMs = now + 100_000L)
         coord.onNewForegroundSession()
         coord.evaluateAutomatic({ hostUi }) { ReviewLaunchResult.Unavailable }
-        assertTrue(coord.activePresentation.value is InAppPresentation.Announcement)
+        assertTrue(coord.activeShowing.value?.presentation is InAppPresentation.Announcement)
         coord.dismissActive()
 
         // 3. Config remota extiende la ventana de camp-reopen rev=1: reabriendo app desde disco sigue bloqueada
@@ -151,7 +151,7 @@ class InAppDataAdaptersTest {
             isReviewAvailable = { false },
         )
         reloadedCoord.evaluateAutomatic({ hostUi }) { ReviewLaunchResult.Unavailable }
-        assertNull(reloadedCoord.activePresentation.value)
+        assertNull(reloadedCoord.activeShowing.value)
     }
 
     @Test
