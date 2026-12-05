@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +22,9 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 
 class InAppEngineTest {
     private val t0 = 1_760_000_000_000L
@@ -1078,5 +1082,154 @@ class InAppEngineTest {
         assertTrue(coordinator.dismiss(showing3))
         assertNull(coordinator.activeShowing.value)
         assertEquals(listOf(InAppTelemetryEvent.IN_APP_DISMISSED), events)
+    }
+
+    @Test
+    fun confirmacionSincronaEnColectorDuranteLaPublicacionNoSeBorraNiDuplicaImpresion() = runTest {
+        val events = mutableListOf<InAppTelemetryEvent>()
+        val ann = announcement("sync-collector")
+        val coordinator = InAppMessageCoordinator(
+            store = FakeInAppMessageStore(
+                initial = InAppPersistedState(lastSeenVersionCode = 5, lastWhatsNewVersionCode = 5),
+            ),
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { InAppMessagingConfig(announcement = ann) },
+            nowMs = { t0 },
+            isReviewAvailable = { false },
+            onEvent = events::add,
+        )
+        val observed = mutableListOf<InAppShowing?>()
+        val shownSeenByCollector = mutableListOf<Int>()
+        // Colector síncrono (sin despacho): confirma la impresión dentro de la propia publicación.
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            coordinator.activeShowing.collect { showing ->
+                observed += showing
+                if (showing != null) {
+                    coordinator.confirmImpression(showing)
+                    shownSeenByCollector += events.count { it == InAppTelemetryEvent.IN_APP_SHOWN }
+                }
+            }
+        }
+
+        // Ruta automática: la confirmación hecha durante la publicación no se borra después.
+        coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+        val automatic = coordinator.activeShowing.value!!
+        assertEquals(InAppPresentation.Announcement(ann), automatic.presentation)
+        assertEquals(listOf(1), shownSeenByCollector)
+        coordinator.confirmImpression(automatic)
+        coordinator.confirmImpression(automatic)
+        assertEquals(1, events.count { it == InAppTelemetryEvent.IN_APP_SHOWN })
+        // Confirmar no provoca reemisiones espurias de activeShowing.
+        assertEquals(listOf(null, automatic), observed)
+        assertTrue(coordinator.dismiss(automatic))
+
+        // Ruta manual: mismo contrato.
+        coordinator.requestManual(ManualInAppRequest.WhatsNew)
+        val manual = coordinator.activeShowing.value!!
+        assertNotEquals(automatic.id, manual.id)
+        assertEquals(listOf(1, 2), shownSeenByCollector)
+        coordinator.confirmImpression(manual)
+        coordinator.confirmImpression(manual)
+        assertEquals(2, events.count { it == InAppTelemetryEvent.IN_APP_SHOWN })
+        assertEquals(listOf(null, automatic, null, manual), observed)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun confirmacionObsoletaEnVueloNoCorrompeLaImpresionDeLaAperturaQueLaReemplaza() {
+        val events = mutableListOf<InAppTelemetryEvent>()
+        var interleave: (() -> Unit)? = null
+        lateinit var coordinator: InAppMessageCoordinator
+        coordinator = InAppMessageCoordinator(
+            store = FakeInAppMessageStore(),
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { InAppMessagingConfig() },
+            nowMs = {
+                // El callback obsoleto de #1 ya pasó la comprobación inicial: aquí se intercala #2.
+                val pending = interleave
+                interleave = null
+                pending?.invoke()
+                t0
+            },
+            isReviewAvailable = { false },
+            onEvent = events::add,
+        )
+
+        coordinator.requestManual(ManualInAppRequest.WhatsNew)
+        val showing1 = coordinator.activeShowing.value!!
+        lateinit var showing2: InAppShowing
+        interleave = {
+            coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+            showing2 = coordinator.activeShowing.value!!
+            coordinator.confirmImpression(showing2)
+        }
+        coordinator.confirmImpression(showing1)
+
+        assertNotEquals(showing1.id, showing2.id)
+        assertEquals(showing2, coordinator.activeShowing.value)
+        assertEquals(listOf(InAppTelemetryEvent.IN_APP_SHOWN), events)
+
+        // Ni el callback obsoleto repetido ni nuevas confirmaciones de #2 duplican la impresión.
+        coordinator.confirmImpression(showing1)
+        coordinator.confirmImpression(showing2)
+        coordinator.confirmImpression(showing2)
+        assertEquals(listOf(InAppTelemetryEvent.IN_APP_SHOWN), events)
+        assertEquals(showing2, coordinator.activeShowing.value)
+    }
+
+    @Test
+    fun estresMultihiloDeConfirmacionObsoletaFrenteAReemplazoMantieneUnaImpresionPorApertura() {
+        repeat(STRESS_ITERATIONS) { iteration ->
+            val shownByThread = ConcurrentLinkedQueue<String>()
+            val coordinator = InAppMessageCoordinator(
+                store = FakeInAppMessageStore(),
+                installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+                currentVersionCodeProvider = { 5 },
+                configProvider = { InAppMessagingConfig() },
+                nowMs = { t0 },
+                isReviewAvailable = { false },
+                onEvent = { event ->
+                    if (event == InAppTelemetryEvent.IN_APP_SHOWN) {
+                        shownByThread += Thread.currentThread().name
+                    }
+                },
+            )
+            coordinator.requestManual(ManualInAppRequest.WhatsNew)
+            val showing1 = coordinator.activeShowing.value!!
+            val start = CountDownLatch(1)
+            var showing2: InAppShowing? = null
+            val stale = thread(name = STALE_THREAD) {
+                start.await()
+                repeat(STRESS_CALLS_PER_THREAD) { coordinator.confirmImpression(showing1) }
+            }
+            val replacer = thread(name = REPLACER_THREAD) {
+                start.await()
+                coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+                val replacement = coordinator.activeShowing.value!!
+                showing2 = replacement
+                repeat(STRESS_CALLS_PER_THREAD) { coordinator.confirmImpression(replacement) }
+            }
+            start.countDown()
+            stale.join()
+            replacer.join()
+
+            val replacement = showing2!!
+            coordinator.confirmImpression(showing1)
+            coordinator.confirmImpression(replacement)
+            assertEquals("iteración $iteration", replacement, coordinator.activeShowing.value)
+            assertEquals("iteración $iteration", 1, shownByThread.count { it == REPLACER_THREAD })
+            assertTrue("iteración $iteration", shownByThread.count { it == STALE_THREAD } <= 1)
+            assertEquals("iteración $iteration", 0, shownByThread.count { it != REPLACER_THREAD && it != STALE_THREAD })
+        }
+    }
+
+    private companion object {
+        const val STRESS_ITERATIONS = 2_000
+        const val STRESS_CALLS_PER_THREAD = 64
+        const val STALE_THREAD = "inapp-confirmacion-obsoleta"
+        const val REPLACER_THREAD = "inapp-reemplazo"
     }
 }
