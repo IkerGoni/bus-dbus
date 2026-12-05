@@ -42,19 +42,30 @@ fun resolveSeasonal(
     }
 }
 
+private data class SessionClaimState(
+    val sessionId: Long,
+    val claimedWindowKeys: Set<String>,
+)
+
 /**
- * Limita la ráfaga estacional a un máximo de 1 reproducción por ventana y sesión real
- * de primer plano, conservando el marcador en proceso ante recreación o dispose de Inicio.
+ * Limita la ráfaga estacional a un máximo de 1 reproducción por ventana dentro de la sesión real
+ * de primer plano, recordando todas las ventanas ya reclamadas en dicha sesión aunque alternen.
  */
 class SeasonalPlaybackTracker {
-    private val lastClaimed = MutableStateFlow<Pair<Long, String>?>(null)
+    private val claimedBySession = MutableStateFlow<SessionClaimState?>(null)
 
     fun tryClaimBurst(sessionId: Long, windowKey: String): Boolean {
-        val target = sessionId to windowKey
         while (true) {
-            val current = lastClaimed.value
-            if (current == target) return false
-            if (lastClaimed.compareAndSet(current, target)) return true
+            val current = claimedBySession.value
+            val next = when {
+                current == null || current.sessionId != sessionId -> SessionClaimState(
+                    sessionId = sessionId,
+                    claimedWindowKeys = setOf(windowKey),
+                )
+                windowKey in current.claimedWindowKeys -> return false
+                else -> current.copy(claimedWindowKeys = current.claimedWindowKeys + windowKey)
+            }
+            if (claimedBySession.compareAndSet(current, next)) return true
         }
     }
 }

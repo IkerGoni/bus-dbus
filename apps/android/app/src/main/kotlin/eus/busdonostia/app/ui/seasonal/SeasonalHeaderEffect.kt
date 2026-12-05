@@ -35,23 +35,27 @@ import eus.busdonostia.app.domain.seasonal.resolveSeasonal
 import eus.busdonostia.app.ui.components.LocalReducedMotion
 import eus.busdonostia.app.ui.components.rememberEffectiveMotionTokens
 import eus.busdonostia.app.ui.theme.DesignTokens
-import eus.busdonostia.app.ui.theme.MotionTokens
 import kotlinx.coroutines.delay
 
-private data class SnowflakeSpec(
-    val xFraction: Float,
-    val startYFraction: Float,
-    val driftFraction: Float,
-    val radiusFactor: Float,
+private const val MAX_X_SLOT = 5
+private const val MAX_Y_BAND = 4
+private const val MAX_RADIUS_BAND = 3
+
+private data class SnowflakeLane(
+    val xSlot: Int,
+    val yBand: Int,
+    val radiusBand: Int,
+    val primaryDrift: Boolean,
+    val driftSign: Int,
 )
 
-private val SNOWFLAKE_SPECS = listOf(
-    SnowflakeSpec(xFraction = 0.14f, startYFraction = 0.12f, driftFraction = 0.03f, radiusFactor = 0.4f),
-    SnowflakeSpec(xFraction = 0.28f, startYFraction = 0.05f, driftFraction = -0.02f, radiusFactor = 0.35f),
-    SnowflakeSpec(xFraction = 0.44f, startYFraction = 0.18f, driftFraction = 0.02f, radiusFactor = 0.45f),
-    SnowflakeSpec(xFraction = 0.58f, startYFraction = 0.08f, driftFraction = -0.03f, radiusFactor = 0.3f),
-    SnowflakeSpec(xFraction = 0.72f, startYFraction = 0.16f, driftFraction = 0.02f, radiusFactor = 0.4f),
-    SnowflakeSpec(xFraction = 0.84f, startYFraction = 0.06f, driftFraction = -0.02f, radiusFactor = 0.35f),
+private val SNOWFLAKE_LANES = listOf(
+    SnowflakeLane(xSlot = 0, yBand = 2, radiusBand = 2, primaryDrift = true, driftSign = 1),
+    SnowflakeLane(xSlot = 1, yBand = 0, radiusBand = 1, primaryDrift = false, driftSign = -1),
+    SnowflakeLane(xSlot = 2, yBand = 4, radiusBand = 3, primaryDrift = false, driftSign = 1),
+    SnowflakeLane(xSlot = 3, yBand = 1, radiusBand = 0, primaryDrift = true, driftSign = -1),
+    SnowflakeLane(xSlot = 4, yBand = 3, radiusBand = 2, primaryDrift = false, driftSign = 1),
+    SnowflakeLane(xSlot = 5, yBand = 0, radiusBand = 1, primaryDrift = false, driftSign = -1),
 )
 
 /**
@@ -109,8 +113,8 @@ fun SeasonalHeaderEffect(
     val burstProgress = remember { Animatable(0f) }
     var burstRunning by remember { mutableStateOf(false) }
 
-    LaunchedEffect(activeWindowKey, sessionId, reducedMotion, inspectionMode, motion.particlesDurationMs) {
-        if (activeWindowKey == null || reducedMotion || inspectionMode || motion.particlesDurationMs <= 0) {
+    LaunchedEffect(activeWindowKey, sessionId, reducedMotion, inspectionMode, motion.seasonalBurstDurationMs) {
+        if (activeWindowKey == null || reducedMotion || inspectionMode || motion.seasonalBurstDurationMs <= 0) {
             burstRunning = false
             burstProgress.snapTo(0f)
             return@LaunchedEffect
@@ -126,7 +130,7 @@ fun SeasonalHeaderEffect(
             burstProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = motion.particlesDurationMs,
+                    durationMillis = motion.seasonalBurstDurationMs,
                     easing = LinearEasing,
                 ),
             )
@@ -147,17 +151,38 @@ fun SeasonalHeaderEffect(
             .drawBehind {
                 if (!burstRunning) return@drawBehind
                 val progress = burstProgress.value
-                val envelope = if (progress < 0.5f) progress * 2f else (1f - progress) * 2f
-                val particleAlpha = (envelope * MotionTokens.LivePulse.RADAR_MAX_ALPHA).coerceIn(0f, 1f)
+                val midpoint = motion.seasonalEnvelopeMidpointFraction
+                val envelope = when {
+                    midpoint <= 0f || midpoint >= 1f -> 0f
+                    progress < midpoint -> progress / midpoint
+                    else -> (1f - progress) / (1f - midpoint)
+                }
+                val particleAlpha = (envelope * motion.seasonalParticleMaxAlpha).coerceIn(0f, 1f)
                 if (particleAlpha <= 0f) return@drawBehind
                 val baseRadiusPx = baseRadiusDp.toPx()
-                val travelY = size.height * 0.7f
-                SNOWFLAKE_SPECS.forEach { flake ->
-                    val cx = size.width * (flake.xFraction + flake.driftFraction * progress)
-                    val cy = size.height * flake.startYFraction + travelY * progress
+                val travelY = size.height * motion.seasonalVerticalTravelFraction
+                val xSpan = (1f - motion.seasonalHorizontalInsetFraction - motion.seasonalHorizontalInsetFraction)
+                    .coerceAtLeast(0f)
+                val radiusSpan = (motion.seasonalParticleMaxRadiusScale - motion.seasonalParticleMinRadiusScale)
+                    .coerceAtLeast(0f)
+                SNOWFLAKE_LANES.forEach { lane ->
+                    val xFraction = motion.seasonalHorizontalInsetFraction +
+                        xSpan * (lane.xSlot.toFloat() / MAX_X_SLOT.toFloat())
+                    val startYFraction = motion.seasonalStartYMinFraction +
+                        motion.seasonalStartYSpreadFraction * (lane.yBand.toFloat() / MAX_Y_BAND.toFloat())
+                    val driftMagnitude = if (lane.primaryDrift) {
+                        motion.seasonalDriftPrimaryFraction
+                    } else {
+                        motion.seasonalDriftSecondaryFraction
+                    }
+                    val driftFraction = driftMagnitude * lane.driftSign.toFloat()
+                    val radiusFactor = motion.seasonalParticleMinRadiusScale +
+                        radiusSpan * (lane.radiusBand.toFloat() / MAX_RADIUS_BAND.toFloat())
+                    val cx = size.width * (xFraction + driftFraction * progress)
+                    val cy = size.height * startYFraction + travelY * progress
                     drawCircle(
                         color = particleColor.copy(alpha = particleAlpha),
-                        radius = baseRadiusPx * flake.radiusFactor,
+                        radius = baseRadiusPx * radiusFactor,
                         center = Offset(cx, cy),
                     )
                 }

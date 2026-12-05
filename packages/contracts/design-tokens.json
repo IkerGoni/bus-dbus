@@ -57,6 +57,19 @@
     "celebration": {
       "particlesDurationMs": 800
     },
+    "seasonal": {
+      "burstDurationMs": 800,
+      "verticalTravelFraction": 0.7,
+      "driftPrimaryFraction": 0.03,
+      "driftSecondaryFraction": 0.02,
+      "horizontalInsetFraction": 0.14,
+      "startYMinFraction": 0.05,
+      "startYSpreadFraction": 0.13,
+      "particleMaxAlpha": 0.32,
+      "particleMinRadiusScale": 0.3,
+      "particleMaxRadiusScale": 0.45,
+      "envelopeMidpointFraction": 0.5
+    },
     "statusBarScrim": {
       "statusBarScrimHeightMultiplier": 1.15,
       "statusBarScrimTopAlpha": 0.92,

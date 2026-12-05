@@ -1,6 +1,7 @@
 package eus.busdonostia.app.data.config
 
 import eus.busdonostia.app.data.Warn
+import eus.busdonostia.app.data.inapp.DonostiaCalendar
 import eus.busdonostia.app.domain.AlertsConfig
 import eus.busdonostia.app.domain.AnnouncementConfig
 import eus.busdonostia.app.domain.ArrivalDisplayConfig
@@ -17,7 +18,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.time.LocalDate
 import java.time.ZoneId
 
 /**
@@ -221,12 +221,10 @@ data class ApiConfig(
 
         fun validateSeasonal(cfg: SeasonalConfig): List<String> = buildList {
             if (cfg.effectId !in ALLOWED_SEASONAL_EFFECTS) add("seasonal.effectId no permitido")
-            if (cfg.timeZoneId.isBlank() || runCatching { ZoneId.of(cfg.timeZoneId) }.isFailure) {
-                add("seasonal.timeZoneId inválido")
+            if (cfg.timeZoneId != DonostiaCalendar.DEFAULT_ZONE_ID) {
+                add("seasonal.timeZoneId debe ser ${DonostiaCalendar.DEFAULT_ZONE_ID}")
             }
-            val start = runCatching { LocalDate.parse(cfg.startDate) }.getOrNull()
-            val end = runCatching { LocalDate.parse(cfg.endDate) }.getOrNull()
-            if (start == null || end == null || !end.isAfter(start)) {
+            if (DonostiaCalendar.dateRangeToEpochWindow(cfg.startDate, cfg.endDate, DonostiaCalendar.DEFAULT_ZONE_ID) == null) {
                 add("seasonal rango de fechas inválido")
             }
         }
