@@ -69,6 +69,15 @@ fun isAnnouncementActive(
     return nowMs >= announcement.startEpochMs && nowMs < announcement.endEpochMs
 }
 
+/**
+ * Marca de obtención para señalizar llegadas reales visibles en primer plano.
+ * Solo emite con `ArrivalsView.Live` y filas visibles; excluye carga, vacío, error y degradado.
+ */
+fun liveAvailableFetchedAtMs(view: eus.busdonostia.app.domain.ArrivalsView?, hasVisibleRows: Boolean): Long? {
+    if (!hasVisibleRows) return null
+    return (view as? eus.busdonostia.app.domain.ArrivalsView.Live)?.fetchedAtMs
+}
+
 /** Comunicados activos no consumidos para `(id, revision)`, ordenados de forma determinista. */
 fun eligibleAnnouncements(
     config: InAppMessagingConfig,

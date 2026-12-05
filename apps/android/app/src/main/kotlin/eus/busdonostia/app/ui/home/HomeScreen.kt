@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import eus.busdonostia.app.BusDonostiaApp
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.AlertDetail
 import eus.busdonostia.app.domain.AlertItem
@@ -77,6 +78,7 @@ import eus.busdonostia.app.domain.ComputedAlertStatus
 import eus.busdonostia.app.domain.DegradedReason
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.displayDestination
+import eus.busdonostia.app.domain.inapp.liveAvailableFetchedAtMs
 import eus.busdonostia.app.domain.normalizeLine
 import eus.busdonostia.app.ui.Destination
 import eus.busdonostia.app.ui.LocalAppSnackbarHostState
@@ -85,6 +87,8 @@ import eus.busdonostia.app.ui.alerts.AlertEditorRequest
 import eus.busdonostia.app.ui.alerts.AlertSummaryCard
 import eus.busdonostia.app.ui.alerts.SettingsActionIcon
 import eus.busdonostia.app.ui.appViewModel
+import eus.busdonostia.app.ui.inapp.DisposableBlockerEffect
+import eus.busdonostia.app.ui.inapp.HostUiBlockerController
 import eus.busdonostia.app.ui.components.ArrivalDisplayFormatter
 import eus.busdonostia.app.ui.components.ArrivalEtaCell
 import eus.busdonostia.app.ui.components.BorderedCard
@@ -155,6 +159,24 @@ fun HomeScreen(
     val suggestNearby = state.catalogReady == true && state.alertsLoaded && favorites.isEmpty() && state.query.isBlank()
     val closest = rememberClosestStop(enabled = suggestNearby, resolve = vm::closestStop)
     val context = LocalContext.current
+    var searchFocused by remember { mutableStateOf(false) }
+    DisposableBlockerEffect(
+        key = "search:home",
+        active = state.query.isNotEmpty() || searchFocused,
+        update = HostUiBlockerController::setSearchActive,
+    )
+    val visibleLiveFetchedAtMs = if (state.query.isBlank()) {
+        liveAvailableFetchedAtMs(expandedCard?.view, expandedCard?.rows?.isNotEmpty() == true)
+            ?: liveAvailableFetchedAtMs(state.nextAlertView, state.nextAlert?.nextArrival != null)
+    } else {
+        null
+    }
+    LaunchedEffect(visibleLiveFetchedAtMs, lifecycleOwner) {
+        val fetchedAtMs = visibleLiveFetchedAtMs ?: return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            (context.applicationContext as? BusDonostiaApp)?.container?.recordVisibleArrivals(fetchedAtMs)
+        }
+    }
     var system by remember { mutableStateOf(readSystemStatus(context)) }
     LifecycleResumeEffect(Unit) {
         system = readSystemStatus(context)
@@ -211,6 +233,7 @@ fun HomeScreen(
         },
         showSettingsIndicator = shouldShowSettingsIndicator(system, state.clockDriftDetected),
         expandedWalkMinutes = expandedWalkMinutes,
+        onSearchFocusChange = { searchFocused = it },
     )
 }
 
@@ -232,6 +255,7 @@ internal fun HomeContent(
     showSettingsIndicator: Boolean = false,
     expandedWalkMinutes: Int? = null,
     closest: CatalogStop? = null,
+    onSearchFocusChange: (Boolean) -> Unit = {},
 ) {
     val bottomDockInset = LocalBottomDockInset.current
 
@@ -249,6 +273,7 @@ internal fun HomeContent(
                     onQueryChange = onQueryChange,
                     placeholder = stringResource(R.string.home_search_hint),
                     modifier = Modifier.padding(horizontal = DesignTokens.spacingLg),
+                    onFocusChanged = onSearchFocusChange,
                 )
                 Spacer(Modifier.height(DesignTokens.spacingXs))
             }

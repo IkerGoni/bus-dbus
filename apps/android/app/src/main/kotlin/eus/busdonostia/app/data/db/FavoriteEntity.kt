@@ -48,7 +48,6 @@ suspend fun FavoriteDao.toggle(type: FavoriteType, stopId: String?, lineId: Stri
         delete(id)
         false
     } else {
-        insert(Favorite(type, stopId, lineId, nowMs).toEntity())
-        true
+        insert(Favorite(type, stopId, lineId, nowMs).toEntity()) != -1L
     }
 }

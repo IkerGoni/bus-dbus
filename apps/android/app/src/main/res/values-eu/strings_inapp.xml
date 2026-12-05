@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inapp_close">Itxi</string>
+    <string name="inapp_action_home">Joan Hasierara</string>
+    <string name="inapp_action_alerts">Ikusi abisuak</string>
+    <string name="inapp_action_settings">Ireki ezarpenak</string>
+
+    <string name="inapp_whats_new_title">Bertsio honetako berrikuntzak</string>
+    <string name="inapp_whats_new_body">Badator! nortasuneko ikono berritua eta Ezarpenetan aukera berriak: aplikazioa gomendatzea, berrikuntzak ikustea edo iruzkinak bidaltzea.</string>
+
+    <string name="inapp_recommend_title">Erabilgarria zaizu Badator!?</string>
+    <string name="inapp_recommend_body">Donostian zehar mugitzeko lagungarria bazaizu, behar duenarekin parteka dezakezu.</string>
+    <string name="inapp_recommend_share">Partekatu</string>
+    <string name="inapp_recommend_not_now">Orain ez</string>
+
+    <string name="inapp_template_service_notice_title">Zerbitzu-oharra</string>
+    <string name="inapp_template_service_notice_body">Kontsultatu eguneratutako informazioa aplikazioan irten aurretik.</string>
+    <string name="inapp_template_general_notice_title">Badator!-en informazioa</string>
+    <string name="inapp_template_general_notice_body">Informazio garrantzitsua duzu eskuragarri aplikazioan.</string>
+</resources>

@@ -73,6 +73,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import eus.busdonostia.app.BusDonostiaApp
 import eus.busdonostia.app.R
 import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.Arrival
@@ -83,6 +84,7 @@ import eus.busdonostia.app.domain.ArrivalsView
 import eus.busdonostia.app.domain.DegradedReason
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.displayDestination
+import eus.busdonostia.app.domain.inapp.liveAvailableFetchedAtMs
 import eus.busdonostia.app.domain.usableNamedDestination
 import eus.busdonostia.app.ui.ScreenChrome
 import eus.busdonostia.app.ui.alerts.AlertArrivalTarget
@@ -142,6 +144,17 @@ fun StopDetailScreen(
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.pollWhileVisible() }
     }
     val context = LocalContext.current
+    val visibleLiveFetchedAtMs = if (!state.notFound) {
+        liveAvailableFetchedAtMs(state.view, state.rows.isNotEmpty())
+    } else {
+        null
+    }
+    LaunchedEffect(visibleLiveFetchedAtMs, lifecycleOwner) {
+        val fetchedAtMs = visibleLiveFetchedAtMs ?: return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            (context.applicationContext as? BusDonostiaApp)?.container?.recordVisibleArrivals(fetchedAtMs)
+        }
+    }
     val unnamedStop = stringResource(R.string.stop_unnamed)
     val directions: Intent? = remember(state.lat, state.lon, state.name) {
         val lat = state.lat

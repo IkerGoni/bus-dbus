@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
@@ -18,6 +19,7 @@ import eus.busdonostia.app.data.system.SystemStatus
  */
 
 private const val PRIVACY_BASE_URL = "https://ikergoni.github.io/bus-dbus/privacy"
+const val FEEDBACK_ISSUE_URL = "https://github.com/IkerGoni/bus-dbus/issues/new?template=feedback.yml"
 
 /** URL pública de la política de privacidad en GitHub Pages para el idioma activo de la app. */
 fun privacyPolicyUrl(language: AppLanguage): String =
@@ -27,12 +29,37 @@ fun privacyPolicyUrl(language: AppLanguage): String =
 fun privacyPolicyIntent(language: AppLanguage): Intent =
     Intent(Intent.ACTION_VIEW, privacyPolicyUrl(language).toUri())
 
+/** URL pública de la ficha en Google Play para [applicationId]. */
+fun playStoreUrl(applicationId: String): String =
+    "https://play.google.com/store/apps/details?id=${Uri.encode(applicationId)}"
+
+/** Intent para abrir directamente la ficha de Google Play. */
+fun playStoreIntent(applicationId: String): Intent =
+    Intent(Intent.ACTION_VIEW, playStoreUrl(applicationId).toUri())
+
+/** Intent para abrir la plantilla pública de comentarios sin parámetros de diagnóstico. */
+fun feedbackIntent(): Intent =
+    Intent(Intent.ACTION_VIEW, FEEDBACK_ISSUE_URL.toUri())
+
+/** Selector estándar de compartir de Android con texto y URL pública. */
+fun shareAppChooserIntent(chooserTitle: String, shareMessage: String): Intent {
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, shareMessage)
+    return Intent.createChooser(send, chooserTitle)
+}
+
+/** Abre un enlace o selector externo devolviendo `true` solo si se pudo iniciar la actividad. */
+fun Context.openExternalUrlResult(intent: Intent): Boolean = try {
+    startActivity(intent)
+    true
+} catch (_: RuntimeException) {
+    false
+}
+
 /** Abre un enlace externo en el navegador del sistema sin fallar si no hay visor instalado. */
 fun Context.openExternalUrl(intent: Intent) {
-    try {
-        startActivity(intent)
-    } catch (_: RuntimeException) {
-    }
+    openExternalUrlResult(intent)
 }
 
 enum class BlockedChannelNotice { NONE, BOTH, ARRIVALS, ALARM }

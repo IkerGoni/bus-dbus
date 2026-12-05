@@ -62,6 +62,8 @@ import eus.busdonostia.app.ui.components.SectionLabel
 import eus.busdonostia.app.ui.components.SkeletonList
 import eus.busdonostia.app.ui.components.SkeletonVariant
 import eus.busdonostia.app.ui.components.motionAnimateItem
+import eus.busdonostia.app.ui.inapp.DisposableBlockerEffect
+import eus.busdonostia.app.ui.inapp.HostUiBlockerController
 import eus.busdonostia.app.ui.stops.StopRow
 import eus.busdonostia.app.ui.stops.favoriteRows
 import eus.busdonostia.app.ui.system.BatteryGuideSheet
@@ -105,6 +107,7 @@ fun AlertsScreen(
     }
     var system by remember { mutableStateOf(readSystemStatus(context)) }
     var showBatteryGuide by rememberSaveable { mutableStateOf(false) }
+    DisposableBlockerEffect("sheet:alerts_battery", showBatteryGuide, HostUiBlockerController::setModalSheetActive)
     LifecycleResumeEffect(Unit) {
         system = readSystemStatus(context)
         onPauseOrDispose { }

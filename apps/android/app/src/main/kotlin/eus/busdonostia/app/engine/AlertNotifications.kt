@@ -33,6 +33,7 @@ const val CHANNEL_ARRIVALS = "dbus_arrivals_high"
 const val CHANNEL_ALARM = "dbus_arrivals_alarm"
 
 const val MONITORING_NOTIFICATION_ID = 1
+const val EXTRA_FROM_NOTIFICATION = "eus.busdonostia.app.extra.FROM_NOTIFICATION"
 private const val STOPPED_NOTIFICATION_ID = 2
 private const val ARRIVAL_NOTIFICATION_ID = 3
 private const val WATCH_EXPIRED_NOTIFICATION_ID = 4
@@ -82,7 +83,9 @@ private fun AlertRule.stopNameForDisplay(context: Context): String =
 private fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
     context,
     0,
-    Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+    Intent(context, MainActivity::class.java)
+        .putExtra(EXTRA_FROM_NOTIFICATION, true)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
 )
 
@@ -155,6 +158,7 @@ fun notifyArrival(
         rule.id.hashCode(),
         Intent(Intent.ACTION_VIEW, stopDeepLink(rule.stopId, rule.lineId).toUri())
             .setPackage(context.packageName)
+            .putExtra(EXTRA_FROM_NOTIFICATION, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )

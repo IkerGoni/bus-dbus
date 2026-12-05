@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eus.busdonostia.app.AppContainer
 import eus.busdonostia.app.data.config.ApiConfig
-import eus.busdonostia.app.data.db.toggle
 import eus.busdonostia.app.data.live.StopFeeds
 import eus.busdonostia.app.data.live.feedView
 import eus.busdonostia.app.data.live.freshnessWakeFlow
@@ -299,7 +298,7 @@ class StopDetailViewModel internal constructor(
         pollStop = container.live::pollStop,
         fetchStop = container.live::fetchStop,
         recordRecentStop = { id, atMs, limit -> container.database.recentStops().record(id, atMs, limit) },
-        toggleFavorite = { type, id, lineId, atMs -> container.database.favorites().toggle(type, id, lineId, atMs) },
+        toggleFavorite = { type, id, lineId, atMs -> container.toggleFavorite(type, id, lineId, atMs) },
         appScope = container.appScope,
         walkingMinutesTo = { container.recentWalkingMinutesTo(it) },
         alerts = container.alerts,

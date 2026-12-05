@@ -81,6 +81,8 @@ import eus.busdonostia.app.ui.components.TransitSegmentedControl
 import eus.busdonostia.app.ui.components.motionAnimateItem
 import eus.busdonostia.app.ui.components.optionalSharedElement
 import eus.busdonostia.app.ui.components.walkingDistanceText
+import eus.busdonostia.app.ui.inapp.DisposableBlockerEffect
+import eus.busdonostia.app.ui.inapp.HostUiBlockerController
 import eus.busdonostia.app.ui.screens.EmptyAction
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
@@ -107,7 +109,10 @@ fun StopsScreen(onOpenStop: (stopId: String, lineId: String?, from: String?) -> 
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var askedOnce by rememberSaveable { mutableStateOf(false) }
+    var permissionDialogActive by remember { mutableStateOf(false) }
+    DisposableBlockerEffect("permission:stops", permissionDialogActive, HostUiBlockerController::setPermissionActive)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        permissionDialogActive = false
         val granted = result.values.any { it }
         askedOnce = true
         vm.onPermissionResult(granted)
@@ -124,7 +129,12 @@ fun StopsScreen(onOpenStop: (stopId: String, lineId: String?, from: String?) -> 
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
             )
         } else {
-            launcher.launch(LOCATION_PERMISSIONS)
+            permissionDialogActive = true
+            try {
+                launcher.launch(LOCATION_PERMISSIONS)
+            } catch (_: RuntimeException) {
+                permissionDialogActive = false
+            }
         }
     }
 

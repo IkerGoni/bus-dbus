@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eus.busdonostia.app.AppContainer
 import eus.busdonostia.app.data.config.ApiConfig
-import eus.busdonostia.app.data.db.toggle
 import eus.busdonostia.app.data.live.StopFeeds
 import eus.busdonostia.app.data.live.feedView
 import eus.busdonostia.app.data.live.freshnessWakeFlow
@@ -226,7 +225,7 @@ class HomeViewModel internal constructor(
             container.setAlertActive(rule, false)
         },
         undoPauseAlert = container::updateAlert,
-        toggleFavorite = { type, stopId, lineId, atMs -> container.database.favorites().toggle(type, stopId, lineId, atMs) },
+        toggleFavorite = { type, stopId, lineId, atMs -> container.toggleFavorite(type, stopId, lineId, atMs) },
         appScope = container.appScope,
         monitoring = container.monitoringStore.status,
         walkingMinutes = { container.recentWalkingMinutesTo(it) },

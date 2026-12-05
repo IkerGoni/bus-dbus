@@ -3,7 +3,6 @@ package eus.busdonostia.app.ui.stops
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eus.busdonostia.app.AppContainer
-import eus.busdonostia.app.data.db.toggle
 import eus.busdonostia.app.domain.Catalog
 import eus.busdonostia.app.domain.CatalogIndex
 import eus.busdonostia.app.domain.CatalogStop
@@ -191,7 +190,7 @@ class StopsViewModel(private val container: AppContainer) : ViewModel() {
     fun toggleStar(row: StopRow) {
         val type = if (row.favoriteLineId != null) FavoriteType.STOP_LINE else FavoriteType.STOP
         container.appScope.launch {
-            container.database.favorites().toggle(type, row.stopId, row.favoriteLineId, System.currentTimeMillis())
+            container.toggleFavorite(type, row.stopId, row.favoriteLineId, System.currentTimeMillis())
         }
     }
 }

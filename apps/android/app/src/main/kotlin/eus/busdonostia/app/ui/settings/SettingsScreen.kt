@@ -1,6 +1,5 @@
 package eus.busdonostia.app.ui.settings
 
-import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -69,6 +68,7 @@ import eus.busdonostia.app.data.system.SystemStatus
 import eus.busdonostia.app.data.system.readSystemStatus
 import eus.busdonostia.app.domain.Catalog
 import eus.busdonostia.app.domain.ClockDriftDiagnostic
+import eus.busdonostia.app.domain.inapp.ManualInAppRequest
 import eus.busdonostia.app.ui.ScreenChrome
 import eus.busdonostia.app.ui.components.BorderedCard
 import eus.busdonostia.app.ui.components.InfoBanner
@@ -79,10 +79,14 @@ import eus.busdonostia.app.ui.components.TransitSegmentedControl
 import eus.busdonostia.app.ui.components.arrivalMinutesText
 import eus.busdonostia.app.ui.components.formatCatalogDate
 import eus.busdonostia.app.ui.components.formatMediumDateTime24h
+import eus.busdonostia.app.ui.inapp.DisposableBlockerEffect
+import eus.busdonostia.app.ui.inapp.HostUiBlockerController
 import eus.busdonostia.app.ui.system.BatteryGuideSheet
+import eus.busdonostia.app.ui.system.feedbackIntent
 import eus.busdonostia.app.ui.system.notificationSettingsIntent
 import eus.busdonostia.app.ui.system.openExternalUrl
 import eus.busdonostia.app.ui.system.openSettings
+import eus.busdonostia.app.ui.system.playStoreIntent
 import eus.busdonostia.app.ui.system.privacyPolicyIntent
 import eus.busdonostia.app.ui.theme.DesignTokens
 import eus.busdonostia.app.ui.theme.LocalStatusColors
@@ -95,11 +99,6 @@ fun SettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val container = remember { (context.applicationContext as BusDonostiaApp).container }
     val appLanguage = currentAppLanguage(LocalConfiguration.current.locales[0].language)
-    val shareTitle = stringResource(R.string.settings_share_app)
-    val shareText = stringResource(
-        R.string.settings_share_app_message,
-        "https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}",
-    )
     val theme by container.settings.theme.collectAsStateWithLifecycle()
     val lastFetchMs by container.settings.lastLiveFetchMs.collectAsStateWithLifecycle()
     val batteryLateTrigger by container.settings.batteryLateTriggerDetected.collectAsStateWithLifecycle()
@@ -109,6 +108,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     var status by remember { mutableStateOf(readSystemStatus(context)) }
     var showBatteryGuide by rememberSaveable { mutableStateOf(false) }
     var showLicenses by rememberSaveable { mutableStateOf(false) }
+    DisposableBlockerEffect("sheet:settings_battery", showBatteryGuide, HostUiBlockerController::setModalSheetActive)
+    DisposableBlockerEffect("sheet:settings_licenses", showLicenses, HostUiBlockerController::setModalSheetActive)
     LifecycleResumeEffect(Unit) {
         status = readSystemStatus(context)
         onPauseOrDispose { }
@@ -131,12 +132,10 @@ fun SettingsScreen(onBack: () -> Unit) {
         onBatteryGuide = { showBatteryGuide = true },
         onLicenses = { showLicenses = true },
         onPrivacy = { context.openExternalUrl(privacyPolicyIntent(appLanguage)) },
-        onShare = {
-            val intent = Intent(Intent.ACTION_SEND)
-                .setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, shareText)
-            context.openExternalUrl(Intent.createChooser(intent, shareTitle))
-        },
+        onWhatsNew = { container.inAppCoordinator.requestManual(ManualInAppRequest.WhatsNew) },
+        onRecommend = { container.inAppCoordinator.requestManual(ManualInAppRequest.RecommendPrompt) },
+        onRateOnPlay = { context.openExternalUrl(playStoreIntent(BuildConfig.APPLICATION_ID)) },
+        onFeedback = { context.openExternalUrl(feedbackIntent()) },
     )
     if (showBatteryGuide) BatteryGuideSheet(onDismiss = { showBatteryGuide = false })
     if (showLicenses) LicenciasSheet(onDismiss = { showLicenses = false })
@@ -164,7 +163,10 @@ internal fun SettingsContent(
     onBatteryGuide: () -> Unit = {},
     onLicenses: () -> Unit = {},
     onPrivacy: () -> Unit = {},
-    onShare: () -> Unit = {},
+    onWhatsNew: () -> Unit = {},
+    onRecommend: () -> Unit = {},
+    onRateOnPlay: () -> Unit = {},
+    onFeedback: () -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
 
@@ -242,7 +244,11 @@ internal fun SettingsContent(
                     )
                     CatalogData(state)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    ActionButton(stringResource(R.string.settings_share_app), onShare)
+                    ActionButton(stringResource(R.string.settings_whats_new), onWhatsNew)
+                    ActionButton(stringResource(R.string.settings_recommend_app), onRecommend)
+                    ActionButton(stringResource(R.string.settings_rate_play), onRateOnPlay)
+                    ActionButton(stringResource(R.string.settings_feedback), onFeedback)
+                    Hint(stringResource(R.string.settings_feedback_public_hint))
                     ActionButton(stringResource(R.string.settings_licenses), onLicenses)
                     ActionButton(stringResource(R.string.settings_privacy_policy), onPrivacy)
                 }
