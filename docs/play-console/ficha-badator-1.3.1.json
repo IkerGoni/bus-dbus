@@ -1,0 +1,32 @@
+{
+  "packageName": "eus.busdonostia.app",
+  "versionName": "1.3.1",
+  "versionCode": 5,
+  "defaultLocale": "es-ES",
+  "locales": {
+    "es-ES": {
+      "title": "Badator! Bus Donostia",
+      "short": "Llegadas del bus en directo en Donostia, con favoritos y avisos.",
+      "full": "Mira cuándo llega tu autobús en Donostia / San Sebastián y pon un aviso para saber cuándo salir.\n\n• Busca una parada o una línea y consulta las próximas llegadas por destino.\n• Distingue las llegadas con datos en directo de las estimadas por horario.\n• Guarda tus paradas y líneas favoritas para volver a ellas enseguida.\n• Elige cuántos minutos antes quieres recibir un aviso. Puedes usar una notificación o el modo Alarma. Cada aviso funciona una sola vez.\n\nBadator! es gratis, sin anuncios y sin cuenta. Está disponible en castellano, euskera e inglés. La ubicación es opcional y solo se usa en el móvil para ordenar las paradas cercanas.\n\nBadator! es una aplicación independiente, sin relación con Dbus ni con el Ayuntamiento de Donostia. Las llegadas proceden de Dbus y dependen de la disponibilidad de su servicio de datos.",
+      "release": "Renovamos el icono y la bienvenida de Badator! Ahora puedes compartir el enlace de la app desde Ajustes.",
+      "featureLines": ["Tu bus, a tiempo", "Llegadas y avisos en Donostia"],
+      "privacyUrl": "https://ikergoni.github.io/bus-dbus/privacy/privacy-policy-es.html"
+    },
+    "eu-ES": {
+      "title": "Badator! Bus Donostia",
+      "short": "Donostiako autobusen iritsierak zuzenean, gogokoak eta abisuak.",
+      "full": "Ikusi noiz iritsiko den zure autobusa Donostian, eta ezarri abisu bat noiz atera jakiteko.\n\n• Bilatu geltoki edo linea bat, eta ikusi hurrengo iritsierak helmugaren arabera.\n• Bereizi zuzeneko datuak eta ordutegiaren araberako estimazioak.\n• Gorde zure geltoki eta linea gogokoak, berriz erraz aurkitzeko.\n• Aukeratu abisua zenbat minutu lehenago jaso nahi duzun. Jakinarazpena edo alarma erabil dezakezu. Abisu bakoitzak behin bakarrik funtzionatzen du.\n\nBadator! doakoa da, iragarkirik eta konturik gabe. Euskaraz, gaztelaniaz eta ingelesez erabil dezakezu. Kokapena aukerakoa da, eta gertuko geltokiak ordenatzeko bakarrik erabiltzen da, gailuan bertan.\n\nBadator! aplikazio independentea da, eta ez du loturarik Dbus-ekin edo Donostiako Udalarekin. Iritsieren datuak Dbus-en zerbitzutik datoz, zerbitzua erabilgarri dagoenean.",
+      "release": "Badator!-en ikonoa eta ongietorri-pantaila berritu ditugu. Orain aplikazioaren esteka Ezarpenetatik parteka dezakezu.",
+      "featureLines": ["Zure autobusa badator", "Iritsierak eta abisuak Donostian"],
+      "privacyUrl": "https://ikergoni.github.io/bus-dbus/privacy/privacy-policy-eu.html"
+    },
+    "en-US": {
+      "title": "Badator! Bus Donostia",
+      "short": "Live bus arrivals in Donostia / San Sebastián, with favorites and alerts.",
+      "full": "See when your bus is due in Donostia / San Sebastián and set an alert so you know when to leave.\n\n• Search for a stop or route and see upcoming arrivals by destination.\n• Tell live arrivals apart from timetable estimates.\n• Save favorite stops and routes for quick access.\n• Choose how many minutes ahead you want to be alerted. Use a notification or Alarm mode. Each alert runs once.\n\nBadator! is free, with no ads or account. It is available in Spanish, Basque and English. Location is optional and used only on your device to sort nearby stops.\n\nBadator! is an independent app and is not affiliated with Dbus or the City of Donostia / San Sebastián. Arrival information comes from Dbus and depends on its data service being available.",
+      "release": "Badator! has a refreshed app icon and welcome screen. You can now share the app link from Settings.",
+      "featureLines": ["Know when to leave", "Bus arrivals and alerts in Donostia"],
+      "privacyUrl": "https://ikergoni.github.io/bus-dbus/privacy/privacy-policy-en.html"
+    }
+  }
+}
