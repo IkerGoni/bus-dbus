@@ -145,18 +145,19 @@ fun InAppMessageHost(
     if (visiblePresentation != null) {
         InAppPresentationDialog(
             presentation = visiblePresentation,
-            onDismiss = coordinator::dismissActive,
+            onDismiss = { coordinator.dismiss(visiblePresentation) },
             onAction = { destination ->
                 if (coordinator.tryConfirmAction(visiblePresentation)) {
                     currentOnNavigate(destination)
                 }
             },
             onShare = { title, message ->
-                val opened = currentOpenExternal(shareAppChooserIntent(title, message))
-                if (opened) {
-                    coordinator.onShareSheetOpened()
+                if (coordinator.dismiss(visiblePresentation)) {
+                    val opened = currentOpenExternal(shareAppChooserIntent(title, message))
+                    if (opened) {
+                        coordinator.onShareSheetOpened()
+                    }
                 }
-                coordinator.dismissActive()
             },
         )
     }

@@ -3,6 +3,8 @@ package eus.busdonostia.app.domain.inapp
 import eus.busdonostia.app.domain.InAppMessagingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +35,7 @@ class InAppMessageCoordinator(
 
     private var lastAutomaticShownGeneration: Long = 0L
     private var reviewInFlight: Boolean = false
+    private var pendingReviewCommitMs: Long? = null
     private var initialized: Boolean = false
     private var cachedInstallOrigin: InstallOrigin = InstallOrigin.CLEAN_OR_AMBIGUOUS
     private var cachedVersionCode: Int = currentVersionCodeProvider()
@@ -48,7 +51,9 @@ class InAppMessageCoordinator(
 
     /** Garantiza la inicialización durable del estado de instalación/actualización una sola vez. */
     suspend fun ensureInitialized(): Boolean = mutex.withLock {
-        ensureInitializedLocked() != null
+        val persisted = ensureInitializedLocked() ?: return@withLock false
+        recoverPendingReviewLocked(persisted)
+        true
     }
 
     /**
@@ -59,13 +64,13 @@ class InAppMessageCoordinator(
         currentHostUi: () -> HostUiContext,
         launchReview: suspend () -> ReviewLaunchResult,
     ) {
-        var reviewAttemptToLaunch = false
-        var previousReviewAttemptMs: Long? = null
-        var previousShownGeneration = 0L
-        var candidateGeneration = 0L
+        var reviewAttemptToRun = false
+        var reviewCandidateGeneration = 0L
         mutex.withLock {
             if (reviewInFlight) return@withLock
-            val persisted = ensureInitializedLocked() ?: return@withLock
+            currentCoroutineContext().ensureActive()
+            val basePersisted = ensureInitializedLocked() ?: return@withLock
+            val persisted = recoverPendingReviewLocked(basePersisted)
             val generation = _sessionGeneration.value
             val initialHostUi = currentHostUi()
             val candidate = selectAutomaticCandidate(
@@ -82,90 +87,126 @@ class InAppMessageCoordinator(
                 ),
             ) ?: return@withLock
 
-            val reserveNow = nowMs()
-            if (candidate is AutomaticCandidate.Review) {
-                previousReviewAttemptMs = persisted.lastReviewAttemptMs
-                previousShownGeneration = lastAutomaticShownGeneration
-            }
-            val reserved = safeStoreWrite {
-                when (candidate) {
-                    is AutomaticCandidate.Announcement -> store.reserveAnnouncement(
-                        marker = ConsumedAnnouncementMarker(
-                            id = candidate.config.id,
-                            revision = candidate.config.revision,
-                            endEpochMs = candidate.config.endEpochMs,
-                        ),
-                    )
-                    is AutomaticCandidate.WhatsNew -> store.reserveWhatsNew(candidate.versionCode)
-                    AutomaticCandidate.Review -> store.reserveReviewAttempt(reserveNow)
-                }
-            }
-            if (!reserved) return@withLock
-
-            val revalidatedHostUi = currentHostUi()
-            val revalidatedConfig = configProvider()
-            val revalidatedNow = nowMs()
-            if (revalidatedHostUi.blocksAutomaticInApp() || _activePresentation.value != null) {
-                if (candidate is AutomaticCandidate.Review) {
-                    safeStoreWrite { store.restoreReviewAttempt(previousReviewAttemptMs) }
-                }
-                return@withLock
-            }
             when (candidate) {
                 is AutomaticCandidate.Announcement -> {
+                    val reserved = safeStoreWrite {
+                        store.reserveAnnouncement(
+                            marker = ConsumedAnnouncementMarker(
+                                id = candidate.config.id,
+                                revision = candidate.config.revision,
+                                endEpochMs = candidate.config.endEpochMs,
+                            ),
+                        )
+                    }
+                    if (!reserved) return@withLock
+
+                    val revalidatedHostUi = currentHostUi()
+                    val revalidatedConfig = configProvider()
+                    val revalidatedNow = nowMs()
+                    if (revalidatedHostUi.blocksAutomaticInApp() || _activePresentation.value != null) {
+                        return@withLock
+                    }
                     val presentation = InAppPresentation.Announcement(candidate.config)
                     if (!isPresentationStillValid(presentation, revalidatedConfig, cachedVersionCode, revalidatedNow)) {
                         return@withLock
                     }
-                    confirmedImpression.value = null
+                    confirmedImpression.compareAndSet(presentation, null)
                     if (!_activePresentation.compareAndSet(null, presentation)) {
                         return@withLock
                     }
                     lastAutomaticShownGeneration = generation
                 }
                 is AutomaticCandidate.WhatsNew -> {
+                    val reserved = safeStoreWrite { store.reserveWhatsNew(candidate.versionCode) }
+                    if (!reserved) return@withLock
+
+                    val revalidatedHostUi = currentHostUi()
+                    val revalidatedConfig = configProvider()
+                    val revalidatedNow = nowMs()
+                    if (revalidatedHostUi.blocksAutomaticInApp() || _activePresentation.value != null) {
+                        return@withLock
+                    }
                     val presentation = InAppPresentation.WhatsNew(candidate.versionCode, manual = false)
                     if (!isPresentationStillValid(presentation, revalidatedConfig, cachedVersionCode, revalidatedNow)) {
                         return@withLock
                     }
-                    confirmedImpression.value = null
+                    confirmedImpression.compareAndSet(presentation, null)
                     if (!_activePresentation.compareAndSet(null, presentation)) {
                         return@withLock
                     }
                     lastAutomaticShownGeneration = generation
                 }
                 AutomaticCandidate.Review -> {
-                    if (!revalidatedConfig.review.enabled || !isReviewAvailable()) {
-                        safeStoreWrite { store.restoreReviewAttempt(previousReviewAttemptMs) }
-                        return@withLock
-                    }
                     reviewInFlight = true
-                    candidateGeneration = generation
-                    reviewAttemptToLaunch = true
+                    reviewCandidateGeneration = generation
+                    reviewAttemptToRun = true
                 }
             }
         }
-        if (!reviewAttemptToLaunch) return
-        var outcome: ReviewLaunchResult? = null
+        if (!reviewAttemptToRun) return
+
+        var reservationAttempted = false
+        var launched = false
         try {
-            outcome = try {
+            currentCoroutineContext().ensureActive()
+            val preReserveHostUi = currentHostUi()
+            val preReserveConfig = configProvider()
+            if (
+                preReserveHostUi.blocksAutomaticInApp() ||
+                _activePresentation.value != null ||
+                !preReserveConfig.review.enabled ||
+                !isReviewAvailable()
+            ) {
+                return
+            }
+
+            val reserveNow = nowMs()
+            reservationAttempted = true
+            val reserved = mutex.withLock {
+                safeStoreWrite { store.reserveReviewAttempt(reserveNow) }
+            }
+            if (!reserved) return
+
+            currentCoroutineContext().ensureActive()
+            val revalidatedHostUi = currentHostUi()
+            val revalidatedConfig = configProvider()
+            if (
+                revalidatedHostUi.blocksAutomaticInApp() ||
+                _activePresentation.value != null ||
+                !revalidatedConfig.review.enabled ||
+                !isReviewAvailable()
+            ) {
+                return
+            }
+
+            val outcome = try {
                 launchReview()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 ReviewLaunchResult.Failed()
             }
+
+            if (outcome is ReviewLaunchResult.Launched) {
+                launched = true
+                withContext(NonCancellable) {
+                    mutex.withLock {
+                        lastAutomaticShownGeneration = reviewCandidateGeneration
+                        val committed = safeStoreWrite { store.commitReviewAttempt(reserveNow) }
+                        pendingReviewCommitMs = if (committed) null else reserveNow
+                        onEvent(InAppTelemetryEvent.REVIEW_ATTEMPTED)
+                    }
+                }
+            }
         } finally {
             withContext(NonCancellable) {
                 mutex.withLock {
-                    reviewInFlight = false
-                    val result = outcome
-                    if (result is ReviewLaunchResult.Launched || result is ReviewLaunchResult.QuotaSkipped) {
-                        lastAutomaticShownGeneration = candidateGeneration
-                        onEvent(InAppTelemetryEvent.REVIEW_ATTEMPTED)
-                    } else {
-                        lastAutomaticShownGeneration = previousShownGeneration
-                        safeStoreWrite { store.restoreReviewAttempt(previousReviewAttemptMs) }
+                    try {
+                        if (reservationAttempted && !launched) {
+                            runCatching { store.clearPendingReviewAttempt() }
+                        }
+                    } finally {
+                        reviewInFlight = false
                     }
                 }
             }
@@ -232,8 +273,14 @@ class InAppMessageCoordinator(
         }
     }
 
-    /** Valida vigencia antes de ejecutar el CTA; si caducó, cierra sin navegar. */
+    /**
+     * Valida vigencia e identidad exacta de la presentación antes de ejecutar su CTA.
+     * Rechaza callbacks duplicados o obsoletos tras reemplazo o cierre externo.
+     */
     fun tryConfirmAction(presentation: InAppPresentation): Boolean {
+        if (_activePresentation.value != presentation) {
+            return false
+        }
         val valid = isPresentationStillValid(
             presentation = presentation,
             config = configProvider(),
@@ -244,15 +291,29 @@ class InAppMessageCoordinator(
             clearIfMatching(presentation)
             return false
         }
-        dismissActive()
+        if (!_activePresentation.compareAndSet(presentation, null)) {
+            return false
+        }
+        confirmedImpression.compareAndSet(presentation, null)
+        onEvent(InAppTelemetryEvent.IN_APP_DISMISSED)
+        return true
+    }
+
+    /** Cierra únicamente si la presentación activa sigue siendo exactamente [presentation]. */
+    fun dismiss(presentation: InAppPresentation): Boolean {
+        if (!_activePresentation.compareAndSet(presentation, null)) {
+            return false
+        }
+        confirmedImpression.compareAndSet(presentation, null)
+        onEvent(InAppTelemetryEvent.IN_APP_DISMISSED)
         return true
     }
 
     /** Cierra la presentación activa consumiéndola y registrando su descarte. */
     fun dismissActive() {
-        confirmedImpression.value = null
         val removed = _activePresentation.getAndUpdate { null }
         if (removed != null) {
+            confirmedImpression.compareAndSet(removed, null)
             onEvent(InAppTelemetryEvent.IN_APP_DISMISSED)
         }
     }
@@ -299,6 +360,35 @@ class InAppMessageCoordinator(
     private fun clearIfMatching(presentation: InAppPresentation) {
         _activePresentation.compareAndSet(presentation, null)
         confirmedImpression.compareAndSet(presentation, null)
+    }
+
+    private suspend fun recoverPendingReviewLocked(persisted: InAppPersistedState): InAppPersistedState {
+        if (reviewInFlight) return persisted
+        val uncommittedMs = pendingReviewCommitMs
+        if (uncommittedMs != null) {
+            currentCoroutineContext().ensureActive()
+            val committed = withContext(NonCancellable) {
+                safeStoreWrite { store.commitReviewAttempt(uncommittedMs) }
+            }
+            if (committed) {
+                pendingReviewCommitMs = null
+                return runCatchingNonCancel { store.read() }
+                    ?: persisted.copy(lastReviewAttemptMs = uncommittedMs, pendingReviewAttemptMs = null)
+            }
+            val effectiveLastAttemptMs = persisted.lastReviewAttemptMs?.let { maxOf(it, uncommittedMs) } ?: uncommittedMs
+            return persisted.copy(lastReviewAttemptMs = effectiveLastAttemptMs)
+        }
+        if (persisted.pendingReviewAttemptMs != null) {
+            currentCoroutineContext().ensureActive()
+            val cleared = withContext(NonCancellable) {
+                safeStoreWrite { store.clearPendingReviewAttempt() }
+            }
+            if (cleared) {
+                return runCatchingNonCancel { store.read() }
+                    ?: persisted.copy(pendingReviewAttemptMs = null)
+            }
+        }
+        return persisted
     }
 
     private suspend fun ensureInitializedLocked(): InAppPersistedState? {

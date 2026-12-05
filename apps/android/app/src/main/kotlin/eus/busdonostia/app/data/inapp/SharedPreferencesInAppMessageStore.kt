@@ -65,12 +65,21 @@ class SharedPreferencesInAppMessageStore(
         writeState(current.copy(activeArrivalDayKeys = current.activeArrivalDayKeys + localDateKey))
     }
 
-    override suspend fun reserveReviewAttempt(nowMs: Long): Boolean = updateState { current ->
-        current.copy(lastReviewAttemptMs = nowMs)
+    override suspend fun reserveReviewAttempt(attemptEpochMs: Long): Boolean = updateState { current ->
+        current.copy(pendingReviewAttemptMs = attemptEpochMs)
     }
 
-    override suspend fun restoreReviewAttempt(previousMs: Long?): Boolean = updateState { current ->
-        current.copy(lastReviewAttemptMs = previousMs)
+    override suspend fun commitReviewAttempt(attemptEpochMs: Long): Boolean = updateState { current ->
+        current.copy(
+            lastReviewAttemptMs = attemptEpochMs,
+            pendingReviewAttemptMs = null,
+        )
+    }
+
+    override suspend fun clearPendingReviewAttempt(): Boolean = withContext(ioDispatcher) {
+        val current = readCurrentState() ?: return@withContext false
+        if (current.pendingReviewAttemptMs == null) return@withContext true
+        writeState(current.copy(pendingReviewAttemptMs = null))
     }
 
     private suspend fun updateState(transform: (InAppPersistedState) -> InAppPersistedState): Boolean =

@@ -7,10 +7,12 @@ import eus.busdonostia.app.domain.LocalizedCopyEntry
 import eus.busdonostia.app.domain.LocalizedInAppCopy
 import eus.busdonostia.app.domain.ReviewPromptConfig
 import eus.busdonostia.app.domain.WhatsNewConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,13 +66,16 @@ class InAppEngineTest {
         initial: InAppPersistedState = InAppPersistedState(),
         var failWrites: Boolean = false,
         var failCandidateReservations: Boolean = false,
+        var failCommitReview: Boolean = false,
+        var failClearPendingReview: Boolean = false,
         var throwOnWrite: Boolean = false,
     ) : InAppMessageStore {
         var state: InAppPersistedState = initial
         var reserveAnnouncementCalls: Int = 0
         var reserveWhatsNewCalls: Int = 0
         var reserveReviewCalls: Int = 0
-        var restoreReviewCalls: Int = 0
+        var commitReviewCalls: Int = 0
+        var clearPendingReviewCalls: Int = 0
 
         override suspend fun read(): InAppPersistedState? = state
 
@@ -122,19 +127,30 @@ class InAppEngineTest {
             return true
         }
 
-        override suspend fun reserveReviewAttempt(nowMs: Long): Boolean {
+        override suspend fun reserveReviewAttempt(attemptEpochMs: Long): Boolean {
             reserveReviewCalls++
             if (throwOnWrite) error("disk io error")
             if (failWrites || failCandidateReservations) return false
-            state = state.copy(lastReviewAttemptMs = nowMs)
+            state = state.copy(pendingReviewAttemptMs = attemptEpochMs)
             return true
         }
 
-        override suspend fun restoreReviewAttempt(previousMs: Long?): Boolean {
-            restoreReviewCalls++
+        override suspend fun commitReviewAttempt(attemptEpochMs: Long): Boolean {
+            commitReviewCalls++
             if (throwOnWrite) error("disk io error")
-            if (failWrites) return false
-            state = state.copy(lastReviewAttemptMs = previousMs)
+            if (failWrites || failCommitReview) return false
+            state = state.copy(
+                lastReviewAttemptMs = attemptEpochMs,
+                pendingReviewAttemptMs = null,
+            )
+            return true
+        }
+
+        override suspend fun clearPendingReviewAttempt(): Boolean {
+            clearPendingReviewCalls++
+            if (throwOnWrite) error("disk io error")
+            if (failWrites || failClearPendingReview) return false
+            state = state.copy(pendingReviewAttemptMs = null)
             return true
         }
     }
@@ -474,29 +490,35 @@ class InAppEngineTest {
         assertNull(store.state.lastReviewAttemptMs)
         assertFalse(InAppTelemetryEvent.REVIEW_ATTEMPTED in events)
 
-        // Gateway disponible pero launchReview devuelve Unavailable -> NO quema cooldown ni emite REVIEW_ATTEMPTED
+        // Gateway disponible pero launchReview devuelve Unavailable -> limpia pending sin quemar cooldown ni TELEMETRY
         gatewayAvailable = true
         reviewOutcome = ReviewLaunchResult.Unavailable
         coordinator.onNewForegroundSession()
         coordinator.evaluateAutomatic(::normalHostUi) { reviewOutcome }
         assertEquals(1, store.reserveReviewCalls)
-        assertEquals(1, store.restoreReviewCalls)
+        assertEquals(0, store.commitReviewCalls)
+        assertEquals(1, store.clearPendingReviewCalls)
         assertNull(store.state.lastReviewAttemptMs)
+        assertNull(store.state.pendingReviewAttemptMs)
         assertFalse(InAppTelemetryEvent.REVIEW_ATTEMPTED in events)
 
-        // Si ya había un intento previo expirado y el nuevo launch devuelve Unavailable, restaura el previo exacto
+        // Si ya había un intento previo expirado y launchReview devuelve QuotaSkipped, conserva el previo y limpia pending
         val previousExpiredMs = t0 - 130L * MILLIS_PER_DAY
         store.state = store.state.copy(lastReviewAttemptMs = previousExpiredMs)
-        coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+        coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.QuotaSkipped }
         assertEquals(previousExpiredMs, store.state.lastReviewAttemptMs)
+        assertNull(store.state.pendingReviewAttemptMs)
+        assertEquals(0, store.commitReviewCalls)
         assertFalse(InAppTelemetryEvent.REVIEW_ATTEMPTED in events)
 
-        // Gateway disponible y lanza/quota -> persiste intento y emite REVIEW_ATTEMPTED
+        // Gateway disponible y launchReview devuelve Launched -> commit atómico, limpia pending y emite REVIEW_ATTEMPTED
         store.state = store.state.copy(lastReviewAttemptMs = null)
-        reviewOutcome = ReviewLaunchResult.QuotaSkipped
+        reviewOutcome = ReviewLaunchResult.Launched
         coordinator.onNewForegroundSession()
         coordinator.evaluateAutomatic(::normalHostUi) { reviewOutcome }
         assertEquals(t0, store.state.lastReviewAttemptMs)
+        assertNull(store.state.pendingReviewAttemptMs)
+        assertEquals(1, store.commitReviewCalls)
         assertEquals(1, events.count { it == InAppTelemetryEvent.REVIEW_ATTEMPTED })
 
         // Antes de 120 días -> bloqueado por cooldown
@@ -512,6 +534,7 @@ class InAppEngineTest {
         coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Launched }
         assertEquals(callsBeforeCooldownCheck + 1, store.reserveReviewCalls)
         assertEquals(now, store.state.lastReviewAttemptMs)
+        assertNull(store.state.pendingReviewAttemptMs)
         assertEquals(2, events.count { it == InAppTelemetryEvent.REVIEW_ATTEMPTED })
     }
 
@@ -560,5 +583,320 @@ class InAppEngineTest {
         coordinator.confirmImpression(shown)
         coordinator.confirmImpression(shown) // rotación/cambio de idioma
         assertEquals(1, events.count { it == InAppTelemetryEvent.IN_APP_SHOWN })
+    }
+
+    @Test
+    fun cancelacionTrasReservaPendienteLimpiaYNoQuemaCooldownDeReview() = runTest {
+        val eligibleState = InAppPersistedState(
+            lastSeenVersionCode = 5,
+            lastWhatsNewVersionCode = 5,
+            activeArrivalDayKeys = setOf("2026-12-01", "2026-12-02", "2026-12-03"),
+        )
+        val cfg = InAppMessagingConfig(
+            whatsNew = WhatsNewConfig(enabled = false),
+            review = ReviewPromptConfig(enabled = true, minDistinctDays = 3, cooldownDays = 120),
+        )
+
+        // Caso A: el store persiste pendingReviewAttemptMs y justo al regresar sufre CancellationException
+        val backingA = FakeInAppMessageStore(initial = eligibleState)
+        var throwCancelAfterWrite = true
+        val storeA = object : InAppMessageStore by backingA {
+            override suspend fun reserveReviewAttempt(attemptEpochMs: Long): Boolean {
+                val ok = backingA.reserveReviewAttempt(attemptEpochMs)
+                if (throwCancelAfterWrite) {
+                    throw CancellationException("cancelled right after pending commit")
+                }
+                return ok
+            }
+        }
+        val eventsA = mutableListOf<InAppTelemetryEvent>()
+        var launchesA = 0
+        val coordA = InAppMessageCoordinator(
+            store = storeA,
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { cfg },
+            nowMs = { t0 },
+            isReviewAvailable = { true },
+            onEvent = eventsA::add,
+        )
+        var caughtCancel = false
+        try {
+            coordA.evaluateAutomatic(::normalHostUi) {
+                launchesA++
+                ReviewLaunchResult.Launched
+            }
+        } catch (_: CancellationException) {
+            caughtCancel = true
+        }
+        assertTrue(caughtCancel)
+        assertEquals(0, launchesA)
+        assertNull(backingA.state.lastReviewAttemptMs)
+        assertNull(backingA.state.pendingReviewAttemptMs)
+        assertTrue(eventsA.isEmpty())
+
+        throwCancelAfterWrite = false
+        coordA.evaluateAutomatic(::normalHostUi) {
+            launchesA++
+            ReviewLaunchResult.Launched
+        }
+        assertEquals(1, launchesA)
+        assertEquals(t0, backingA.state.lastReviewAttemptMs)
+        assertNull(backingA.state.pendingReviewAttemptMs)
+        assertEquals(listOf(InAppTelemetryEvent.REVIEW_ATTEMPTED), eventsA)
+
+        // Caso B: corrutina cancelada externamente mientras reserva está en curso antes de lanzar review
+        val backingB = FakeInAppMessageStore(initial = eligibleState)
+        val insideReserve = CompletableDeferred<Unit>()
+        val releaseReserve = CompletableDeferred<Unit>()
+        val storeB = object : InAppMessageStore by backingB {
+            override suspend fun reserveReviewAttempt(attemptEpochMs: Long): Boolean {
+                val ok = backingB.reserveReviewAttempt(attemptEpochMs)
+                insideReserve.complete(Unit)
+                releaseReserve.await()
+                return ok
+            }
+        }
+        val eventsB = mutableListOf<InAppTelemetryEvent>()
+        var launchesB = 0
+        val coordB = InAppMessageCoordinator(
+            store = storeB,
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { cfg },
+            nowMs = { t0 },
+            isReviewAvailable = { true },
+            onEvent = eventsB::add,
+        )
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            coordB.evaluateAutomatic(::normalHostUi) {
+                launchesB++
+                ReviewLaunchResult.Launched
+            }
+        }
+        insideReserve.await()
+        job.cancel()
+        releaseReserve.complete(Unit)
+        job.join()
+
+        assertEquals(0, launchesB)
+        assertNull(backingB.state.lastReviewAttemptMs)
+        assertNull(backingB.state.pendingReviewAttemptMs)
+        assertTrue(eventsB.isEmpty())
+    }
+
+    @Test
+    fun falloAlLimpiarReservaPendienteNoImponeCooldownEnReintentoNiTrasReinicio() = runTest {
+        val cfg = InAppMessagingConfig(
+            whatsNew = WhatsNewConfig(enabled = false),
+            review = ReviewPromptConfig(enabled = true, minDistinctDays = 3, cooldownDays = 120),
+        )
+        val outcomes = mutableListOf(
+            { ReviewLaunchResult.Unavailable },
+            { error("play review crash") },
+            { throw CancellationException("cancelled in launch") },
+        )
+        for (launchBlock in outcomes) {
+            val store = FakeInAppMessageStore(
+                initial = InAppPersistedState(
+                    lastSeenVersionCode = 5,
+                    lastWhatsNewVersionCode = 5,
+                    activeArrivalDayKeys = setOf("2026-12-01", "2026-12-02", "2026-12-03"),
+                ),
+                failClearPendingReview = true,
+            )
+            val events = mutableListOf<InAppTelemetryEvent>()
+            val coord1 = InAppMessageCoordinator(
+                store = store,
+                installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+                currentVersionCodeProvider = { 5 },
+                configProvider = { cfg },
+                nowMs = { t0 },
+                isReviewAvailable = { true },
+                onEvent = events::add,
+            )
+            try {
+                coord1.evaluateAutomatic(::normalHostUi) { launchBlock() }
+            } catch (_: CancellationException) {
+            }
+            assertNull(store.state.lastReviewAttemptMs)
+            assertEquals(t0, store.state.pendingReviewAttemptMs)
+            assertTrue(events.isEmpty())
+
+            // Reintento en el mismo coordinador aunque clearPendingReviewAttempt siga fallando
+            var secondLaunches = 0
+            coord1.evaluateAutomatic(::normalHostUi) {
+                secondLaunches++
+                ReviewLaunchResult.Unavailable
+            }
+            assertEquals(1, secondLaunches)
+            assertNull(store.state.lastReviewAttemptMs)
+            assertTrue(events.isEmpty())
+
+            // Nuevo coordinador simulando reinicio de proceso sobre el mismo almacén, ahora ya recuperable
+            store.failClearPendingReview = false
+            var restartedLaunches = 0
+            val restartedCoord = InAppMessageCoordinator(
+                store = store,
+                installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+                currentVersionCodeProvider = { 5 },
+                configProvider = { cfg },
+                nowMs = { t0 + 1_000L },
+                isReviewAvailable = { true },
+                onEvent = events::add,
+            )
+            restartedCoord.evaluateAutomatic(::normalHostUi) {
+                restartedLaunches++
+                ReviewLaunchResult.Launched
+            }
+            assertEquals(1, restartedLaunches)
+            assertEquals(t0 + 1_000L, store.state.lastReviewAttemptMs)
+            assertNull(store.state.pendingReviewAttemptMs)
+            assertEquals(listOf(InAppTelemetryEvent.REVIEW_ATTEMPTED), events)
+        }
+    }
+
+    @Test
+    fun falloDeReservaPendienteNoLanzaReviewYReintentoDeCommitEvitaDobleLanzamiento() = runTest {
+        val cfg = InAppMessagingConfig(
+            whatsNew = WhatsNewConfig(enabled = false),
+            review = ReviewPromptConfig(enabled = true, minDistinctDays = 3, cooldownDays = 120),
+        )
+        // 1. reserveReviewAttempt devuelve false -> no lanza review
+        val failReserveStore = FakeInAppMessageStore(
+            initial = InAppPersistedState(
+                lastSeenVersionCode = 5,
+                lastWhatsNewVersionCode = 5,
+                activeArrivalDayKeys = setOf("2026-12-01", "2026-12-02", "2026-12-03"),
+            ),
+            failCandidateReservations = true,
+        )
+        var launches = 0
+        val events = mutableListOf<InAppTelemetryEvent>()
+        val coordFailReserve = InAppMessageCoordinator(
+            store = failReserveStore,
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { cfg },
+            nowMs = { t0 },
+            isReviewAvailable = { true },
+            onEvent = events::add,
+        )
+        coordFailReserve.evaluateAutomatic(::normalHostUi) {
+            launches++
+            ReviewLaunchResult.Launched
+        }
+        assertEquals(0, launches)
+        assertNull(failReserveStore.state.lastReviewAttemptMs)
+        assertNull(failReserveStore.state.pendingReviewAttemptMs)
+        assertTrue(events.isEmpty())
+
+        // 2. Launched cuando commitReviewAttempt falla inicialmente -> reintenta commit sin relanzar
+        val commitRetryStore = FakeInAppMessageStore(
+            initial = InAppPersistedState(
+                lastSeenVersionCode = 5,
+                lastWhatsNewVersionCode = 5,
+                activeArrivalDayKeys = setOf("2026-12-01", "2026-12-02", "2026-12-03"),
+            ),
+            failCommitReview = true,
+        )
+        val coordRetry = InAppMessageCoordinator(
+            store = commitRetryStore,
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { cfg },
+            nowMs = { t0 },
+            isReviewAvailable = { true },
+            onEvent = events::add,
+        )
+        coordRetry.evaluateAutomatic(::normalHostUi) {
+            launches++
+            ReviewLaunchResult.Launched
+        }
+        assertEquals(1, launches)
+        assertNull(commitRetryStore.state.lastReviewAttemptMs)
+        assertEquals(listOf(InAppTelemetryEvent.REVIEW_ATTEMPTED), events)
+
+        // Recupera escritura en nueva sesión: completa commit pendiente sin volver a lanzar review
+        commitRetryStore.failCommitReview = false
+        coordRetry.onNewForegroundSession()
+        coordRetry.evaluateAutomatic(::normalHostUi) {
+            launches++
+            ReviewLaunchResult.Launched
+        }
+        assertEquals(1, launches)
+        assertEquals(t0, commitRetryStore.state.lastReviewAttemptMs)
+        assertNull(commitRetryStore.state.pendingReviewAttemptMs)
+    }
+
+    @Test
+    fun callbacksObsoletosDeAccionYCierreNuncaAfectanAPresentacionNuevaNiDescartanDosVeces() = runTest {
+        val ann = announcement("cta-stale", startMs = t0 - 1_000L, endMs = t0 + 10_000L, dest = InAppActionDestination.ALERTS)
+        var now = t0
+        val events = mutableListOf<InAppTelemetryEvent>()
+        val coordinator = InAppMessageCoordinator(
+            store = FakeInAppMessageStore(
+                initial = InAppPersistedState(lastSeenVersionCode = 5, lastWhatsNewVersionCode = 5),
+            ),
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { InAppMessagingConfig(announcement = ann) },
+            nowMs = { now },
+            isReviewAvailable = { false },
+            onEvent = events::add,
+        )
+
+        // 1. Entrada externa cierra automático -> callback guardado de CTA devuelve false
+        coordinator.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+        val savedAnn = coordinator.activePresentation.value!!
+        coordinator.dismissAutomaticIfExternalEntry()
+        assertNull(coordinator.activePresentation.value)
+        assertFalse(coordinator.tryConfirmAction(savedAnn))
+        assertTrue(events.isEmpty())
+
+        // 2. Doble toque sobre CTA solo acepta el primero y emite 1 descarte
+        coordinator.requestManual(ManualInAppRequest.WhatsNew)
+        val whatsNew = coordinator.activePresentation.value!!
+        assertTrue(coordinator.tryConfirmAction(whatsNew))
+        assertFalse(coordinator.tryConfirmAction(whatsNew))
+        assertEquals(listOf(InAppTelemetryEvent.IN_APP_DISMISSED), events)
+
+        // 3. Si caduca antes del CTA, tryConfirmAction limpia mediante CAS y devuelve false
+        events.clear()
+        val expCfg = InAppMessagingConfig(announcement = ann)
+        val expCoord = InAppMessageCoordinator(
+            store = FakeInAppMessageStore(
+                initial = InAppPersistedState(lastSeenVersionCode = 5, lastWhatsNewVersionCode = 5),
+            ),
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { expCfg },
+            nowMs = { now },
+            isReviewAvailable = { false },
+            onEvent = events::add,
+        )
+        expCoord.evaluateAutomatic(::normalHostUi) { ReviewLaunchResult.Unavailable }
+        val activeAnn = expCoord.activePresentation.value!!
+        now = t0 + 10_000L
+        assertFalse(expCoord.tryConfirmAction(activeAnn))
+        assertNull(expCoord.activePresentation.value)
+        assertTrue(events.isEmpty())
+
+        // 4. Reemplazo por presentación nueva: ni tryConfirmAction ni dismiss con la antigua afectan a la nueva
+        coordinator.requestManual(ManualInAppRequest.WhatsNew)
+        val oldPresentation = coordinator.activePresentation.value!!
+        coordinator.requestManual(ManualInAppRequest.RecommendPrompt)
+        val replacement = coordinator.activePresentation.value!!
+        assertEquals(InAppPresentation.RecommendPrompt, replacement)
+
+        assertFalse(coordinator.tryConfirmAction(oldPresentation))
+        assertFalse(coordinator.dismiss(oldPresentation))
+        assertEquals(replacement, coordinator.activePresentation.value)
+        assertTrue(events.isEmpty())
+
+        assertTrue(coordinator.dismiss(replacement))
+        assertFalse(coordinator.dismiss(replacement))
+        assertNull(coordinator.activePresentation.value)
+        assertEquals(listOf(InAppTelemetryEvent.IN_APP_DISMISSED), events)
     }
 }

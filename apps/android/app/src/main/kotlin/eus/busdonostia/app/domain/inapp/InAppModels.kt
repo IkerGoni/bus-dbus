@@ -104,6 +104,7 @@ data class InAppPersistedState(
     val consumedAnnouncements: List<ConsumedAnnouncementMarker> = emptyList(),
     val activeArrivalDayKeys: Set<String> = emptySet(),
     val lastReviewAttemptMs: Long? = null,
+    val pendingReviewAttemptMs: Long? = null,
 )
 
 /** Presentación activa que renderiza el host único en `AppShell`. */

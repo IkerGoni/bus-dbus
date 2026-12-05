@@ -5,11 +5,15 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.PackageInfo
 import androidx.test.core.app.ApplicationProvider
+import eus.busdonostia.app.domain.ReviewPromptConfig
+import eus.busdonostia.app.domain.WhatsNewConfig
 import eus.busdonostia.app.domain.inapp.ConsumedAnnouncementMarker
 import eus.busdonostia.app.domain.inapp.InAppMessagingConfigFixture
 import eus.busdonostia.app.domain.inapp.InAppMessageCoordinator
 import eus.busdonostia.app.domain.inapp.InAppPresentation
+import eus.busdonostia.app.domain.inapp.InAppTelemetryEvent
 import eus.busdonostia.app.domain.inapp.InAppUserSignal
+import eus.busdonostia.app.domain.inapp.InstallMetadataSnapshot
 import eus.busdonostia.app.domain.inapp.InstallOrigin
 import eus.busdonostia.app.domain.inapp.ReviewLaunchResult
 import eus.busdonostia.app.domain.inapp.HostUiContext
@@ -239,5 +243,69 @@ class InAppDataAdaptersTest {
         assertFalse(gateway.isAvailable())
         val activity = Robolectric.buildActivity(Activity::class.java).get()
         assertEquals(ReviewLaunchResult.Unavailable, gateway.requestAndLaunch(activity))
+    }
+
+    @Test
+    fun reservaPendienteDeReviewEnDiscoSeLimpiaAlReiniciarYCommitAtomicoPersisteCooldown() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsName = "inapp_review_two_phase_${System.nanoTime()}"
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val now = 1_760_000_000_000L
+        val hostUi = HostUiContext(
+            route = HostUiContext.HOME_ROUTE,
+            onboardingCompleted = true,
+            isWindowFocused = true,
+            isActivityResumed = true,
+            permissionDialogActive = false,
+            alertEditorOpen = false,
+            homeSearchActive = false,
+            modalSheetOpen = false,
+            pendingExternalEntry = false,
+        )
+        val cfg = eus.busdonostia.app.domain.InAppMessagingConfig(
+            whatsNew = WhatsNewConfig(enabled = false),
+            review = ReviewPromptConfig(enabled = true, minDistinctDays = 3, cooldownDays = 120),
+        )
+
+        val store1 = SharedPreferencesInAppMessageStore(
+            prefsProvider = { context.getSharedPreferences(prefsName, Context.MODE_PRIVATE) },
+            ioDispatcher = dispatcher,
+        )
+        assertTrue(store1.recordInstallMetadata(5, 5, null))
+        assertTrue(store1.recordArrivalDay("2026-12-01"))
+        assertTrue(store1.recordArrivalDay("2026-12-02"))
+        assertTrue(store1.recordArrivalDay("2026-12-03"))
+
+        // Simula caída/cancelación dejando pendingReviewAttemptMs en disco pero lastReviewAttemptMs == null
+        assertTrue(store1.reserveReviewAttempt(now))
+        val afterReserve = store1.read()!!
+        assertNull(afterReserve.lastReviewAttemptMs)
+        assertEquals(now, afterReserve.pendingReviewAttemptMs)
+
+        // Al reiniciar en una instancia fresca, limpia el pendiente y sigue siendo elegible
+        val store2 = SharedPreferencesInAppMessageStore(
+            prefsProvider = { context.getSharedPreferences(prefsName, Context.MODE_PRIVATE) },
+            ioDispatcher = dispatcher,
+        )
+        val events = mutableListOf<InAppTelemetryEvent>()
+        val restartedCoord = InAppMessageCoordinator(
+            store = store2,
+            installMetadataReader = { InstallMetadataSnapshot(5, 100L, 100L) },
+            currentVersionCodeProvider = { 5 },
+            configProvider = { cfg },
+            nowMs = { now + 5_000L },
+            isReviewAvailable = { true },
+            onEvent = events::add,
+        )
+        var launchedCount = 0
+        restartedCoord.evaluateAutomatic({ hostUi }) {
+            launchedCount++
+            ReviewLaunchResult.Launched
+        }
+        assertEquals(1, launchedCount)
+        val afterCommit = store2.read()!!
+        assertEquals(now + 5_000L, afterCommit.lastReviewAttemptMs)
+        assertNull(afterCommit.pendingReviewAttemptMs)
+        assertEquals(listOf(InAppTelemetryEvent.REVIEW_ATTEMPTED), events)
     }
 }

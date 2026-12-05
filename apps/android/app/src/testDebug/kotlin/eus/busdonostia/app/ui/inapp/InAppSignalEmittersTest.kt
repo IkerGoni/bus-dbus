@@ -75,8 +75,9 @@ class InAppSignalEmittersTest {
             return true
         }
 
-        override suspend fun reserveReviewAttempt(nowMs: Long): Boolean = true
-        override suspend fun restoreReviewAttempt(previousMs: Long?): Boolean = true
+        override suspend fun reserveReviewAttempt(attemptEpochMs: Long): Boolean = true
+        override suspend fun commitReviewAttempt(attemptEpochMs: Long): Boolean = true
+        override suspend fun clearPendingReviewAttempt(): Boolean = true
     }
 
     private fun staticHttp(json: String): OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->

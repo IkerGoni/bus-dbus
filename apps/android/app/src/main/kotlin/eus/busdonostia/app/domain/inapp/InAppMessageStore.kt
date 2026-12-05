@@ -32,7 +32,9 @@ interface InAppMessageStore {
 
     suspend fun recordArrivalDay(localDateKey: String): Boolean
 
-    suspend fun reserveReviewAttempt(nowMs: Long): Boolean
+    suspend fun reserveReviewAttempt(attemptEpochMs: Long): Boolean
 
-    suspend fun restoreReviewAttempt(previousMs: Long?): Boolean
+    suspend fun commitReviewAttempt(attemptEpochMs: Long): Boolean
+
+    suspend fun clearPendingReviewAttempt(): Boolean
 }

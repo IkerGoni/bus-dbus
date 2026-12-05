@@ -170,13 +170,21 @@ class InAppHostUiTest {
             return true
         }
 
-        override suspend fun reserveReviewAttempt(nowMs: Long): Boolean {
-            state = state.copy(lastReviewAttemptMs = nowMs)
+        override suspend fun reserveReviewAttempt(attemptEpochMs: Long): Boolean {
+            state = state.copy(pendingReviewAttemptMs = attemptEpochMs)
             return true
         }
 
-        override suspend fun restoreReviewAttempt(previousMs: Long?): Boolean {
-            state = state.copy(lastReviewAttemptMs = previousMs)
+        override suspend fun commitReviewAttempt(attemptEpochMs: Long): Boolean {
+            state = state.copy(
+                lastReviewAttemptMs = attemptEpochMs,
+                pendingReviewAttemptMs = null,
+            )
+            return true
+        }
+
+        override suspend fun clearPendingReviewAttempt(): Boolean {
+            state = state.copy(pendingReviewAttemptMs = null)
             return true
         }
     }
@@ -943,6 +951,7 @@ class InAppHostUiTest {
         compose.waitForIdle()
         assertEquals(1, reviewGateway.launchCalls)
         assertNull(store.state.lastReviewAttemptMs)
+        assertNull(store.state.pendingReviewAttemptMs)
         assertFalse(InAppTelemetryEvent.REVIEW_ATTEMPTED in events)
     }
 
