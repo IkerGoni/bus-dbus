@@ -40,6 +40,22 @@ class SettingsScreenUiTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Test
+    fun compartirBadatorSoloInvocaLaAccionAlPulsar() {
+        var shares = 0
+        compose.setContent {
+            BusDonostiaTheme {
+                SettingsContent(state = SettingsUiState(), onShare = { shares++ })
+            }
+        }
+
+        val share = compose.onNodeWithText(context.getString(R.string.settings_share_app))
+        share.performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, shares) }
+        share.performClick()
+        compose.runOnIdle { assertEquals(1, shares) }
+    }
+
+    @Test
     fun notificacionesYBateriaReflejanEstadosYConservanDiagnosticosDeC() {
         val uiState = mutableStateOf(
             SettingsUiState(

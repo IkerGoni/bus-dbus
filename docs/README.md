@@ -13,7 +13,8 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | Superficie congelada de `@dbus/core` y semántica de avisos | [`packages/core/API.md`](../packages/core/API.md) · [`packages/contracts/alert-semantics.md`](../packages/contracts/alert-semantics.md) |
 | Catálogo único de paradas (regenerar, refresco semanal) | [`AGENTS.md`](../AGENTS.md) § «Catálogo y `tools/catalog/`» · [`tools/catalog/`](../tools/catalog/) |
 | Qué se hizo, qué falta y decisiones tomadas | [`ESTADO.md`](../ESTADO.md) |
-| Roadmap vigente (M1 producción, M2 `v1.3` «Fiable», M3 `v1.4`) | [`08-engineering-plan/ROADMAP.md`](08-engineering-plan/ROADMAP.md) |
+| Roadmap vigente (M1 producción, M2 `v1.3` «Fiable», M3 `v1.4` «Crecimiento y confianza») | [`08-engineering-plan/ROADMAP.md`](08-engineering-plan/ROADMAP.md) |
+| Milestone `v1.4`: alcance, sprints, aceptación, dependencias y métricas | [M3 · Crecimiento y confianza](08-engineering-plan/M3-v1.4-crecimiento-y-confianza.md) |
 | Sprint en curso: experiencia de aviso única y limpieza visual (`v1.3`) | [`08-engineering-plan/sprints/SPRINT-9-v1.3-ux-avisos-y-limpieza.md`](08-engineering-plan/sprints/SPRINT-9-v1.3-ux-avisos-y-limpieza.md) |
 | Plan técnico post-MVP (tokens, motion, KMP/iOS en espera, Sprint 7 descartado) | [`08-engineering-plan/README.md`](08-engineering-plan/README.md) |
 | Visión, arquitectura, descarga MVP Base y feedback (EN / ES) | [`README.md`](../README.md) · [`README.es.md`](../README.es.md) |
@@ -33,6 +34,7 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | Prompt de ejecución controlada de publicación (paquete Play + GitHub + Pages) | [`07-android-mvp/prompts/EJECUCION-PUBLICACION.md`](07-android-mvp/prompts/EJECUCION-PUBLICACION.md) |
 | Estado consolidado de publicación y traspaso entre sesiones/agentes | [`auditoria/2026-11-estado-publicacion.md`](auditoria/2026-11-estado-publicacion.md) |
 | Automatizar compilación y subida de releases Android a Google Play (`gplay`) | [`play-console/gplay-release-automation.md`](play-console/gplay-release-automation.md) |
+| Textos de ficha y notas de Badator! 1.3.1 (ES/EU/EN) | [`play-console/ficha-badator-1.3.1.json`](play-console/ficha-badator-1.3.1.json) |
 | Por qué Data Safety declara «sin recogida» | [`play-console/data-safety-decision.md`](play-console/data-safety-decision.md) |
 | Reglas duras para implementar Android | [`07-android-mvp/docs/00-agent-guardrails.md`](07-android-mvp/docs/00-agent-guardrails.md) |
 | Modelos, estados de aviso y matching | [`07-android-mvp/docs/02-domain-contracts.md`](07-android-mvp/docs/02-domain-contracts.md) |
@@ -52,7 +54,7 @@ Qué doc mirar para cada cosa. Si un doc contradice a
 | [`07-android-mvp/README.md`](07-android-mvp/README.md) | Paquete de spec Android y orden de lectura |
 | [`07-android-mvp/docs/01-inventario-pantallas-mvp.md`](07-android-mvp/docs/01-inventario-pantallas-mvp.md) | Mapa de pantallas y flujos Android |
 | [`07-android-mvp/docs/05-migration-from-brechas.md`](07-android-mvp/docs/05-migration-from-brechas.md) | Brechas B1–B16 y en qué sprint se cerraron |
-| [`08-engineering-plan/ROADMAP.md`](08-engineering-plan/ROADMAP.md) | Hoja de ruta vigente (M1–M3) y decisiones 2026-11-29 |
+| [`08-engineering-plan/ROADMAP.md`](08-engineering-plan/ROADMAP.md) | Hoja de ruta vigente (M1–M3) |
 | ADR 009, ADR 010, ADR 011 y los docs de la tabla anterior | — |
 
 ## Históricos (no se actualizan)
