@@ -98,6 +98,7 @@ data class GeoConfig(
 @Serializable
 data class UiLimitsConfig(
     val homeFavoriteMaxArrivals: Int = 3,
+    val homeExpandedFavoritesMax: Int = 3,
     val homeSearchLimit: Int = 6,
     val searchStopsLimit: Int = 50,
     val nearbyStopsLimit: Int = 10,
@@ -108,4 +109,74 @@ data class UiLimitsConfig(
     val homeNearbyStopsLimit: Int = 1,
     /** Paradas recientes que se conservan (A02 · Recientes). */
     val recentStopsLimit: Int = 10,
+)
+
+@Serializable
+enum class InAppActionDestination {
+    NONE,
+    HOME,
+    ALERTS,
+    SETTINGS,
+}
+
+@Serializable
+data class LocalizedCopyEntry(
+    val title: String,
+    val body: String,
+)
+
+@Serializable
+data class LocalizedInAppCopy(
+    val es: LocalizedCopyEntry,
+    val eu: LocalizedCopyEntry,
+    val en: LocalizedCopyEntry,
+)
+
+@Serializable
+data class WhatsNewConfig(
+    val enabled: Boolean = true,
+)
+
+@Serializable
+data class AnnouncementConfig(
+    val id: String,
+    val revision: Int = 1,
+    val enabled: Boolean = false,
+    val minVersionCode: Int = 1,
+    val maxVersionCode: Int? = null,
+    val startEpochMs: Long,
+    val endEpochMs: Long,
+    val templateId: String? = null,
+    val localizedCopy: LocalizedInAppCopy? = null,
+    val actionDestination: InAppActionDestination = InAppActionDestination.NONE,
+)
+
+@Serializable
+data class ReviewPromptConfig(
+    val enabled: Boolean = false,
+    val minDistinctDays: Int = 3,
+    val cooldownDays: Int = 120,
+)
+
+@Serializable
+data class InAppMessagingConfig(
+    val whatsNew: WhatsNewConfig = WhatsNewConfig(),
+    val announcement: AnnouncementConfig? = null,
+    val announcements: List<AnnouncementConfig> = emptyList(),
+    val review: ReviewPromptConfig = ReviewPromptConfig(),
+) {
+    /** Lista unificada de comunicados (campaña única heredada + lista extensible por datos). */
+    fun allAnnouncements(): List<AnnouncementConfig> = buildList {
+        announcement?.let(::add)
+        addAll(announcements)
+    }
+}
+
+@Serializable
+data class SeasonalConfig(
+    val enabled: Boolean = false,
+    val effectId: String = "snow",
+    val startDate: String = "2026-12-25",
+    val endDate: String = "2026-12-26",
+    val timeZoneId: String = "Europe/Madrid",
 )

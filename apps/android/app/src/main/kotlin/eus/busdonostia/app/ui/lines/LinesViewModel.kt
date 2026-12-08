@@ -3,7 +3,6 @@ package eus.busdonostia.app.ui.lines
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eus.busdonostia.app.AppContainer
-import eus.busdonostia.app.data.db.toggle
 import eus.busdonostia.app.domain.Catalog
 import eus.busdonostia.app.domain.CatalogIndex
 import eus.busdonostia.app.domain.CatalogItinerary
@@ -90,7 +89,7 @@ class LinesViewModel(private val container: AppContainer) : ViewModel() {
 }
 
 fun AppContainer.toggleLineStar(lineId: String) {
-    appScope.launch { database.favorites().toggle(FavoriteType.LINE, null, normalizeLine(lineId), System.currentTimeMillis()) }
+    appScope.launch { toggleFavorite(FavoriteType.LINE, null, normalizeLine(lineId), System.currentTimeMillis()) }
 }
 
 /** Parada de un itinerario; [name] null si el catálogo no la recoge (no se inventa). */

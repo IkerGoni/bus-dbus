@@ -33,6 +33,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +51,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import eus.busdonostia.app.R
 import eus.busdonostia.app.ui.components.BorderedCard
+import eus.busdonostia.app.ui.inapp.DisposableBlockerEffect
+import eus.busdonostia.app.ui.inapp.HostUiBlockerController
 import eus.busdonostia.app.ui.system.needsNotificationPermission
 import eus.busdonostia.app.ui.theme.BusDonostiaTheme
 import eus.busdonostia.app.ui.theme.DesignTokens
@@ -55,12 +61,23 @@ import eus.busdonostia.app.ui.theme.DesignTokens
 @Composable
 fun OnboardingScreen(onFinished: () -> Unit) {
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onFinished() }
+    var permissionDialogActive by remember { mutableStateOf(false) }
+    DisposableBlockerEffect("permission:onboarding", permissionDialogActive, HostUiBlockerController::setPermissionActive)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        permissionDialogActive = false
+        onFinished()
+    }
 
     OnboardingContentView(
         onAllow = {
             if (needsNotificationPermission(context)) {
-                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                permissionDialogActive = true
+                try {
+                    launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } catch (_: RuntimeException) {
+                    permissionDialogActive = false
+                    onFinished()
+                }
             } else {
                 onFinished()
             }

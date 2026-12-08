@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inapp_close">Cerrar</string>
+    <string name="inapp_action_home">Ir a Inicio</string>
+    <string name="inapp_action_alerts">Ver avisos</string>
+    <string name="inapp_action_settings">Abrir ajustes</string>
+
+    <string name="inapp_whats_new_title">Novedades de esta versión</string>
+    <string name="inapp_whats_new_body">Icono renovado con la identidad Badator! y nuevas opciones en Ajustes para recomendar la app, consultar novedades o enviar comentarios.</string>
+
+    <string name="inapp_recommend_title">¿Te resulta útil Badator!?</string>
+    <string name="inapp_recommend_body">Si te ayuda en tus desplazamientos por Donostia, puedes compartirla con quien la necesite.</string>
+    <string name="inapp_recommend_share">Compartir</string>
+    <string name="inapp_recommend_not_now">Ahora no</string>
+
+    <string name="inapp_template_service_notice_title">Aviso de servicio</string>
+    <string name="inapp_template_service_notice_body">Consulta la información actualizada en la app antes de salir.</string>
+    <string name="inapp_template_general_notice_title">Información de Badator!</string>
+    <string name="inapp_template_general_notice_body">Tienes información importante disponible en la aplicación.</string>
+</resources>

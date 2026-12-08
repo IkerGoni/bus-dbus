@@ -93,6 +93,7 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
         val pulse = section(motion, "livePulse")
         val stagger = section(motion, "stagger")
         val celebration = section(motion, "celebration")
+        val seasonal = section(motion, "seasonal")
         val scrim = section(motion, "statusBarScrim")
 
         val style = section(root, "style")
@@ -141,6 +142,12 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
         requireKeys(stagger, "motion.stagger", "itemDelayMs", "maxAnimatedIndex")
         requireKeys(celebration, "motion.celebration", "particlesDurationMs")
         requireKeys(
+            seasonal, "motion.seasonal",
+            "burstDurationMs", "verticalTravelFraction", "driftPrimaryFraction", "driftSecondaryFraction",
+            "horizontalInsetFraction", "startYMinFraction", "startYSpreadFraction", "particleMaxAlpha",
+            "particleMinRadiusScale", "particleMaxRadiusScale", "envelopeMidpointFraction",
+        )
+        requireKeys(
             scrim, "motion.statusBarScrim",
             "statusBarScrimHeightMultiplier", "statusBarScrimTopAlpha", "statusBarScrimMidAlpha",
         )
@@ -173,9 +180,10 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                 is Number -> {
                     val path = prefix
                     val number = value.toFloat()
-                    // Duraciones bloqueantes: se excluyen pulso vivo y partículas (no bloquean).
+                    // Duraciones bloqueantes: se excluyen pulso vivo, partículas y estacional (no bloquean).
                     if (path.endsWith("Ms") && path != "motion.maxBlockingDurationMs" &&
-                        !path.startsWith("motion.livePulse.") && !path.startsWith("motion.celebration.")
+                        !path.startsWith("motion.livePulse.") && !path.startsWith("motion.celebration.") &&
+                        !path.startsWith("motion.seasonal.")
                     ) {
                         if (value.toInt() > maxBlockingMs) {
                             fail("'$path' = ${value.toInt()} ms supera maxBlockingDurationMs ($maxBlockingMs)")
@@ -273,6 +281,20 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     const val PARTICLES_DURATION_MS = ${intVal(celebration, "particlesDurationMs")}
                 }
 
+                object Seasonal {
+                    const val BURST_DURATION_MS = ${intVal(seasonal, "burstDurationMs")}
+                    const val VERTICAL_TRAVEL_FRACTION = ${floatLiteral(seasonal, "verticalTravelFraction")}
+                    const val DRIFT_PRIMARY_FRACTION = ${floatLiteral(seasonal, "driftPrimaryFraction")}
+                    const val DRIFT_SECONDARY_FRACTION = ${floatLiteral(seasonal, "driftSecondaryFraction")}
+                    const val HORIZONTAL_INSET_FRACTION = ${floatLiteral(seasonal, "horizontalInsetFraction")}
+                    const val START_Y_MIN_FRACTION = ${floatLiteral(seasonal, "startYMinFraction")}
+                    const val START_Y_SPREAD_FRACTION = ${floatLiteral(seasonal, "startYSpreadFraction")}
+                    const val PARTICLE_MAX_ALPHA = ${floatLiteral(seasonal, "particleMaxAlpha")}
+                    const val PARTICLE_MIN_RADIUS_SCALE = ${floatLiteral(seasonal, "particleMinRadiusScale")}
+                    const val PARTICLE_MAX_RADIUS_SCALE = ${floatLiteral(seasonal, "particleMaxRadiusScale")}
+                    const val ENVELOPE_MIDPOINT_FRACTION = ${floatLiteral(seasonal, "envelopeMidpointFraction")}
+                }
+
                 object StatusBarScrim {
                     const val HEIGHT_MULTIPLIER = ${floatLiteral(scrim, "statusBarScrimHeightMultiplier")}
                     const val TOP_ALPHA = ${floatLiteral(scrim, "statusBarScrimTopAlpha")}
@@ -322,6 +344,17 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                     val staggerItemDelayMs: Int,
                     val staggerMaxAnimatedIndex: Int,
                     val particlesDurationMs: Int,
+                    val seasonalBurstDurationMs: Int,
+                    val seasonalVerticalTravelFraction: Float,
+                    val seasonalDriftPrimaryFraction: Float,
+                    val seasonalDriftSecondaryFraction: Float,
+                    val seasonalHorizontalInsetFraction: Float,
+                    val seasonalStartYMinFraction: Float,
+                    val seasonalStartYSpreadFraction: Float,
+                    val seasonalParticleMaxAlpha: Float,
+                    val seasonalParticleMinRadiusScale: Float,
+                    val seasonalParticleMaxRadiusScale: Float,
+                    val seasonalEnvelopeMidpointFraction: Float,
                 ) {
                     companion object {
                         val FULL = ResolvedMotionTokens(
@@ -367,6 +400,17 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             staggerItemDelayMs = Stagger.ITEM_DELAY_MS,
                             staggerMaxAnimatedIndex = Stagger.MAX_ANIMATED_INDEX,
                             particlesDurationMs = Celebration.PARTICLES_DURATION_MS,
+                            seasonalBurstDurationMs = Seasonal.BURST_DURATION_MS,
+                            seasonalVerticalTravelFraction = Seasonal.VERTICAL_TRAVEL_FRACTION,
+                            seasonalDriftPrimaryFraction = Seasonal.DRIFT_PRIMARY_FRACTION,
+                            seasonalDriftSecondaryFraction = Seasonal.DRIFT_SECONDARY_FRACTION,
+                            seasonalHorizontalInsetFraction = Seasonal.HORIZONTAL_INSET_FRACTION,
+                            seasonalStartYMinFraction = Seasonal.START_Y_MIN_FRACTION,
+                            seasonalStartYSpreadFraction = Seasonal.START_Y_SPREAD_FRACTION,
+                            seasonalParticleMaxAlpha = Seasonal.PARTICLE_MAX_ALPHA,
+                            seasonalParticleMinRadiusScale = Seasonal.PARTICLE_MIN_RADIUS_SCALE,
+                            seasonalParticleMaxRadiusScale = Seasonal.PARTICLE_MAX_RADIUS_SCALE,
+                            seasonalEnvelopeMidpointFraction = Seasonal.ENVELOPE_MIDPOINT_FRACTION,
                         )
 
                         val ZERO = ResolvedMotionTokens(
@@ -412,6 +456,17 @@ abstract class GenerateDesignTokensTask : DefaultTask() {
                             staggerItemDelayMs = 0,
                             staggerMaxAnimatedIndex = 0,
                             particlesDurationMs = 0,
+                            seasonalBurstDurationMs = 0,
+                            seasonalVerticalTravelFraction = 0f,
+                            seasonalDriftPrimaryFraction = 0f,
+                            seasonalDriftSecondaryFraction = 0f,
+                            seasonalHorizontalInsetFraction = 0f,
+                            seasonalStartYMinFraction = 0f,
+                            seasonalStartYSpreadFraction = 0f,
+                            seasonalParticleMaxAlpha = 1f,
+                            seasonalParticleMinRadiusScale = 1f,
+                            seasonalParticleMaxRadiusScale = 1f,
+                            seasonalEnvelopeMidpointFraction = 0f,
                         )
                     }
                 }
@@ -585,7 +640,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 5
-        versionName = "1.3.1"
+        versionName = "1.4.0"
         // URL HTTPS del config.json remoto (ADR 009). Vacía hasta configurar el hosting estático: solo la empaquetada.
         buildConfigField("String", "REMOTE_CONFIG_URL", "\"\"")
     }

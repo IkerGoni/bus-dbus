@@ -1,5 +1,6 @@
 package eus.busdonostia.app.ui
 
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -61,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -91,6 +93,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -99,6 +102,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
@@ -115,7 +121,14 @@ import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
 import eus.busdonostia.app.BusDonostiaApp
 import eus.busdonostia.app.R
+import eus.busdonostia.app.domain.InAppActionDestination
 import eus.busdonostia.app.domain.badgeText
+import eus.busdonostia.app.domain.inapp.EntrySource
+import eus.busdonostia.app.domain.inapp.HostUiContext
+import eus.busdonostia.app.ui.inapp.HostUiBlockerController
+import eus.busdonostia.app.ui.inapp.InAppMessageHost
+import eus.busdonostia.app.ui.inapp.LocalHostUiBlocker
+import eus.busdonostia.app.ui.inapp.LocalSeasonalSuppressed
 import eus.busdonostia.app.ui.alerts.AlertEditorRequest
 import eus.busdonostia.app.ui.alerts.AlertEditorRequestSaver
 import eus.busdonostia.app.ui.alerts.AlertEditorSheet
@@ -485,13 +498,24 @@ internal fun AppShellScaffoldLayout(
 
 @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun AppShell(navController: NavHostController = rememberNavController()) {
+fun AppShell(
+    navController: NavHostController = rememberNavController(),
+    entrySource: EntrySource = EntrySource.NORMAL,
+    externalIntentEvent: Pair<Long, Intent>? = null,
+    onboardingCompleted: Boolean? = true,
+) {
     var currentTab by rememberSaveable { mutableStateOf(Destination.HOME.route) }
     val route = navController.currentBackStackEntryAsState().value?.destination?.route
     val visibleEntries by navController.visibleEntries.collectAsStateWithLifecycle()
     val tabRoutes = remember { Destination.entries.map { it.route }.toSet() }
     LaunchedEffect(route) {
         if (route in tabRoutes) currentTab = checkNotNull(route)
+    }
+    LaunchedEffect(externalIntentEvent) {
+        val externalIntent = externalIntentEvent?.second ?: return@LaunchedEffect
+        if (externalIntent.data != null) {
+            navController.handleDeepLink(externalIntent)
+        }
     }
 
     val focusManager = LocalFocusManager.current
@@ -524,19 +548,51 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val container = remember(context) { (context.applicationContext as BusDonostiaApp).container }
+    val hostUiBlocker = LocalHostUiBlocker.current ?: remember { HostUiBlockerController() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isActivityResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isActivityResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val isWindowFocused = LocalWindowInfo.current.isWindowFocused
+    val imeVisible = WindowInsets.isImeVisible
     val deletedText = stringResource(R.string.alert_deleted)
     val undoText = stringResource(R.string.undo)
     var activeAlertEditor by rememberSaveable(stateSaver = AlertEditorRequestSaver) {
         mutableStateOf<AlertEditorRequest?>(null)
     }
     val openAlertEditor: (AlertEditorRequest) -> Unit = { activeAlertEditor = it }
+    val hostUi = HostUiContext(
+        route = route,
+        onboardingCompleted = onboardingCompleted,
+        isWindowFocused = isWindowFocused,
+        isActivityResumed = isActivityResumed,
+        permissionDialogActive = hostUiBlocker.permissionDialogActive,
+        alertEditorOpen = activeAlertEditor != null,
+        homeSearchActive = hostUiBlocker.homeSearchActive || imeVisible,
+        modalSheetOpen = hostUiBlocker.modalSheetOpen,
+        pendingExternalEntry = entrySource != EntrySource.NORMAL,
+    )
+    val sessionId by container.sessionTracker.sessionId.collectAsStateWithLifecycle()
+    val inAppConfig by container.configRepository.inAppMessagingConfig.collectAsStateWithLifecycle()
+    val activeInAppShowing by container.inAppCoordinator.activeShowing.collectAsStateWithLifecycle()
     val transitions = appNavTransitions(
         tabRoutes = tabRoutes,
         motion = motion,
         reducedMotion = reducedMotion,
     )
 
-    AppShellScaffoldLayout(
+    CompositionLocalProvider(
+        LocalHostUiBlocker provides hostUiBlocker,
+        LocalSeasonalSuppressed provides (hostUi.blocksSeasonalAnimation() || activeInAppShowing != null),
+    ) {
+        AppShellScaffoldLayout(
         route = route,
         visibleRoutes = visibleEntries.map { it.destination.route },
         currentTab = currentTab,
@@ -647,22 +703,40 @@ fun AppShell(navController: NavHostController = rememberNavController()) {
         }
     }
 
-    activeAlertEditor?.let { request ->
-        AlertEditorSheet(
-            request = request,
-            onDismiss = { activeAlertEditor = null },
-            onDeleted = { deleted ->
-                scope.launch {
-                    snackbar.currentSnackbarData?.dismiss()
-                    val result = snackbar.showSnackbar(
-                        message = deletedText,
-                        actionLabel = undoText,
-                        withDismissAction = false,
-                        duration = SnackbarDuration.Long,
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        container.restoreAlert(deleted)
+        activeAlertEditor?.let { request ->
+            AlertEditorSheet(
+                request = request,
+                onDismiss = { activeAlertEditor = null },
+                onDeleted = { deleted ->
+                    scope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        val result = snackbar.showSnackbar(
+                            message = deletedText,
+                            actionLabel = undoText,
+                            withDismissAction = false,
+                            duration = SnackbarDuration.Long,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            container.restoreAlert(deleted)
+                        }
                     }
+                },
+            )
+        }
+
+        InAppMessageHost(
+            coordinator = container.inAppCoordinator,
+            sessionId = sessionId,
+            hostUi = hostUi,
+            inAppConfig = inAppConfig,
+            reviewGateway = container.reviewGateway,
+            nowMs = container::currentTimeMs,
+            onNavigate = { destination ->
+                when (destination) {
+                    InAppActionDestination.HOME -> navigateTo(Destination.HOME)
+                    InAppActionDestination.ALERTS -> navigateTo(Destination.ALERTS)
+                    InAppActionDestination.SETTINGS -> openSettings()
+                    InAppActionDestination.NONE -> Unit
                 }
             },
         )

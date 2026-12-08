@@ -10,6 +10,16 @@ import eus.busdonostia.app.data.config.ApiConfig
 import eus.busdonostia.app.data.config.ConfigRepository
 import eus.busdonostia.app.data.db.AppDatabase
 import eus.busdonostia.app.data.db.toDomain
+import eus.busdonostia.app.data.db.toggle
+import eus.busdonostia.app.data.diagnostics.QaDiagnosticsTracker
+import eus.busdonostia.app.data.diagnostics.createQaDiagnosticsTracker
+import eus.busdonostia.app.data.diagnostics.toQaMilestone
+import eus.busdonostia.app.data.inapp.AndroidAppInstallMetadataProvider
+import eus.busdonostia.app.data.inapp.DonostiaCalendar
+import eus.busdonostia.app.data.inapp.ForegroundSessionTracker
+import eus.busdonostia.app.data.inapp.InAppReviewGateway
+import eus.busdonostia.app.data.inapp.SharedPreferencesInAppMessageStore
+import eus.busdonostia.app.data.inapp.UnavailableInAppReviewGateway
 import eus.busdonostia.app.data.live.LiveRepository
 import eus.busdonostia.app.data.location.LocationProvider
 import eus.busdonostia.app.data.settings.SettingsStore
@@ -19,14 +29,22 @@ import eus.busdonostia.app.data.system.resolveClockZone
 import eus.busdonostia.app.domain.AlertRule
 import eus.busdonostia.app.domain.Catalog
 import eus.busdonostia.app.domain.CatalogIndex
+import eus.busdonostia.app.domain.ClockDriftDiagnostic
 import eus.busdonostia.app.domain.Favorite
+import eus.busdonostia.app.domain.FavoriteType
 import eus.busdonostia.app.domain.Ticker
+import eus.busdonostia.app.domain.detectClockDrift
+import eus.busdonostia.app.domain.inapp.InAppMessageCoordinator
+import eus.busdonostia.app.domain.inapp.InAppMessageStore
+import eus.busdonostia.app.domain.inapp.InAppTelemetryEvent
+import eus.busdonostia.app.domain.inapp.InAppUserSignal
+import eus.busdonostia.app.domain.inapp.InstallMetadataReader
+import eus.busdonostia.app.domain.seasonal.SeasonalPlaybackTracker
 import eus.busdonostia.app.engine.MonitoringStarter
 import eus.busdonostia.app.engine.MonitoringStore
 import eus.busdonostia.app.engine.createNotificationChannels
-import eus.busdonostia.app.domain.ClockDriftDiagnostic
-import eus.busdonostia.app.domain.detectClockDrift
 import eus.busdonostia.app.ui.theme.LineColorRegistry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,8 +64,12 @@ import java.util.concurrent.TimeUnit
 /** Contenedor de dependencias sin framework de DI (ADR 009). Uno por proceso. */
 class AppContainer internal constructor(
     private val app: Application,
-    httpClient: OkHttpClient?,
-    nowMs: () -> Long,
+    httpClient: OkHttpClient? = null,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    val reviewGateway: InAppReviewGateway = UnavailableInAppReviewGateway(),
+    inAppStore: InAppMessageStore? = null,
+    installMetadataReader: InstallMetadataReader? = null,
+    onInAppTelemetry: (InAppTelemetryEvent) -> Unit = {},
 ) {
     constructor(app: Application) : this(app, httpClient = null, nowMs = System::currentTimeMillis)
 
@@ -151,12 +173,92 @@ class AppContainer internal constructor(
         alertsConfig = { configRepository.config.value.alerts },
     )
 
+    private val resolvedInAppStore: InAppMessageStore = inAppStore ?: SharedPreferencesInAppMessageStore(
+        prefsProvider = { app.getSharedPreferences("in_app_messaging", Context.MODE_PRIVATE) },
+    )
+
+    private val resolvedInstallMetadata: InstallMetadataReader =
+        installMetadataReader ?: AndroidAppInstallMetadataProvider(app)
+
+    val qaDiagnostics: QaDiagnosticsTracker = createQaDiagnosticsTracker()
+
+    val seasonalPlaybackTracker = SeasonalPlaybackTracker()
+
+    fun currentTimeMs(): Long = nowMs()
+
+    val inAppCoordinator = InAppMessageCoordinator(
+        store = resolvedInAppStore,
+        installMetadataReader = resolvedInstallMetadata,
+        currentVersionCodeProvider = { BuildConfig.VERSION_CODE },
+        configProvider = { configRepository.inAppMessagingConfig.value },
+        nowMs = nowMs,
+        isReviewAvailable = { reviewGateway.isAvailable() },
+        onEvent = { event ->
+            qaDiagnostics.record(event.toQaMilestone())
+            onInAppTelemetry(event)
+        },
+    )
+
+    val sessionTracker = ForegroundSessionTracker(
+        onNewSession = { inAppCoordinator.onNewForegroundSession() },
+    )
+
+    private val arrivalFetchLock = Any()
+    private val recordedArrivalFetches = LinkedHashSet<Long>()
+
+    /** Registra llegadas visibles en primer plano sin duplicar respuestas cacheadas ni exponer IDs. */
+    fun recordVisibleArrivals(fetchedAtMs: Long) {
+        val isNewFetch = synchronized(arrivalFetchLock) {
+            if (!recordedArrivalFetches.add(fetchedAtMs)) {
+                false
+            } else {
+                if (recordedArrivalFetches.size > MAX_RECORDED_ARRIVAL_FETCHES) {
+                    val oldest = recordedArrivalFetches.iterator().next()
+                    recordedArrivalFetches.remove(oldest)
+                }
+                true
+            }
+        }
+        if (!isNewFetch) return
+        val dayKey = DonostiaCalendar.localDateKey(
+            epochMs = nowMs(),
+            timeZoneId = configRepository.freshnessConfig.value.clockTimeZoneId,
+        )
+        appScope.launch {
+            inAppCoordinator.onSignal(InAppUserSignal.ArrivalsVisible(dayKey))
+        }
+    }
+
+    /** Alterna un favorito y emite la señal solo tras una inserción real en BD. */
+    suspend fun toggleFavorite(
+        type: FavoriteType,
+        stopId: String?,
+        lineId: String?,
+        atMs: Long,
+    ): Boolean {
+        val inserted = try {
+            database.favorites().toggle(type, stopId, lineId, atMs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        }
+        if (inserted) {
+            inAppCoordinator.onSignal(InAppUserSignal.FavoriteSaved)
+        }
+        return inserted
+    }
+
     init {
         // Cero I/O en Main Thread: carga assets/config.json y remote-config.json en Dispatchers.IO.
         appScope.launch(Dispatchers.IO) {
             configRepository.initializeFromDisk { ConfigRepository.loadBundled(app.assets) }
             configRepository.refreshIfDue()
         }
+    }
+
+    private companion object {
+        const val MAX_RECORDED_ARRIVAL_FETCHES = 64
     }
 }
 
@@ -179,6 +281,7 @@ class BusDonostiaApp : Application() {
         }
         createNotificationChannels(this)
         container = AppContainer(this)
+        registerActivityLifecycleCallbacks(container.sessionTracker)
         // Apariencia elegida en A07 (AppCompat no la guarda): se aplica en cuanto SettingsStore
         // la lee de disco en IO (A5-13, cero I/O en Main). MainActivity espera a `settings.ready`.
         container.appScope.launch(Dispatchers.Main) {

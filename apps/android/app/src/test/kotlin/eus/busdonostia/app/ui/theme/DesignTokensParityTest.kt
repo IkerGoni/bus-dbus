@@ -36,7 +36,7 @@ class DesignTokensParityTest {
     private fun motionFieldName(path: String): String {
         val parts = path.split(".")
         return when (parts[0]) {
-            "livePulse", "stagger" -> parts[0] + parts[1].replaceFirstChar { it.uppercase() }
+            "livePulse", "stagger", "seasonal" -> parts[0] + parts[1].replaceFirstChar { it.uppercase() }
             else -> parts[1]
         }
     }

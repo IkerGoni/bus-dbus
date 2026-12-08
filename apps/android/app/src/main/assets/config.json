@@ -79,11 +79,30 @@
   },
   "uiLimits": {
     "homeFavoriteMaxArrivals": 3,
+    "homeExpandedFavoritesMax": 3,
     "homeSearchLimit": 6,
     "searchStopsLimit": 50,
     "nearbyStopsLimit": 10,
     "homeNearbyStopsLimit": 1,
     "recentStopsLimit": 10
+  },
+  "inAppMessaging": {
+    "whatsNew": {
+      "enabled": true
+    },
+    "announcement": null,
+    "review": {
+      "enabled": false,
+      "minDistinctDays": 3,
+      "cooldownDays": 120
+    }
+  },
+  "seasonal": {
+    "enabled": false,
+    "effectId": "snow",
+    "startDate": "2026-12-25",
+    "endDate": "2026-12-26",
+    "timeZoneId": "Europe/Madrid"
   },
   "minAppVersion": 1,
   "notice": null

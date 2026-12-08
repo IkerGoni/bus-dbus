@@ -40,19 +40,39 @@ class SettingsScreenUiTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun compartirBadatorSoloInvocaLaAccionAlPulsar() {
-        var shares = 0
+    fun recomendarBadatorYNovedadesYFeedbackYPlaySoloInvocanSusAccionesAlPulsar() {
+        var whatsNew = 0
+        var recommend = 0
+        var ratePlay = 0
+        var feedback = 0
         compose.setContent {
             BusDonostiaTheme {
-                SettingsContent(state = SettingsUiState(), onShare = { shares++ })
+                SettingsContent(
+                    state = SettingsUiState(),
+                    onWhatsNew = { whatsNew++ },
+                    onRecommend = { recommend++ },
+                    onRateOnPlay = { ratePlay++ },
+                    onFeedback = { feedback++ },
+                )
             }
         }
 
-        val share = compose.onNodeWithText(context.getString(R.string.settings_share_app))
-        share.performScrollTo().assertIsDisplayed()
-        compose.runOnIdle { assertEquals(0, shares) }
-        share.performClick()
-        compose.runOnIdle { assertEquals(1, shares) }
+        compose.onNodeWithText(context.getString(R.string.settings_feedback_public_hint))
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        listOf(
+            R.string.settings_whats_new to { whatsNew },
+            R.string.settings_recommend_app to { recommend },
+            R.string.settings_rate_play to { ratePlay },
+            R.string.settings_feedback to { feedback },
+        ).forEachIndexed { idx, (resId, counter) ->
+            val node = compose.onNodeWithText(context.getString(resId))
+            node.performScrollTo().assertIsDisplayed()
+            compose.runOnIdle { assertEquals(0, counter()) }
+            node.performClick()
+            compose.runOnIdle { assertEquals(1, counter()) }
+        }
     }
 
     @Test

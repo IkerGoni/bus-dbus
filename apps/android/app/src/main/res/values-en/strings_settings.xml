@@ -43,6 +43,10 @@
     <string name="onboarding_privacy">No account and no server of our own: your favorites and alerts stay on this phone.</string>
     <string name="onboarding_allow">Allow notifications and get started</string>
     <string name="onboarding_skip">Continue without notifications</string>
-    <string name="settings_share_app">Share Badator!</string>
+    <string name="settings_whats_new">What\'s new</string>
+    <string name="settings_recommend_app">Recommend Badator!</string>
+    <string name="settings_rate_play">Rate on Google Play</string>
+    <string name="settings_feedback">Send feedback</string>
+    <string name="settings_feedback_public_hint">Opens a public GitHub issue. Does not send any data from your phone.</string>
     <string name="settings_share_app_message">Check bus arrivals in Donostia with Badator!: %1$s</string>
 </resources>

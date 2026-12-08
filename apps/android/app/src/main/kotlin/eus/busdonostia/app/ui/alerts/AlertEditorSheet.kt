@@ -100,6 +100,8 @@ import eus.busdonostia.app.ui.components.TransitSegmentedControl
 import eus.busdonostia.app.ui.components.TransitSelectableChip
 import eus.busdonostia.app.ui.components.arrivalMinutesText
 import eus.busdonostia.app.ui.components.clockOf
+import eus.busdonostia.app.ui.inapp.DisposableBlockerEffect
+import eus.busdonostia.app.ui.inapp.HostUiBlockerController
 import eus.busdonostia.app.ui.screens.EmptyState
 import eus.busdonostia.app.ui.system.BlockedChannelNotice
 import eus.busdonostia.app.ui.system.blockedChannelNoticeForMode
@@ -899,11 +901,22 @@ private fun StableModeHelperSlot(
 @Composable
 internal fun rememberAlertSaveAction(vm: AlertEditViewModel): () -> Unit {
     val context = LocalContext.current
-    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.save() }
+    var permissionDialogActive by remember { mutableStateOf(false) }
+    DisposableBlockerEffect("permission:alert_editor", permissionDialogActive, HostUiBlockerController::setPermissionActive)
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        permissionDialogActive = false
+        vm.save()
+    }
     return {
         if (vm.validateForSave()) {
             if (needsNotificationPermission(context)) {
-                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                permissionDialogActive = true
+                try {
+                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } catch (_: RuntimeException) {
+                    permissionDialogActive = false
+                    vm.save()
+                }
             } else {
                 vm.save()
             }

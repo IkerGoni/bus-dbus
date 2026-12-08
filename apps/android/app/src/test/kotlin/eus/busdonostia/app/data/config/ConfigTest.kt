@@ -100,6 +100,17 @@ class ConfigTest {
         assertEquals(5_000, bundled.geo.outOfNetworkMeters)
         assertEquals(40, bundled.geo.maxWalkMinutes)
         assertEquals(3, bundled.uiLimits.homeFavoriteMaxArrivals)
+        assertEquals(3, bundled.uiLimits.homeExpandedFavoritesMax)
+        assertTrue(bundled.inAppMessaging.whatsNew.enabled)
+        assertNull(bundled.inAppMessaging.announcement)
+        assertFalse(bundled.inAppMessaging.review.enabled)
+        assertEquals(3, bundled.inAppMessaging.review.minDistinctDays)
+        assertEquals(120, bundled.inAppMessaging.review.cooldownDays)
+        assertFalse(bundled.seasonal.enabled)
+        assertEquals("snow", bundled.seasonal.effectId)
+        assertEquals("2026-12-25", bundled.seasonal.startDate)
+        assertEquals("2026-12-26", bundled.seasonal.endDate)
+        assertEquals("Europe/Madrid", bundled.seasonal.timeZoneId)
     }
 
     @Test
@@ -229,6 +240,9 @@ class ConfigTest {
 
     @Test
     fun limitesDeUiEnRango() {
+        assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(homeExpandedFavoritesMax = 0)).validate().isNotEmpty())
+        assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(homeExpandedFavoritesMax = 21)).validate().isNotEmpty())
+        assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(homeExpandedFavoritesMax = 1)).validate().isEmpty())
         assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(homeSearchLimit = 0)).validate().isNotEmpty())
         assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(searchStopsLimit = 0)).validate().isNotEmpty())
         assertTrue(bundled.copy(uiLimits = bundled.uiLimits.copy(nearbyStopsLimit = 1_000)).validate().isNotEmpty())

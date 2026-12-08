@@ -8,7 +8,9 @@ import eus.busdonostia.app.domain.AlertsConfig
 import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.GeoConfig
+import eus.busdonostia.app.domain.InAppMessagingConfig
 import eus.busdonostia.app.domain.PollingConfig
+import eus.busdonostia.app.domain.SeasonalConfig
 import eus.busdonostia.app.domain.UiLimitsConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +19,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -87,14 +93,40 @@ class ConfigRepository(
     private val _uiLimitsConfig = MutableStateFlow(state.value.uiLimits)
     val uiLimitsConfig: StateFlow<UiLimitsConfig> = _uiLimitsConfig.asStateFlow()
 
+    private val _inAppMessagingConfig = MutableStateFlow(state.value.inAppMessaging)
+    val inAppMessagingConfig: StateFlow<InAppMessagingConfig> = _inAppMessagingConfig.asStateFlow()
+
+    private val _seasonalConfig = MutableStateFlow(state.value.seasonal)
+    val seasonalConfig: StateFlow<SeasonalConfig> = _seasonalConfig.asStateFlow()
+
     /**
      * Inicializa desde disco (`assets/config.json` y `remote-config.json`) fuera del Main Thread.
      */
     fun initializeFromDisk(loadBundledFn: () -> ApiConfig = { bundled }) {
         val loaded = runCatching(loadBundledFn).mapCatching { candidate ->
-            val errors = candidate.validate()
-            require(errors.isEmpty()) { "assets/config.json inválida: ${errors.joinToString()}" }
-            candidate
+            val coreErrors = candidate.validateCore()
+            require(coreErrors.isEmpty()) { "assets/config.json inválida: ${coreErrors.joinToString()}" }
+            val inAppErrors = ApiConfig.validateInAppMessaging(candidate.inAppMessaging)
+            val resolvedInApp = if (inAppErrors.isEmpty()) {
+                candidate.inAppMessaging
+            } else {
+                warn(
+                    "sección inAppMessaging inválida en bundled: se usan defaults",
+                    IllegalArgumentException(inAppErrors.joinToString()),
+                )
+                bundled.inAppMessaging
+            }
+            val seasonalErrors = ApiConfig.validateSeasonal(candidate.seasonal)
+            val resolvedSeasonal = if (seasonalErrors.isEmpty()) {
+                candidate.seasonal
+            } else {
+                warn(
+                    "sección seasonal inválida en bundled: se usan defaults",
+                    IllegalArgumentException(seasonalErrors.joinToString()),
+                )
+                bundled.seasonal
+            }
+            candidate.copy(inAppMessaging = resolvedInApp, seasonal = resolvedSeasonal)
         }
         bundled = loaded.getOrElse { e ->
             warn("no se pudo leer assets/config.json", e)
@@ -120,6 +152,8 @@ class ConfigRepository(
         _arrivalDisplayConfig.value = next.arrivalDisplay
         _geoConfig.value = next.geo
         _uiLimitsConfig.value = next.uiLimits
+        _inAppMessagingConfig.value = next.inAppMessaging
+        _seasonalConfig.value = next.seasonal
     }
 
     /** true si se descargó y aplicó una config nueva válida. */
@@ -137,7 +171,17 @@ class ConfigRepository(
                     .callTimeout(state.value.remoteConfigTimeoutSec.toLong(), TimeUnit.SECONDS)
                     .build()
                     .newCall(Request.Builder().url(url).build()).await().use { response ->
-                    if (response.isSuccessful) response.body?.string()?.let(ApiConfig::parse) else null
+                    if (response.isSuccessful) {
+                        response.body?.string()?.let { body ->
+                            ApiConfig.parseSectionAware(
+                                text = body,
+                                fallback = bundled,
+                                onSectionWarning = warn,
+                            )
+                        }
+                    } else {
+                        null
+                    }
                 }
             } catch (e: IOException) {
                 warn("config remota: sin respuesta", e)
@@ -162,14 +206,36 @@ class ConfigRepository(
         null
     } else {
         try {
-            val decoded = json.decodeFromString(Cached.serializer(), cacheFile.readText())
-            val candidate = decoded.config
-            val errors = candidate?.validate().orEmpty()
-            val valid = candidate?.takeIf { errors.isEmpty() }
-            if (candidate != null && valid == null) {
-                warn("caché de config inválida: se ignora", IllegalArgumentException(errors.joinToString()))
+            val root = json.parseToJsonElement(cacheFile.readText()) as? JsonObject
+                ?: throw IllegalArgumentException("caché de config no es objeto JSON")
+            val lastAttemptMs = root["lastAttemptMs"]?.jsonPrimitive?.longOrNull
+                ?: throw IllegalArgumentException("caché de config sin lastAttemptMs")
+            val configEl = root["config"]
+            val valid = when (configEl) {
+                null, is JsonNull -> null
+                is JsonObject -> {
+                    val parsed = ApiConfig.parseSectionAware(
+                        root = configEl,
+                        fallback = bundled,
+                        onSectionWarning = warn,
+                    )
+                    if (parsed == null) {
+                        val coreErrors = runCatching {
+                            val coreJson = JsonObject(
+                                configEl.filterKeys { it != "inAppMessaging" && it != "seasonal" },
+                            )
+                            json.decodeFromJsonElement(ApiConfig.serializer(), coreJson).validateCore()
+                        }.getOrNull().orEmpty()
+                        warn(
+                            "caché de config inválida: se ignora",
+                            IllegalArgumentException(coreErrors.joinToString().ifBlank { "esquema core inválido" }),
+                        )
+                    }
+                    parsed
+                }
+                else -> throw IllegalArgumentException("caché de config con formato inválido")
             }
-            decoded.copy(config = valid)
+            Cached(lastAttemptMs = lastAttemptMs, config = valid)
         } catch (e: Exception) {
             warn("caché de config ilegible: se ignora", e)
             null
@@ -190,9 +256,15 @@ class ConfigRepository(
         private val json = Json { ignoreUnknownKeys = true }
 
         /** Copia por defecto empaquetada. Si no es válida es un bug de build: falla en los tests. */
-        fun loadBundled(assets: AssetManager): ApiConfig =
+        fun loadBundled(assets: AssetManager, warn: Warn = logcatWarn("ConfigRepository")): ApiConfig =
             assets.open("config.json").bufferedReader().use { it.readText() }
-                .let { ApiConfig.parse(it) ?: error("assets/config.json inválida") }
+                .let { raw ->
+                    ApiConfig.parseSectionAware(
+                        text = raw,
+                        fallback = ApiConfig.default(),
+                        onSectionWarning = warn,
+                    ) ?: error("assets/config.json inválida")
+                }
 
         /** La URL de la config remota solo puede ser HTTPS; vacía o HTTP → sin remota. */
         fun remoteConfigUrl(raw: String): HttpUrl? = raw.trim().toHttpUrlOrNull()?.takeIf { it.isHttps }

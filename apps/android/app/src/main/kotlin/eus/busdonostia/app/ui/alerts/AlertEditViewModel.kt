@@ -42,6 +42,7 @@ import eus.busdonostia.app.domain.usableArrivals
 import eus.busdonostia.app.domain.usableNamedDestination
 import eus.busdonostia.app.domain.validateDraft
 import eus.busdonostia.app.domain.withMode
+import eus.busdonostia.app.domain.inapp.InAppUserSignal
 import eus.busdonostia.app.ui.components.ArrivalDisplayFormatter
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -798,6 +799,7 @@ class AlertEditViewModel(
                             form.update { it.copy(conflict = ConflictInfo(plan.existing.lineId, plan.existing.stopName)) }
                         is SavePlan.Write -> {
                             plan.deleteId?.let(container.settings::clearExpectedImmediateAlert)
+                            container.inAppCoordinator.onSignal(InAppUserSignal.AlertSaved)
                             form.update { it.copy(saved = true) }
                         }
                     }

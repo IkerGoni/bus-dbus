@@ -1,14 +1,22 @@
 package eus.busdonostia.app.data.config
 
+import eus.busdonostia.app.data.Warn
+import eus.busdonostia.app.data.inapp.DonostiaCalendar
 import eus.busdonostia.app.domain.AlertsConfig
+import eus.busdonostia.app.domain.AnnouncementConfig
 import eus.busdonostia.app.domain.ArrivalDisplayConfig
 import eus.busdonostia.app.domain.FreshnessConfig
 import eus.busdonostia.app.domain.GeoConfig
+import eus.busdonostia.app.domain.InAppMessagingConfig
+import eus.busdonostia.app.domain.LocalizedCopyEntry
 import eus.busdonostia.app.domain.PollingConfig
+import eus.busdonostia.app.domain.SeasonalConfig
 import eus.busdonostia.app.domain.UiLimitsConfig
 import eus.busdonostia.app.domain.walkMinutes
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.time.ZoneId
 
@@ -34,6 +42,8 @@ data class ApiConfig(
     val arrivalDisplay: ArrivalDisplayConfig = ArrivalDisplayConfig(),
     val geo: GeoConfig = GeoConfig(),
     val uiLimits: UiLimitsConfig = UiLimitsConfig(),
+    val inAppMessaging: InAppMessagingConfig = InAppMessagingConfig(),
+    val seasonal: SeasonalConfig = SeasonalConfig(),
     val minAppVersion: Int = 1,
     val notice: Notice? = null,
 ) {
@@ -54,6 +64,9 @@ data class ApiConfig(
         const val SCHEMA_VERSION = 2
         const val MIN_POLL_INTERVAL_SEC = 20
         const val MAX_POLL_INTERVAL_SEC = 300
+        private const val MAX_ANNOUNCEMENT_ID_LENGTH = 64
+        private const val MAX_ANNOUNCEMENT_TITLE_LENGTH = 120
+        private const val MAX_ANNOUNCEMENT_BODY_LENGTH = 600
 
         /** Único host al que se permite HTTP (también en `network_security_config.xml`). */
         const val CLEARTEXT_HOST = "app.dbus.eus"
@@ -61,6 +74,10 @@ data class ApiConfig(
         val ALLOWED_API_HOSTS = setOf(CLEARTEXT_HOST)
 
         val ALLOWED_HEADERS = setOf("accept", "accept-language", "user-agent", "referer", "origin", "x-requested-with")
+
+        val ALLOWED_ANNOUNCEMENT_TEMPLATES = setOf("service_notice", "general_notice")
+
+        val ALLOWED_SEASONAL_EFFECTS = setOf("snow")
 
         private val json = Json { ignoreUnknownKeys = true }
 
@@ -72,14 +89,149 @@ data class ApiConfig(
             params = Params(stopCode = "codParada", language = "idioma"),
         )
 
-        /** Parsea y valida; null si el JSON no es válido o no pasa [validate]. */
-        fun parse(text: String): ApiConfig? =
-            runCatching { json.decodeFromString(serializer(), text) }.getOrNull()
-                ?.takeIf { it.validate().isEmpty() }
+        /** Parsea y valida con aislamiento por sección opcional (`inAppMessaging`, `seasonal`). */
+        fun parse(text: String): ApiConfig? = parseSectionAware(text, fallback = default())
+
+        /**
+         * Parsea texto JSON validando el núcleo de transporte de forma estricta y aislando las
+         * secciones opcionales `inAppMessaging` y `seasonal` frente a [fallback].
+         */
+        fun parseSectionAware(
+            text: String,
+            fallback: ApiConfig = default(),
+            allowedHosts: Set<String> = ALLOWED_API_HOSTS,
+            onSectionWarning: Warn = { _, _ -> },
+        ): ApiConfig? {
+            val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
+            return parseSectionAware(
+                root = root,
+                fallback = fallback,
+                allowedHosts = allowedHosts,
+                onSectionWarning = onSectionWarning,
+            )
+        }
+
+        /**
+         * Parsea un [JsonObject] validando el núcleo de transporte de forma estricta y aislando las
+         * secciones opcionales `inAppMessaging` y `seasonal` frente a [fallback].
+         */
+        fun parseSectionAware(
+            root: JsonObject,
+            fallback: ApiConfig = default(),
+            allowedHosts: Set<String> = ALLOWED_API_HOSTS,
+            onSectionWarning: Warn = { _, _ -> },
+        ): ApiConfig? {
+            val coreJson = JsonObject(root.filterKeys { it != "inAppMessaging" && it != "seasonal" })
+            val core = runCatching { json.decodeFromJsonElement(serializer(), coreJson) }.getOrNull()
+                ?.takeIf { it.validateCore(allowedHosts).isEmpty() }
+                ?: return null
+
+            val resolvedInApp = decodeOptionalSection(
+                root = root,
+                key = "inAppMessaging",
+                fallback = fallback.inAppMessaging,
+                decode = { element -> json.decodeFromJsonElement(InAppMessagingConfig.serializer(), element) },
+                validate = ::validateInAppMessaging,
+                onSectionWarning = onSectionWarning,
+            )
+            val resolvedSeasonal = decodeOptionalSection(
+                root = root,
+                key = "seasonal",
+                fallback = fallback.seasonal,
+                decode = { element -> json.decodeFromJsonElement(SeasonalConfig.serializer(), element) },
+                validate = ::validateSeasonal,
+                onSectionWarning = onSectionWarning,
+            )
+            return core.copy(inAppMessaging = resolvedInApp, seasonal = resolvedSeasonal)
+        }
+
+        private inline fun <T> decodeOptionalSection(
+            root: JsonObject,
+            key: String,
+            fallback: T,
+            decode: (JsonElement) -> T,
+            validate: (T) -> List<String>,
+            onSectionWarning: Warn,
+        ): T {
+            val element = root[key] ?: return fallback
+            val decoded = try {
+                decode(element)
+            } catch (e: Exception) {
+                onSectionWarning("sección $key inválida; se usan defaults", e)
+                return fallback
+            }
+            val errors = validate(decoded)
+            if (errors.isNotEmpty()) {
+                onSectionWarning(
+                    "sección $key fuera de rango; se usan defaults",
+                    IllegalArgumentException(errors.joinToString()),
+                )
+                return fallback
+            }
+            return decoded
+        }
+
+        fun validateInAppMessaging(cfg: InAppMessagingConfig): List<String> = buildList {
+            if (cfg.review.minDistinctDays !in 1..30) add("inAppMessaging.review.minDistinctDays fuera de rango")
+            if (cfg.review.cooldownDays !in 1..365) add("inAppMessaging.review.cooldownDays fuera de rango")
+            cfg.allAnnouncements().forEach { addAll(validateAnnouncement(it)) }
+        }
+
+        private fun validateAnnouncement(announcement: AnnouncementConfig): List<String> = buildList {
+            if (announcement.id.isBlank() || announcement.id.length > MAX_ANNOUNCEMENT_ID_LENGTH) {
+                add("inAppMessaging.announcement.id inválido")
+            }
+            if (announcement.revision < 1) add("inAppMessaging.announcement.revision < 1")
+            if (announcement.minVersionCode < 1) add("inAppMessaging.announcement.minVersionCode < 1")
+            if (announcement.maxVersionCode != null && announcement.maxVersionCode < announcement.minVersionCode) {
+                add("inAppMessaging.announcement.maxVersionCode < minVersionCode")
+            }
+            if (announcement.startEpochMs < 0L || announcement.endEpochMs <= announcement.startEpochMs) {
+                add("inAppMessaging.announcement ventana temporal inválida")
+            }
+            if (announcement.templateId != null && announcement.templateId !in ALLOWED_ANNOUNCEMENT_TEMPLATES) {
+                add("inAppMessaging.announcement.templateId no permitido")
+            }
+            if (announcement.localizedCopy == null && announcement.templateId == null) {
+                add("inAppMessaging.announcement sin contenido localizado ni plantilla")
+            }
+            announcement.localizedCopy?.let { copy ->
+                addAll(validateCopyEntry("es", copy.es))
+                addAll(validateCopyEntry("eu", copy.eu))
+                addAll(validateCopyEntry("en", copy.en))
+            }
+        }
+
+        private fun validateCopyEntry(locale: String, entry: LocalizedCopyEntry): List<String> = buildList {
+            val title = entry.title.trim()
+            val body = entry.body.trim()
+            if (title.isEmpty() || title.length > MAX_ANNOUNCEMENT_TITLE_LENGTH) {
+                add("inAppMessaging.announcement.localizedCopy.$locale.title inválido")
+            }
+            if (body.isEmpty() || body.length > MAX_ANNOUNCEMENT_BODY_LENGTH) {
+                add("inAppMessaging.announcement.localizedCopy.$locale.body inválido")
+            }
+            if (entry.title.any { it.isISOControl() }) {
+                add("inAppMessaging.announcement.localizedCopy.$locale.title contiene caracteres de control")
+            }
+            if (entry.body.any { it.isISOControl() && it != '\n' }) {
+                add("inAppMessaging.announcement.localizedCopy.$locale.body contiene caracteres de control")
+            }
+        }
+
+        fun validateSeasonal(cfg: SeasonalConfig): List<String> = buildList {
+            if (cfg.effectId !in ALLOWED_SEASONAL_EFFECTS) add("seasonal.effectId no permitido")
+            if (cfg.timeZoneId != DonostiaCalendar.DEFAULT_ZONE_ID) {
+                add("seasonal.timeZoneId debe ser ${DonostiaCalendar.DEFAULT_ZONE_ID}")
+            }
+            if (DonostiaCalendar.dateRangeToEpochWindow(cfg.startDate, cfg.endDate, DonostiaCalendar.DEFAULT_ZONE_ID) == null) {
+                add("seasonal rango de fechas inválido")
+            }
+        }
     }
 
-    /** Errores de esquema y rangos; vacío = válida. [allowedHosts]: hosts permitidos para `apiBaseUrl`. */
-    fun validate(allowedHosts: Set<String> = ALLOWED_API_HOSTS): List<String> = buildList {
+    /** Errores de esquema y rangos del núcleo (transporte, frescura, avisos, geo, límites UI). */
+    fun validateCore(allowedHosts: Set<String> = ALLOWED_API_HOSTS): List<String> = buildList {
         if (schemaVersion != SCHEMA_VERSION) add("schemaVersion $schemaVersion no soportado")
         val base = apiBaseUrl.toHttpUrlOrNull()
         when {
@@ -183,6 +335,7 @@ data class ApiConfig(
         if (geo.lastKnownMaxAgeSec !in 10..600) add("geo.lastKnownMaxAgeSec fuera de rango")
         if (geo.locationTimeoutSec !in 1..60) add("geo.locationTimeoutSec fuera de rango")
         if (uiLimits.homeFavoriteMaxArrivals !in 1..20) add("uiLimits.homeFavoriteMaxArrivals fuera de rango")
+        if (uiLimits.homeExpandedFavoritesMax !in 1..20) add("uiLimits.homeExpandedFavoritesMax fuera de rango")
         if (uiLimits.homeSearchLimit !in 1..50) add("uiLimits.homeSearchLimit fuera de rango")
         if (uiLimits.searchStopsLimit !in 1..200) add("uiLimits.searchStopsLimit fuera de rango")
         if (uiLimits.nearbyStopsLimit !in 1..50) add("uiLimits.nearbyStopsLimit fuera de rango")
@@ -192,4 +345,8 @@ data class ApiConfig(
         if (minAppVersion < 1) add("minAppVersion < 1")
         if (notice != null && (notice.es.isBlank() || notice.eu.isBlank())) add("notice incompleto")
     }
+
+    /** Errores de esquema y rangos (núcleo + secciones opcionales); vacío = válida. */
+    fun validate(allowedHosts: Set<String> = ALLOWED_API_HOSTS): List<String> =
+        validateCore(allowedHosts) + validateInAppMessaging(inAppMessaging) + validateSeasonal(seasonal)
 }
