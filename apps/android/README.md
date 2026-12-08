@@ -41,6 +41,30 @@ printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties   # no se commitea
 
 Resultado esperado: **249 tests JVM (debug) / 190 tests JVM (release)**, 0 fallos, 0 errores de lint. CI: `.github/workflows/android.yml`.
 
+## Pruebas en dispositivo físico
+
+Los tests JVM/Robolectric y el emulador cubren la verificación diaria y la CI,
+pero conviene validar en un móvil Android real los comportamientos que dependen
+del sistema operativo:
+
+- Apertura de las políticas de privacidad (ES/EU/EN) y acciones externas.
+- Permisos de notificación, optimizaciones de batería, flujo de notificaciones
+  y modo Alarma.
+- Rendimiento real y comprobación visual (`adb install`, `adb shell`,
+  capturas con `adb exec-out screencap -p`).
+
+Consideraciones al probar por `adb`:
+
+1. **Firma y `applicationId`:** la variante `debug` comparte el mismo
+   `applicationId` (`eus.busdonostia.app`) que la compilación distribuida por
+   Google Play (Play App Signing). Si el móvil ya tiene instalada la versión de
+   Google Play, `adb install` del APK `debug` fallará por conflicto de firma y
+   requerirá desinstalar antes la versión de Play (lo que borra los favoritos y
+   avisos locales del dispositivo).
+2. **Conexión local o inalámbrica:** la configuración concreta de red,
+   emparejamiento `adb` o rutas del equipo se mantiene fuera de este
+   repositorio público.
+
 ## Release firmado (H8)
 
 La clave de subida la crea y custodia Iker (Play App Signing); nunca va al repo.
